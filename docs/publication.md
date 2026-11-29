@@ -69,6 +69,12 @@ publication, with no second approval.**
    non-evaluable attempts retain their original facets; they are not zeros or
    semantic failures. Exporting a partial inventory is technical reporting,
    not scientific completion or permission to publish. Explicit holds remain.
+   Verified ordered-check errata appear in the baseline's `scoring_errata`
+   facet and public-safe limitations. They show the recorded outcome and the
+   interpretation under the pinned source check separately. All original
+   rows, totals, review outcomes and advancement decisions remain unchanged.
+   A missing erratum for a demonstrated discrepancy is reported separately
+   from original manifest verification and blocks acceptance.
 3. **Review.** A human scientific review of the finalized, verified record is
    performed outside the framework. The operator records the decision as a
    receipt, schema `welp-scientific-acceptance/1`:
@@ -81,10 +87,14 @@ publication, with no second approval.**
    - `section_manifests`: `{section: manifest_sha256}` covering exactly the
      accepted section subset; every named hash must equal the export's
      finalized-section manifest hash.
+   - For a reconciled baseline, `scoring_errata_sha256`: `{unit_id:
+     erratum_sha256}` covering exactly that baseline's verified sidecars.
+     The owner's review basis must acknowledge the correction, its original
+     recorded outcome and its scope. Omit this field for unaffected baselines.
    - Optional `excluded_sections`: when the owner defers optional specialist
      sections from this acceptance, every omitted finalized section appears
      here, mapped to `{manifest_sha256, status: "DEFERRED_BY_OWNER",
-     reason}`, meaning the original manifest hash plus a non-empty, public-safe,
+     reason}` — the original manifest hash plus a non-empty, public-safe,
      owner-directed basis. Only optional specialist sections may be
      excluded; `baseline` and `runtime-performance` cannot be omitted when
      present, and required baseline dependencies remain verified in place.
@@ -105,17 +115,20 @@ publication, with no second approval.**
    manifest hashes, with every omitted finalized section carrying an
    explicit owner deferral; no unit carries an unresolved technical
    `INVALID` outcome; and the export passes the public-safety scan.
+   A baseline with an unresolved ordered-check discrepancy cannot be accepted.
+   A reconciled baseline requires a receipt binding each exact verified erratum
+   in addition to the original section manifest and private decision source.
    Acceptance covers exactly the receipt's `section_manifests` subset. The
    accepted overlay `welp_sections` then contains only accepted sections;
    when exclusions exist it is marked `acceptance_scope: "SELECTED_SECTIONS_ONLY"`, and
    each accepted section keeps every original row including FAILs; deferred
    sections move to an `excluded_sections` facet retaining section,
    methodology, profile/manifest and report provenance, `accepted: false`
-   and the deferral reason: never scores, and never a reclassification of the
+   and the deferral reason — never scores, and never a reclassification of the
    original outcomes (a deferral is owner scheduling, not FAIL/INVALID/
    NOT_RUN). Exclusions never bypass validation: the export still verifies
    every original manifest, and accepted findings additionally require
-   complete mandatory baseline coverage: no missing or indeterminate
+   complete mandatory baseline coverage — no missing or indeterminate
    category, and no excluded identities when the precommitted requirement
    is `full`; a historical legitimate partial baseline stays partial and is
    never presented as complete. An accepted `helicopterbench/3` section

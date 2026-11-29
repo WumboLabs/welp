@@ -36,9 +36,11 @@ def parser():
             sub.add_argument('--profile', type=Path, help='current compatible deployment conditions')
         if name in ('plan', 'run', 'resume'):
             sub.add_argument('--methodology', default=None,
-                             choices=['helicopterbench/3'],
-                             help='select the prospective helicopterbench/3 '
-                                  'methodology; helicopterbench section only')
+                             choices=['helicopterbench/3', 'coding-advanced/2'],
+                             help='select a prospective section methodology: '
+                                  'helicopterbench/3 (helicopterbench section) or '
+                                  'coding-advanced/2, the corrected Advanced '
+                                  'Coding inventory (coding section)')
         if name in ('run', 'resume'):
             sub.add_argument('--prepare', action='store_true', help='arm the next calibration preparation clock; no generation')
         sub.add_argument('--section', choices=['baseline', 'diagnostic', 'calibration',
@@ -89,12 +91,13 @@ def parser():
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
-        if getattr(args, 'methodology', None) \
-                and getattr(args, 'section', None) != 'helicopterbench':
+        methodology_section = {'helicopterbench/3': 'helicopterbench',
+                               'coding-advanced/2': 'coding'}
+        if getattr(args, 'methodology', None) and getattr(args, 'section', None) != \
+                methodology_section[args.methodology]:
             raise policy.CheckError(
-                'methodology.scope: --methodology selects the prospective '
-                'helicopterbench/3 rubric and is valid only with --section '
-                'helicopterbench')
+                f'methodology.scope: --methodology {args.methodology} is valid '
+                f'only with --section {methodology_section[args.methodology]}')
         if args.command == 'heli-review':
             from . import heli_review
             value = heli_review.cli(args)
@@ -172,7 +175,7 @@ def main(argv=None):
             elif args.command == 'resume':
                 profile = (preflight.load_profile(args.profile)
                            if args.profile else None)
-                if args.section == 'helicopterbench':
+                if args.section in ('helicopterbench', 'coding'):
                     value = section.resume(args.campaign, profile, selection)
                 else:
                     value = section.resume(args.campaign, profile)

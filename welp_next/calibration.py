@@ -329,6 +329,8 @@ def run(profile, config, *, prepare=False):
             report(campaign)
             return status(campaign)
         if not (target/'run.json').exists():
+            # Fail-closed prospective execution provenance; see coding.run.
+            package['execution_provenance'] = runner.dispatch_provenance(profile)
             store.put_json(target/'run.json', package)
             store.put_json(target/'started.json', {'epoch':time.time(),'scientific_credit':False})
         target, saved = _load(campaign)
@@ -432,7 +434,8 @@ def exchange_turn(profile, body, remaining, path, target, saved, started, cell, 
     if stop_requested():
         raise KeyboardInterrupt
     request = {**body,'model':profile['runtime']['serve']['model_id'],'stream':False,
-               **policy.sampling_settings(profile),**profile['reasoning']['controls'],'return_tokens':True}
+               **policy.sampling_settings(profile),**profile['reasoning']['controls'],
+               'return_tokens':True,'verbose':True}
     n = len(list(path.glob('http-*-request.json')))+1
     prefix = f'http-{n:04d}'
     store.put_json(path/(prefix+'-request.json'),request)

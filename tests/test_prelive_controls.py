@@ -71,7 +71,7 @@ class WitnessControls(unittest.TestCase):
 
     def test_context_essential_highest_rung_missing_scoring_defers(self):
         fixture, scores = evidence()
-        scores['context-multidocument-v2-8192-seed-42'] = dict(policy.derive_outcome(
+        scores['context-multidocument-v3-8192-seed-42'] = dict(policy.derive_outcome(
             'VALID', 'INCOMPLETE', 'NOT_SCOREABLE', 'BUDGET'), finalized=True)
         result = decide(fixture, scores)['result']['decisions']
         self.assertEqual(result['long-context']['decision'], 'DEFERRED')

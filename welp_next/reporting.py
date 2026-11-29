@@ -202,7 +202,8 @@ def _validate(section, *, recorded_finalized):
     tasks = {t['id']: t for t in fixture['tasks']}
     if policy.is_m2(profile):
         from . import baseline
-        if fixture != baseline.load_fixture(profile):
+        if fixture != baseline.load_fixture(profile) and not (
+                recorded_finalized and fixture == baseline.load_fixture(profile, legacy_quality_order=True)):
             raise policy.CheckError('validation.fixture: differs from pinned M2 inventory')
         expected_ids = [uid for uid, task in tasks.items() if policy.task_applicability(profile, task)[0]]
         excluded = {uid: policy.task_applicability(profile, task)[1]

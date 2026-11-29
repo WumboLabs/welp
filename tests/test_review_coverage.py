@@ -400,3 +400,212 @@ class CoverageTest(unittest.TestCase):
         result = policy.baseline_coverage(fixture, {'logic': [self.row(), self.row()]}, self.profile)
         self.assertEqual(result['categories']['reasoning']['measured'], 1)
         self.assertEqual(result['categories']['reasoning']['scored'], 1)
+
+
+class ReviewDefinitionsTest(unittest.TestCase):
+    """Context-family review definitions: the reviewer transport carries a
+    ``context_gate_definitions`` block derived from the byte-verified pinned
+    fixture, and an imported judgment for such a unit must attest its exact
+    ``context_definitions_sha256`` — a delivery that omits the grading
+    definitions cannot be accepted (the 2026-11-27 Devstral class). Packet
+    bytes, pending hashes and stored historical judgments are unchanged, and
+    the pinned inventory template itself is never drifted (reporting.py
+    validates every sealed section fixture against it)."""
+
+    TASK_ID = 'context-family-a-seeded'
+
+    def setUp(self):
+        scratch = Path(__file__).resolve().parents[1] / 'tmp/m2-model-baseline/tests'
+        scratch.mkdir(parents=True, exist_ok=True)
+        self.scratch = scratch
+        self.fixture_path = review.ROOT / 'fixtures/useful_context/family-a.json'
+        self.fixture = store.read_json(self.fixture_path)
+
+    def seed(self, *, source=None):
+        temp = tempfile.TemporaryDirectory(dir=self.scratch)
+        self.addCleanup(temp.cleanup)
+        section = Path(temp.name) / 'sections/baseline'
+        rubric = {'review_required': 'dynamic',
+                  'boundary': 'the frozen fixture gate definitions are the review rubric',
+                  'review_contract': 'welp-context-0.2.0-draft'}
+        if source is None:
+            source = {'kind': 'extracted', 'fixture_id': self.fixture['fixture_id'],
+                      'version': self.fixture['version'],
+                      'path': 'fixtures/useful_context/family-a.json',
+                      'sha256': policy.file_sha(self.fixture_path)}
+        task = {'id': self.TASK_ID, 'scorer': 'family_a', 'category': 'context',
+                'family': 'family_a',
+                'messages': [{'role': 'system', 'content': 'Answer from the material only.'},
+                             {'role': 'user', 'content': 'seeded construction'}],
+                'source': source, 'rubric': rubric}
+        score = policy.derive_outcome('VALID', 'COMPLETE', 'NOT_SCOREABLE', 'NONE')
+        score.update(unit_id=self.TASK_ID, attempt_id='0001', profile_revision='a'*64,
+                     record={'review_required': True, 'mechanical_pass': True,
+                             'gates': dict.fromkeys(self.fixture['gates'], True),
+                             'review_reason':
+                                 'RUBRIC_INDETERMINATE: scorer ambiguity guards fired'})
+        path = section / 'evidence' / self.TASK_ID / '0001'
+        store.put_json(section / 'fixture.json', {'tasks': [task]})
+        store.put_json(section / 'run.json', {'unit_ids': [self.TASK_ID],
+                       'profile_revision': 'a'*64})
+        store.put_json(path / 'request.json', {'messages': task['messages']})
+        store.put_json(path / 'response.raw', {'choices': [{'message': {
+            'content': '1. TR-8842-QX\n2. 2027\n3. NOT STATED\n4. 357\n'
+                       '5. END-OF-REPORT'}}]})
+        store.put_json(path / 'conditions.json', {'profile_revision': 'a'*64,
+                       'request_limits': {}, 'evidence_kind': 'SOFTWARE_TEST',
+                       'preflight': {'echo': {}}})
+        store.finalize_attempt(path, score)
+        return section
+
+    def package(self, packet_sha256, review_id, definitions_sha256=None):
+        corpus = store.read_json(review.QUALIFICATION)
+        qualification = {'fixture_sha256': policy.file_sha(review.QUALIFICATION),
+            'answers': [{'case_id': c['id'], 'disposition': c['expected_disposition'],
+                         'rationale': c['deciding_rule']['quote'],
+                         'evidence': [c['visible_answer']] if c['visible_answer'] else []}
+                        for c in corpus['cases']]}
+        row = {'review_id': review_id, 'packet_sha256': packet_sha256,
+               'disposition': 'PASS',
+               'rationale': 'The visible answer satisfies every frozen gate.',
+               'evidence': ['TR-8842-QX']}
+        if definitions_sha256 is not None:
+            row[review.DEFINITIONS_DIGEST_KEY] = definitions_sha256
+        return {'schema_version': 1,
+                'reviewer': {'id': 'independent-software-fixture',
+                             'independent_of_execution': True,
+                             'model_identity_blinded': True,
+                             'provenance': 'SOFTWARE_TEST review-boundary fixture',
+                             'qualification': qualification},
+                'reviews': [row]}
+
+    def apply(self, section, package, name):
+        path = Path(section).parent.parent / name
+        store.put_json(path, package)
+        review.import_reviews(section, path)
+
+    def test_transport_carries_definitions_and_packets_keep_historical_shape(self):
+        section = self.seed()
+        target = review.pending_packets(section)[0]
+        self.assertNotIn(review.DEFINITIONS_KEY, target['packet'])
+        self.assertEqual(set(target['packet']),
+                         set(review.REVIEWER_PACKET_KEYS) | {'binding'})
+        self.assertEqual(target['packet_sha256'], policy.digest(target['packet']))
+        transport = review.prepare(section)
+        self.assertEqual(set(transport),
+                         {'rubric_contract', 'packets', review.DEFINITIONS_KEY})
+        projected = transport['packets'][0]
+        self.assertEqual(set(projected), set(review.REVIEWER_PACKET_KEYS) |
+                         {'review_id', 'packet_sha256'})
+        self.assertNotIn('binding', projected)
+        expected = {'fixture_id': self.fixture['fixture_id'],
+                    'version': self.fixture['version'],
+                    'sha256': policy.file_sha(self.fixture_path),
+                    'gates': self.fixture['gates'],
+                    'answer_oracle': self.fixture['answer_oracle']}
+        self.assertEqual(transport[review.DEFINITIONS_KEY][projected['review_id']],
+                         expected)
+        transport_dir = tempfile.TemporaryDirectory(dir=self.scratch)
+        self.addCleanup(transport_dir.cleanup)
+        destination = Path(transport_dir.name) / 'family-review.json'
+        result = review.export(section, destination)
+        self.assertEqual(result['packets'], 1)
+        self.assertEqual(store.read_json(destination), transport)
+        self.assertNotIn('attribution', store.read_json(destination))
+        self.assertIn(review.DEFINITIONS_KEY, result['instruction'])
+        self.assertIn(review.DEFINITIONS_DIGEST_KEY, result['instruction'])
+
+    def test_acceptance_requires_exact_definitions_attestation(self):
+        section = self.seed()
+        target = review.pending_packets(section)[0]
+        review_id = review.reference(target['packet_sha256'])
+        digest = policy.digest(
+            review.prepare(section)[review.DEFINITIONS_KEY][review_id])
+        for name, definitions_sha256 in (('missing', None), ('wrong', 'f'*64)):
+            with self.subTest(name):
+                package = self.package(target['packet_sha256'], review_id,
+                                       definitions_sha256)
+                with self.assertRaisesRegex(policy.CheckError, 'review.definitions'):
+                    self.apply(section, package, f'unattested-{name}.json')
+        self.assertFalse(list((section / 'reviews').glob('*.json')))
+        self.apply(section, self.package(target['packet_sha256'], review_id, digest),
+                   'attested.json')
+        fixture = store.read_json(section / 'fixture.json')
+        _, units = store.inventory(section)
+        effective = review.effective_scores(section, fixture, units)[self.TASK_ID]
+        self.assertEqual(effective['outcome'], 'PASS')
+        self.assertEqual(effective['review']['disposition'], 'PASS')
+        judgment = effective['review']['judgments'][0]
+        self.assertEqual(judgment[review.DEFINITIONS_DIGEST_KEY], digest)
+
+    def test_stored_historical_judgments_keep_validating(self):
+        section = self.seed()
+        target = review.pending_packets(section)[0]
+        review_id = review.reference(target['packet_sha256'])
+        # Sealed evidence predating the requirement: no attestation, stored
+        # directly, validates tolerantly.
+        historical = self.package(target['packet_sha256'], review_id)
+        store.put_json(section / 'reviews' / '0001-historical.json', historical)
+        fixture = store.read_json(section / 'fixture.json')
+        _, units = store.inventory(section)
+        self.assertEqual(
+            review.effective_scores(section, fixture, units)[self.TASK_ID]['outcome'],
+            'PASS')
+        # A stored attestation is still re-verified against the pinned fixture.
+        tampered = self.package(target['packet_sha256'], review_id, 'f'*64)
+        store.put_json(section / 'reviews' / '0002-tampered.json', tampered)
+        with self.assertRaisesRegex(policy.CheckError, 'review.definitions'):
+            review.effective_scores(section, fixture, units)
+
+    def test_definitions_fail_closed_on_pin_drift_at_delivery_and_import(self):
+        incomplete = {'kind': 'extracted', 'fixture_id': self.fixture['fixture_id'],
+                      'version': self.fixture['version'],
+                      'path': 'fixtures/useful_context/family-a.json'}
+        cases = (('stale pin', dict(incomplete, sha256='f'*64),
+                  'pinned source fixture changed'),
+                 ('missing pin', incomplete,
+                  'complete pinned source fixture identity'))
+        for name, source, pattern in cases:
+            with self.subTest(name):
+                section = self.seed(source=source)
+                # Historical packet hashing is untouched: pending packets and
+                # their hashes still resolve; enforcement lives at delivery
+                # assembly and acceptance.
+                self.assertEqual(len(review.pending_packets(section)), 1)
+                with self.assertRaisesRegex(policy.CheckError, pattern):
+                    review.prepare(section)
+                target = review.pending_packets(section)[0]
+                package = self.package(target['packet_sha256'],
+                                       review.reference(target['packet_sha256']))
+                with self.assertRaisesRegex(policy.CheckError, pattern):
+                    self.apply(section, package, f'drifted-{name}.json')
+                self.assertFalse(list((section / 'reviews').glob('*.json')))
+
+    def test_pinned_inventory_maps_definitions_without_template_drift(self):
+        from welp_next import baseline
+        fixture = baseline.load_fixture(
+            {'framework': {'methodology': policy.METHODOLOGY_M2}})
+        tasks = {t['scorer']: t for t in fixture['tasks']
+                 if t.get('scorer') in ('family_a', 'multidocument')}
+        self.assertEqual(set(tasks), {'family_a', 'multidocument'})
+        # The pinned template is byte-frozen: reporting.py validates every
+        # sealed section fixture against this exact inventory, so the review
+        # definitions requirement is derived from the tasks, never templated
+        # into the inventory.
+        for task in tasks.values():
+            self.assertEqual(set(task['rubric']),
+                             {'review_required', 'boundary', 'review_contract'})
+        family = review._definitions_for_task(tasks['family_a'])
+        self.assertEqual(family['fixture_id'], self.fixture['fixture_id'])
+        self.assertEqual(family['version'], self.fixture['version'])
+        self.assertEqual(family['sha256'], tasks['family_a']['source']['sha256'])
+        self.assertEqual(family['gates'], self.fixture['gates'])
+        self.assertEqual(family['answer_oracle'], self.fixture['answer_oracle'])
+        multidoc = review._definitions_for_task(tasks['multidocument'])
+        multidoc_fixture = store.read_json(
+            review.ROOT / tasks['multidocument']['source']['path'])
+        self.assertEqual(multidoc['oracle'], multidoc_fixture['oracle'])
+        self.assertEqual(multidoc['scoring'], multidoc_fixture['scoring'])
+        self.assertEqual(multidoc['review'], multidoc_fixture['review'])
+        self.assertIsNone(review._definitions_for_task(
+            {'id': 'subjective', 'scorer': 'rubric'}))

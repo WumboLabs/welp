@@ -1,11 +1,8 @@
 # WELP — Successor Design Specification
 
-**Status: WELP v1.1.1 source release (2026-11-11) — carries the owner-accepted
-v1.1 corrections, the prospective HelicopterBench /3 rubric and the
-section-scoped publication-acceptance correction (§4.1.1, §9.3,
-`docs/publication.md`); the accepted
-v1.0 scientific evidence, methodology pins and the published `v1.0.0` tag
-remain unchanged.**
+**Status: WELP v1.2.0 source release — prospective scoring, methodology,
+compatibility and evidence-integrity corrections. Historical method
+identities, evidence and outcomes are preserved.**
 Licensed under Apache License, Version 2.0 (see `LICENSE`).
 Public availability is established by ordinary promotion of this source
 through the repository's `main` history (no history rewrite); the published
@@ -44,6 +41,13 @@ record per evaluation. It produces standardized, reproducible, evidence-
 backed results for text, coding, reasoning, tool-use, and Agentic models.
 There are no cross-model leaderboards or rankings; comparisons appear only
 where a section explicitly compares configurations for one model.
+
+**Model agnosticism is an invariant.** Admission and execution depend on the
+qualified deployment's actual protocol, tokenizer, template and capabilities,
+not model-family names or assumed reasoning formats. This is not a guarantee
+of support for every inference runtime. Unsupported or mismatched interfaces
+are integration findings, not model-quality findings. Accommodating a native
+interface does not relax methodology, budgets, scoring or evidence requirements.
 
 WELP v1.0 is ready when at least three diverse real-model evaluations have
 completed end-to-end under this specification (more if justified by
@@ -169,10 +173,26 @@ Each attempt retains its full supplied profile and observed protocol/build data.
 Within a sample, compatibility is checked on model artifact/revision/quantization,
 template, reasoning, samplers, context, task budgets, required interfaces and method.
 Incidental environment changes are recorded, not vetoes. Material scientific
-changes cannot silently mix. Source attribution is a readable implementation/method
-version, not a launch-time hash of every helper. Frozen tasks/oracles and finalized
-evidence retain their integrity checks. Archived admission predicates remain only
-for reconstructing original sealed observations under their recorded contract.
+changes cannot silently mix. New dispatches record the implementation/method
+version and a directly measured local on-disk inventory of source and fixtures.
+Frozen tasks and sealed evidence retain their integrity checks. Archived
+admission predicates remain for reconstruction under the recorded contract.
+
+New `REAL_MODEL` dispatches require `campaign-provenance.json` with the exact
+campaign ID, operator, authorization, reason, declaration time and a supplied
+source-inventory reference or explicit null. A missing or mismatched record or
+conflicting inherited profile authorization or source-inventory hash blocks
+dispatch. The declaration is attribution, not operating permission. The
+separate local per-file inventory records completeness and errors; it does
+not independently attest interpreter-loaded bytes or unavailable remote
+source. Existing run identities retain their original replay and resume
+semantics.
+
+A qualified native deployment may declare `reasoning.controls_contrast`.
+Admission requires different native template renders for the declared controls
+and the contrast without inferring controls from a model family. This proves
+template-level contrast, not generation-time behavior. Profiles without a
+declared contrast retain their historical admission interpretation.
 
 ### 3.4 Qualified native context admission and required baseline coverage
 
@@ -217,6 +237,33 @@ bytes, native inclusive token counts, call IDs, feedback and failure history
 survive interruption; finalized reporting is offline/idempotent. These profiles
 cannot run Model inventories or supply advancement evidence. Diagnostic
 containment caps are not scientific task budgets or readiness thresholds.
+
+New native diagnostic and calibration requests ask for both `return_tokens`
+and `verbose` so the native witness is present when not emitted by default.
+Token accounting includes reasoning. Incomplete responses that exhaust the
+budget are budget observations, not semantic failures. Historical requests
+do not acquire a retroactive `verbose` requirement.
+
+#### Practical context schedule
+
+The `model-baseline/2` inventory uses `practical-context/3` for new context
+preparations. For Family A, native marker depths are relative to the
+controlled content span, not the template's lead-in or tail. The first
+fact sentence is placed at the start in a head probe, and the terminal
+question line is used as the tail anchor. Token boundaries use the native
+tokenizer, including the first and last tokens carrying controlled content.
+Full prompt occupancy still measures the complete rendered stream (97–100%
+hard band), and the fixed placement targets (2/25/50/75/95%) and preferred
+and hard tolerances, seeds, attempt budget, fixtures and scoring are unchanged.
+Multi-Document keeps its frozen whole-stream contract. The same checkpoints
+apply (Family A 3072/4096/8192, two seeds each; Multi-Document 6144/8192);
+the eight identities carry the `v3` generation marker.
+
+Historical `practical-context/2` evidence replays under its own whole-stream
+placement predicate and retains its original results. A schedule generation
+mix is invalid. Spark-X2.6-4B's completed full-coverage technical admission
+under `/3` verified construction of all eight context identities and a 61/61
+admission plan; it did not produce a scored model-quality result.
 
 ## 4. Evaluation workflow (C)
 
@@ -404,32 +451,34 @@ accepted conditions.
 gated driver over the accepted M2 coding machinery — no new scoring, no new
 checkers, no new infrastructure:
 
-- **Inventory (frozen before authentic evaluation):**
-  `fixtures/coding/advanced-tasks.json`, three authored `coding_sandbox` tasks
-  covering the capability's distinct surfaces — multi-function module
-  **generation** (`advanced-module-01`), supplied-file defect **repair**
-  (`advanced-repair-supplied-01`), multi-file interface-preserving **repair**
-  (`advanced-repair-multi-01`). Each carries a frozen unittest oracle executed
-  only inside the disposable bubblewrap boundary (`python_unittest` /
-  `python_unittest_discover` checks, `allowed_changes` protecting trusted
-  tests and consumer modules). Oracle-sanity requirements: a
-  reference-correct implementation passes; seeded defects fail — verified for
-  all three oracles.
+- **Inventory:** new dispatches use `coding-advanced/2`
+  (`fixtures/coding/advanced-tasks-v2.json`). Its three frozen tasks cover
+  module generation, supplied-file repair and multi-file interface-preserving
+  repair. Frozen unittest oracles execute only inside disposable bubblewrap
+  isolation; `allowed_changes` protects tests and consumer modules.
+  `advanced-repair-multi-01` now supplies an actually defective `app/cart.py`:
+  it calculates tax before applying the discount. The unchanged file fails
+  the frozen oracle; the reference fix passes. The prompt, tests, consumer
+  module, command and allowed changes are unchanged, as are the other two tasks.
+  `coding-advanced/1` (`fixtures/coding/advanced-tasks.json`) supplied an
+  already-correct target for that task. The original inventory and outcomes
+  remain replayable and are not replaced by `/2`; `/1` is not dispatchable
+  for new work.
 - **Gate:** the section plans only on the campaign's recorded `coding`
   advancement decision — `ADVANCE` (e.g. capability-witness/2) or
   `EXPLORATORY` with operator attribution — computed by `m3.decisions` from
   the finalized baseline. `DEFERRED`/`NOT_ELIGIBLE`/`NOT_APPLICABLE` block
   before any dispatch; deferral never permanently disqualifies.
 - **Budgets:** the profile's fixed `coding` budget (`policy.task_budget`,
-  M2 convention; e.g. the accepted coding override 12,288/180 s). No
-  caller-configurable keys exist on this section's interface.
+  M2 convention; e.g. the accepted coding override 12,288/180 s). The
+  methodology selector does not change the budgets.
 - **Fault attribution** stays with the existing outcome machinery: wrong or
   incomplete implementations are decisive FAILs (a no-admissible-code reply
   is a completed format FAIL; an empty answer is NOT_EVALUABLE); boundary
   unavailability is INVALID; transport deadlines are BUDGET-limited; device
   events are fatal safety stops.
 - **Evidence/recovery:** attempts are committed by `runner.execute` under the
-  M2 methodology pin with durable pre-dispatch intents; `status`/`resume`/
+  recorded section methodology pin with durable pre-dispatch intents; `status`/`resume`/
   `report` follow the section conventions; finalization independently replays
   every attempt from original bytes (`runner.replay_attempt`) and binds a
   manifest. Distinct from the Agentic repository task: coding evaluates
@@ -1138,6 +1187,12 @@ honest `RUBRIC_INDETERMINATE`. Original evidence and all review decisions
 are retained (§6.1). There is no universal two-reviewer or multi-reviewer
 requirement for routine evaluation.
 
+For applicable Family A and Multi-Document judgments, the anonymous
+transport carries the complete pinned grading definitions. New imports must
+attest the exact `context_definitions_sha256`; missing, inconsistent or
+conflicting definitions fail closed. The original packet identity is retained,
+and previously sealed judgments replay under their original contract.
+
 ### 5.2 Section terminal states
 
 Exactly one per section:
@@ -1229,6 +1284,14 @@ ever overwritten.
   materially different configuration or a broken section is finalized as
   `COMPLETED_PARTIAL` with the gap stated, or superseded by a new section
   run that cites its predecessor.
+- New ordered JSON checks save the source key order explicitly as `key_order`,
+  so sorted serialization cannot change the oracle. Old snapshots replay as
+  recorded. A verified discrepancy can be documented in a
+  `welp-ordered-json-erratum/1` sidecar outside the sealed section: it binds
+  the manifest, source and saved fixtures, original request, response and score,
+  and the independent review reference. Validation checks both interpretations;
+  a missing erratum does not invalidate original evidence integrity, but blocks
+  scientific acceptance of the discrepancy. No original score is rewritten.
 - Multiple sections finalize independently; the campaign-level report (§9)
   renders only from finalized sections.
 
@@ -1388,6 +1451,9 @@ public-safe WEBSITE_READY overlay, never a rewrite of original campaign
 evidence or a Boolean approval bypass. Explicit privacy/scope holds require
 correction. Unresolved review, failed integrity, unsafe content and technical
 INVALID coverage stop promotion; genuine FAILs and budget limits do not.
+Verified ordered-check errata are exported separately from original rows,
+totals and advancement decisions. Acceptance of a reconciled baseline binds
+the exact erratum digest as well as the original section manifest.
 
 Excluded or non-evaluable identities have technically valid export rows even
 when no effective score exists. Retain exact task identity, frozen exclusion
@@ -1454,8 +1520,10 @@ evidence. Existing `critical_prerequisites` carries these evidence-bound
 resolutions; no second outcome engine or new task inventory is introduced.
 
 The executable accepted definition is `capability-witness/2` in the existing
-`advancement.py`, bound to `model-baseline/2` and `practical-context/2`. It
-requires complete measurement of the pinned category identities (coding 5,
+`advancement.py`, bound to `model-baseline/2`. Context witnesses resolve to
+the matching family, checkpoint and seed of the measured schedule; an
+unresolvable witness stays unresolved. The gate requires complete measurement
+of the pinned category identities (coding 5,
 reasoning 6, context 8, tool-use 3), then the named witnesses above. These are
 inventory sizes, **not fitted passing thresholds**. Coding needs both executable
 construction/repair witnesses scored PASS, not all five coding answers scored.
@@ -1931,6 +1999,12 @@ unless a separately supported practical-profile finding exists. No new
 campaign ran, and no methodology, scoring or accepted evidence changed;
 the release is backward-compatible.
 
+The v1.2.0 source release carries the prospective controlled-content context
+and Advanced Coding corrections (§3.4, §4.7), ordered-check errata (§6.3,
+§9.3), native protocol and provenance improvements (§3.3, §3.4) and
+definition-bound review (§5.1). It does not recalculate or republish any
+historical evaluation.
+
 ## 12. Open calibration items (bounded future work — no values invented here)
 
 1. **Advanced-section eligibility:** §10's diagnostic `capability-witness/2`
@@ -1968,8 +2042,8 @@ the release is backward-compatible.
 
 ---
 
-*This specification is released with WELP v1.1.1 (Apache License 2.0),
-carrying the accepted v1.0 scientific record unchanged. Dated
+*This specification is released with WELP v1.2.0 (Apache License 2.0),
+preserving historical scientific methods and outcomes. Dated
 milestone assignments, historical campaign narratives and internal workspace
 reports referenced by earlier drafts are not part of this public
 specification; the methodology, accepted limits and their provenance above

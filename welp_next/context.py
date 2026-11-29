@@ -1,9 +1,21 @@
 """Practical-context unit preparation and offline validation (M2 baseline).
 
 Prepares the two frozen controlled-context families (Family A 1.3.0-draft,
-Multi-Document 0.1.0-draft) under practical-context/2: Family A at
+Multi-Document 0.1.0-draft) under practical-context/3: Family A at
 3072 / 4096 / 8192 and Multi-Document at 6144 / 8192 prompt tokens.
 Validates observed construction offline, rigorously, before inference.
+
+Schedule generations: ``practical-context/3`` (current) positions Family A
+fact depths relative to the controlled content span of the same native
+rendered stream — measured per deployment, model-agnostically, with no
+template assumptions — because the 2026-11-27 Spark-X2.6-4B evidence showed
+the /2 whole-stream anchoring is structurally unreachable when a
+deployment's rendered lead-in alone exceeds the first fact's hard band.
+Every frozen gate constant (required depths, preferred/hard bands,
+occupancy 97–100 % on the complete rendered stream, seeds, attempt budget)
+is unchanged, and historical ``practical-context/2`` evidence replays
+unchanged through its frozen absolute-depth predicate. Multi-Document keeps
+its frozen whole-stream placement contract in both generations.
 
 Scientific honesty rules implemented here:
 - No approximate word counts are ever presented as tokenized context: the
@@ -21,8 +33,10 @@ Scientific honesty rules implemented here:
   second multidocument seed is infeasible by fixture, never silently skipped.
 - Offline validation byte-reconstructs the final context from the recorded
   filler geometry and seed, re-derives depths/occupancy/placement from the
-  recorded token evidence, and checks the question block byte-identity.
-Stdlib only (hashlib, json); raises welp_next.policy.CheckError.
+  recorded token evidence, and checks the question block byte-identity; /3
+  Family A additionally re-derives the controlled-span boundaries from the
+  retained head-probe and final native token streams.
+Stdlib only (hashlib, json, math); raises welp_next.policy.CheckError.
 """
 import hashlib
 import json
@@ -33,7 +47,9 @@ import urllib.request
 from . import policy
 from .scorers import context_family_a, context_multidocument
 
-SCHEDULE_VERSION = "practical-context/2"
+SCHEDULE_VERSION = "practical-context/3"
+HISTORICAL_SCHEDULES = ("practical-context/2",)
+SCHEDULE_TAG = "v" + SCHEDULE_VERSION.rsplit("/", 1)[1]
 FAMILY_A_SEEDS = (42, 314159)
 MULTIDOCUMENT_SEEDS = (42,)
 FAMILIES = {
@@ -53,6 +69,8 @@ FAMILIES = {
 }
 _MEASURE_METHOD = "native_apply_template_tokenize"
 _MARKER_PREFIX = " "  # legacy-frozen locate prefix for marker token probes
+_TAIL_ANCHOR_KEY = "content_tail"  # /3 Family A controlled-span tail probe
+_CONTENT_HEAD_KEY = "content_head"  # /3 Family A controlled-span head probe
 _MEASURE_TIMEOUT_SECONDS = 30
 
 
@@ -95,13 +113,17 @@ def _locate(ids: list, target: list) -> int:
         "measure: marker token ids not found in the final rendered stream")
 
 
-def measure_factory(profile: dict, messages: list, markers: dict, client=None):
+def measure_factory(profile: dict, messages: list, markers: dict, client=None,
+                    probe_prefixes: dict | None = None):
     """Build the native measure callback and its retained identity metadata.
 
     ``messages`` is the task's frozen message list with the LAST user entry
     carrying the placeholder content; ``markers`` maps each construction
-    marker (fact target / document id) to its offset-marker string. The
-    returned measure(content) renders the exact request messages (the
+    marker (fact target / document id) to its offset-marker string.
+    ``probe_prefixes`` optionally overrides the legacy-frozen ``" "``
+    locate prefix per marker (the /3 Family A content-tail anchor is
+    probed raw because the fixture's own newline precedes it in content).
+    The returned measure(content) renders the exact request messages (the
     profile's reasoning controls ride along, exactly as request_body merges
     them), tokenizes the rendered stream, and returns
     (total_tokens, {marker: token_start}).
@@ -117,7 +139,8 @@ def measure_factory(profile: dict, messages: list, markers: dict, client=None):
     """
     engine = profile["runtime"]["engine"]
     render, tokenize = client if client is not None else token_client(profile)
-    prefix_ids = {name: tokenize(_MARKER_PREFIX + marker, add_special=False)
+    prefix_ids = {name: tokenize((probe_prefixes or {}).get(name, _MARKER_PREFIX) + marker,
+                                 add_special=False)
                   for name, marker in markers.items()}
 
     def measure(content: str):
@@ -144,8 +167,80 @@ def measure_factory(profile: dict, messages: list, markers: dict, client=None):
         "tokenize_add_special": True,
         "tokenize_parse_special": True,
         "marker_locate_prefix": _MARKER_PREFIX,
+        "marker_probe_ids": dict(prefix_ids),
     }
     return measure, meta
+
+
+def measure_factory_controlled(profile: dict, messages: list, client=None):
+    """Build the practical-context/3 Family A controlled-span measure callback.
+
+    Identical native metadata discipline as :func:`measure_factory` (the
+    profile's reasoning controls ride along; /apply-template + /tokenize;
+    marker ids located as exact single subsequence matches in the final
+    stream), extended by the controlled-content-span measurement:
+
+    - content HEAD: the first fact sentence's own text WITHOUT its terminal
+      punctuation (mirroring the legacy marker probes, which carry no
+      terminal punctuation) is located in the rendered stream. In the
+      construction's head probe — where that sentence IS the content's
+      first bytes — its located index is the first rendered token carrying
+      controlled bytes, the true content boundary rather than a marker's
+      earliest feasible offset. In attempt renders the same needle simply
+      locates the sentence wherever it sits and is not used for gates.
+    - content TAIL: the frozen question block's final line is located as
+      the content-tail anchor; its located index plus its probe token
+      length minus one is the last rendered token carrying controlled
+      bytes.
+
+    Every call returns the anchor's located index, probe length, head
+    located index and full retained observation alongside the fact offsets,
+    so the construction can normalize placement depths to the controlled
+    span measured from the deployment's own renders.
+    """
+    facts = context_family_a._load_fixture()["construction"]["inserted_facts"]
+    markers = {fact["target"]: fact["target"] for fact in facts}
+    anchor = context_family_a.content_tail_anchor()
+    head_probe_text = facts[0]["text"].rstrip(".")
+    if not head_probe_text or head_probe_text == facts[0]["text"]:
+        raise policy.CheckError(
+            "measure: the content-head probe must strip exactly the fact "
+            "sentence's terminal punctuation")
+    render, tokenize = client if client is not None else token_client(profile)
+    measure, meta = measure_factory(
+        profile, messages,
+        {**markers, _TAIL_ANCHOR_KEY: anchor, _CONTENT_HEAD_KEY: head_probe_text},
+        client=client, probe_prefixes={_TAIL_ANCHOR_KEY: "", _CONTENT_HEAD_KEY: " "})
+    prefix_ids = meta["marker_probe_ids"]
+    anchor_ids = prefix_ids[_TAIL_ANCHOR_KEY]
+    head_ids = prefix_ids[_CONTENT_HEAD_KEY]
+    meta["span_measurement"] = {
+        "basis": context_family_a.SPAN_BASIS,
+        "content_head_probe": head_probe_text,
+        "content_head_probe_token_ids": list(head_ids),
+        "content_tail_anchor": anchor,
+        "content_tail_anchor_token_ids": list(anchor_ids),
+    }
+    anchor_len = len(anchor_ids)
+
+    def measure_controlled(content: str):
+        rendered_messages = [dict(m) for m in messages]
+        rendered_messages[-1] = {**rendered_messages[-1], "content": content}
+        prompt = render(rendered_messages)
+        ids = tokenize(prompt)
+        offsets_all = {name: _locate(ids, target) for name, target in prefix_ids.items()}
+        observation = {
+            "render_request": {"messages": rendered_messages, **profile["reasoning"]["controls"]},
+            "render_response": {"prompt": prompt},
+            "tokenize_request": {"content": prompt, "add_special": True, "parse_special": True},
+            "tokenize_response": {"tokens": ids},
+            "marker_tokens": dict(prefix_ids)}
+        meta["final_measurement"] = observation
+        return (len(ids), {name: offsets_all[name] for name in markers},
+                offsets_all[_TAIL_ANCHOR_KEY], anchor_len,
+                offsets_all[_CONTENT_HEAD_KEY], observation)
+
+    return measure_controlled, meta
 
 
 def token_client(profile: dict):
@@ -207,15 +302,20 @@ def question_block(family: str) -> str:
 
 def construct_context_unit(family: str, checkpoint_tokens: int, seed: int,
                            measure, max_attempts: int = 30) -> dict:
-    """Run the frozen deterministic construction at one checkpoint.
+    """Run the current-schedule deterministic construction at one checkpoint.
 
-    ``measure(content)`` must return ``(total_tokens, {marker: token_start})``
-    from the native /apply-template + /tokenize metadata path. The returned
-    dict carries the final content and the full attempt ledger; geometry
-    failures raise before any inference exists.
+    ``measure`` for Family A must be the practical-context/3 controlled-span
+    callback from :func:`measure_factory_controlled` — it returns
+    ``(total_tokens, {marker: token_start}, tail_index, anchor_len,
+    observation)`` from the native /apply-template + /tokenize metadata
+    path. The returned dict carries the final content and the full attempt
+    ledger; geometry failures raise before any inference exists. The
+    frozen /2 mechanism (``context_family_a.construct_family_a``) is
+    retained for historical methodology and /2 evidence reproduction; new
+    constructions always use the controlled-span placement.
     """
     if family == "family_a":
-        return context_family_a.construct_family_a(
+        return context_family_a.construct_family_a_controlled(
             checkpoint_tokens, seed, measure, max_attempts=max_attempts)
     if family == "multidocument":
         return context_multidocument.construct_multidocument(
@@ -344,6 +444,30 @@ def build_construction_evidence(family: str, checkpoint_tokens: int, seed: int,
             "placement": final["placement"],
         },
     }
+    if family == "family_a":
+        # practical-context/3 placement basis: the controlled content span,
+        # measured natively (see context_family_a.SPAN_DEFINITION) and
+        # re-derivable offline from the retained head-probe and final token
+        # streams.
+        span = result["controlled_span"]
+        probe = span["head_probe"]
+        evidence["placement_basis"] = context_family_a.SPAN_BASIS
+        evidence["controlled_span"] = {
+            "basis": span["basis"],
+            "lead_in_tokens": int(span["lead_in_tokens"]),
+            "last_controlled_token": int(span["last_controlled_token"]),
+            "span_tokens": int(span["span_tokens"]),
+            "definition": span["definition"],
+            "head_probe": {
+                "content_sha256": probe["content_sha256"],
+                "reconstruction": {"filler_count": probe["filler_count"],
+                                   "positions": probe["positions"]},
+                "total_tokens": int(probe["total_tokens"]),
+                "tail_index": int(probe["tail_index"]),
+                "anchor_len": int(probe["anchor_len"]),
+                "observation": probe["observation"],
+            },
+        }
     meta = dict(measure_meta or {})
     meta.setdefault("method", _MEASURE_METHOD)
     evidence["measure_meta"] = meta
@@ -366,10 +490,17 @@ def validate_construction(profile: dict, original_task: dict, prepared_task: dic
     spec = FAMILIES[family]
     checkpoint = evidence.get("checkpoint_tokens")
     checkpoints = spec["checkpoints"]
-    if (checkpoint not in checkpoints or evidence.get("schedule") != SCHEDULE_VERSION
-            or original_task.get("context_schedule") != SCHEDULE_VERSION):
+    schedule = evidence.get("schedule")
+    if (checkpoint not in checkpoints or schedule not in (SCHEDULE_VERSION,) + HISTORICAL_SCHEDULES
+            or original_task.get("context_schedule") != schedule):
         raise policy.CheckError(f"{name}: family/checkpoint/schedule outside the fixed "
                                 f"{SCHEDULE_VERSION} schedule for {family}: {checkpoints}")
+    # Frozen generations: /2 evidence replays under its recorded absolute
+    # whole-stream depth predicate, byte-identically; /3 Family A evidence
+    # carries the controlled-content-span basis. A generation mix (evidence
+    # from one schedule pinned to a task of another) is a defect.
+    historical = schedule == HISTORICAL_SCHEDULES[0]
+    span_relative = family == "family_a" and not historical
     if (family != original_task.get("family") or
             checkpoint != original_task.get("context_checkpoint") or
             evidence.get("seed") != original_task.get("seed")):
@@ -474,7 +605,71 @@ def validate_construction(profile: dict, original_task: dict, prepared_task: dic
         if not isinstance(offset, int) or not 0 <= offset < rendered:
             raise policy.CheckError(f"{name}: token offset for {marker!r} outside the "
                                     "measured stream")
-    depths = {marker: 100.0 * offset / rendered for marker, offset in token_offsets.items()}
+    if span_relative:
+        # practical-context/3 Family A: re-derive the controlled content span
+        # offline from the retained native token streams and normalize the
+        # depths to it. The complete rendered stream remains the occupancy
+        # basis; the depth numbers stay native token offsets of that stream.
+        span = evidence.get("controlled_span") or {}
+        if span.get("basis") != context_family_a.SPAN_BASIS:
+            raise policy.CheckError(
+                f"{name}: controlled_span.basis must be "
+                f"{context_family_a.SPAN_BASIS!r} for the {schedule} schedule")
+        if span.get("definition") != context_family_a.SPAN_DEFINITION:
+            raise policy.CheckError(f"{name}: controlled_span.definition mismatch")
+        lead_in = _finite(span.get("lead_in_tokens"), "controlled_span.lead_in_tokens")
+        last_controlled = _finite(span.get("last_controlled_token"),
+                                  "controlled_span.last_controlled_token")
+        span_tokens = _finite(span.get("span_tokens"), "controlled_span.span_tokens")
+        for value, what in ((lead_in, "lead_in"), (last_controlled, "last_controlled_token"),
+                            (span_tokens, "span_tokens")):
+            if not isinstance(value, int):
+                raise policy.CheckError(f"{name}: controlled_span.{what} must be a "
+                                        "measured integer token index")
+        if not 0 <= lead_in < rendered or not lead_in <= last_controlled < rendered:
+            raise policy.CheckError(f"{name}: controlled span bounds are outside the "
+                                    "measured stream")
+        if span_tokens != last_controlled - lead_in + 1:
+            raise policy.CheckError(f"{name}: controlled_span.span_tokens inconsistent "
+                                    "with the recorded boundaries")
+        if any(offset < lead_in or offset > last_controlled
+               for offset in token_offsets.values()):
+            raise policy.CheckError(f"{name}: a fact marker sits outside the recorded "
+                                    "controlled content span")
+        anchor_text = (meta.get("span_measurement") or {}).get("content_tail_anchor")
+        if anchor_text is None or not qb.endswith(anchor_text) or \
+                qb.count(anchor_text) != 1 or \
+                qb.rstrip("\n").splitlines()[-1] != anchor_text:
+            raise policy.CheckError(f"{name}: the recorded content-tail anchor is not the "
+                                    "frozen question block's unique final line")
+        anchor_ids = (meta.get("span_measurement") or {}).get(
+            "content_tail_anchor_token_ids")
+        if (not isinstance(anchor_ids, list) or not anchor_ids
+                or any(type(token) is not int or token < 0 for token in anchor_ids)):
+            raise policy.CheckError(f"{name}: the content-tail anchor token ids are "
+                                    "missing or malformed")
+        head_text = (meta.get("span_measurement") or {}).get("content_head_probe")
+        head_ids = (meta.get("span_measurement") or {}).get(
+            "content_head_probe_token_ids")
+        fixture_facts = context_family_a._load_fixture()["construction"]["inserted_facts"]
+        if head_text != fixture_facts[0]["text"].rstrip("."):
+            raise policy.CheckError(f"{name}: the recorded content-head probe is not the "
+                                    "first fact sentence's text without its terminal "
+                                    "punctuation")
+        if (not isinstance(head_ids, list) or not head_ids
+                or any(type(token) is not int or token < 0 for token in head_ids)):
+            raise policy.CheckError(f"{name}: the content-head probe token ids are "
+                                    "missing or malformed")
+        # The last controlled token is the anchor's last id in the FINAL
+        # retained stream: an exact subsequence match of the full probe —
+        # including its final id — is required, so any fusion of the
+        # content's final bytes with deployment suffix text fails closed.
+        # The stream-level reproduction check runs on the final observation
+        # below, where the retained final token stream is available.
+        depths = context_family_a.controlled_depths_pct(
+            token_offsets, lead_in, last_controlled)
+    else:
+        depths = {marker: 100.0 * offset / rendered for marker, offset in token_offsets.items()}
     recorded_depths = evidence.get("depths_pct") or {}
     if set(recorded_depths) != set(marker_keys):
         raise policy.CheckError(f"{name}: depths_pct inventory mismatch")
@@ -511,6 +706,89 @@ def validate_construction(profile: dict, original_task: dict, prepared_task: dic
             attempts[-1].get("rendered_tokens") != rendered:
         raise policy.CheckError(f"{name}: attempt ledger must be non-empty and end at the "
                                 "rendered measurement")
+    if span_relative:
+        # The controlled span is a deployment property: its lead-in must be
+        # identical in every attempt, and the final attempt must be the
+        # recorded span and recorded depths.
+        for index, attempt in enumerate(attempts):
+            attempt_span = attempt.get("controlled_span") or {}
+            if attempt_span.get("lead_in_tokens") != lead_in:
+                raise policy.CheckError(f"{name}: attempt {index} controlled-span "
+                                        "lead-in differs from the measured lead-in")
+            if not isinstance(attempt_span.get("span_tokens"), int) or \
+                    not isinstance(attempt_span.get("last_controlled_token"), int):
+                raise policy.CheckError(f"{name}: attempt {index} lacks its measured "
+                                        "controlled-span geometry")
+        final_span = attempts[-1].get("controlled_span") or {}
+        if final_span.get("span_tokens") != span_tokens or \
+                final_span.get("last_controlled_token") != last_controlled:
+            raise policy.CheckError(f"{name}: the final attempt's controlled span differs "
+                                    "from the recorded evidence span")
+        if attempts[-1].get("depths_pct") != recorded_depths:
+            raise policy.CheckError(f"{name}: the final attempt's depths differ from the "
+                                    "recorded depths_pct")
+        # Head probe: offline byte-reconstruction of the probe content and
+        # re-derivation of the lead-in from its retained native stream.
+        probe = span.get("head_probe") or {}
+        probe_reconstruction = probe.get("reconstruction") or {}
+        probe_positions = probe_reconstruction.get("positions")
+        probe_filler = probe_reconstruction.get("filler_count")
+        if not isinstance(probe_filler, int) or probe_filler < 1 or \
+                not isinstance(probe_positions, dict):
+            raise policy.CheckError(f"{name}: controlled_span.head_probe reconstruction "
+                                    "geometry missing")
+        expected_probe = _reconstruct_content(family, seed, probe_filler, probe_positions)
+        if hashlib.sha256(expected_probe.encode("utf-8")).hexdigest() != \
+                probe.get("content_sha256"):
+            raise policy.CheckError(f"{name}: the head-probe content does not reproduce "
+                                    "from its recorded reconstruction")
+        # The probe geometry is a pure function of the seed: the recorded
+        # positions must be the frozen initial positions with the first fact
+        # moved to the first word — deterministically checked, never trusted.
+        probe_facts = context_family_a._load_fixture()["construction"]["inserted_facts"]
+        expected_probe_positions = {
+            fact["target"]: max(0, min(probe_filler - 1, int(fact["depth"] * probe_filler)))
+            for fact in probe_facts}
+        expected_probe_positions[probe_facts[0]["target"]] = 0
+        if probe_positions != expected_probe_positions:
+            raise policy.CheckError(f"{name}: the head-probe positions are not the frozen "
+                                    "initial geometry with the first fact at word 0")
+        probe_observation = probe.get("observation") or {}
+        probe_messages = [dict(m) for m in original_task.get("messages") or []]
+        if not probe_messages:
+            raise policy.CheckError(f"{name}: head-probe render request missing messages")
+        probe_messages[-1] = {**probe_messages[-1], "content": expected_probe}
+        expected_probe_request = {"messages": probe_messages,
+                                  **profile["reasoning"]["controls"]}
+        probe_ids = probe_observation.get("tokenize_response", {}).get("tokens") \
+            if isinstance(probe_observation.get("tokenize_response"), dict) else None
+        if (probe_observation.get("render_request") != expected_probe_request
+                or not isinstance(probe_observation.get("render_response", {}).get("prompt"), str)
+                or probe_observation.get("tokenize_request") !=
+                {"content": probe_observation.get("render_response", {}).get("prompt"),
+                 "add_special": True, "parse_special": True}
+                or not isinstance(probe_ids, list) or len(probe_ids) != probe.get("total_tokens")
+                or any(type(token) is not int or token < 0 for token in probe_ids)):
+            raise policy.CheckError(f"{name}: the head-probe native observation is missing "
+                                    "or inconsistent")
+        fact_probes = probe_observation.get("marker_tokens") or {}
+        if not isinstance(fact_probes.get(_CONTENT_HEAD_KEY), list) or \
+                _locate(probe_ids, fact_probes[_CONTENT_HEAD_KEY]) != lead_in:
+            raise policy.CheckError(f"{name}: the measured content-boundary lead-in does "
+                                    "not reproduce from the retained head-probe token "
+                                    "stream")
+        first_fact = marker_keys[0]
+        first_fact_offset = next(offset for marker, offset in token_offsets.items()
+                                 if marker == first_fact)
+        if not lead_in <= first_fact_offset:
+            raise policy.CheckError(f"{name}: the first fact marker sits before the "
+                                    "measured content boundary")
+        probe_tail = probe.get("tail_index")
+        if not isinstance(probe_tail, int) or \
+                not 0 <= probe_tail < len(probe_ids) or \
+                _locate(probe_ids, anchor_ids) != probe_tail:
+            raise policy.CheckError(f"{name}: the head-probe content-tail anchor does not "
+                                    "reproduce from its retained token stream")
     gates = evidence.get("gates") or {}
     if not (gates.get("occupancy") or {}).get("hard_pass") or \
             not (gates.get("placement") or {}).get("pass"):
@@ -537,7 +815,25 @@ def validate_construction(profile: dict, original_task: dict, prepared_task: dic
             or any(type(token) is not int or token < 0 for token in ids)):
         raise policy.CheckError(f"{name}: original final rendered/tokenized observation missing or inconsistent")
     targets = observed.get("marker_tokens", {})
-    if set(targets) != set(marker_keys) or any(
+    if span_relative:
+        # The retained probes must cover every fact, the content-tail anchor
+        # and the content-head probe; the anchor's last id IS the last
+        # controlled token, so an exact full-probe match pins the span tail
+        # against deployment suffix fusion.
+        if set(targets) != set(marker_keys) | {_TAIL_ANCHOR_KEY, _CONTENT_HEAD_KEY}:
+            raise policy.CheckError(f"{name}: token positions do not reproduce from saved token stream")
+        if any(_locate(ids, targets[key]) != offset for key, offset in token_offsets.items()):
+            raise policy.CheckError(f"{name}: token positions do not reproduce from saved token stream")
+        if _locate(ids, targets[_TAIL_ANCHOR_KEY]) != last_controlled - len(targets[_TAIL_ANCHOR_KEY]) + 1 \
+                or targets[_TAIL_ANCHOR_KEY] != anchor_ids:
+            raise policy.CheckError(f"{name}: the content-tail anchor does not reproduce from "
+                                    "the saved final token stream")
+        if not isinstance(targets[_CONTENT_HEAD_KEY], list) or \
+                targets[_CONTENT_HEAD_KEY] != head_ids or \
+                not 0 <= _locate(ids, targets[_CONTENT_HEAD_KEY]) < rendered:
+            raise policy.CheckError(f"{name}: the content-head probe does not reproduce from "
+                                    "the saved final token stream")
+    elif set(targets) != set(marker_keys) or any(
             _locate(ids, targets[key]) != offset for key, offset in token_offsets.items()):
         raise policy.CheckError(f"{name}: token positions do not reproduce from saved token stream")
 

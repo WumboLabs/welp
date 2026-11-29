@@ -513,3 +513,22 @@ def write_activation(campaign_root, campaign_id, methodology,
          'operator': operator, 'authorized_utc': '2026-11-08T00:00:00Z'},
         indent=2, sort_keys=True) + '\n')
     return path
+
+
+def write_campaign_provenance(campaign_root, campaign_id, *,
+                              authorization='test authorization',
+                              operator='operator-test',
+                              source_inventory=None, **overrides):
+    """Write a campaign-bound execution provenance record
+    (policy.campaign_execution_provenance) so REAL_MODEL dispatch tests
+    satisfy the fail-closed runner.dispatch_provenance gate."""
+    record = {'schema_version': 1, 'campaign': campaign_id,
+              'operator': operator, 'authorization': authorization,
+              'reason': 'test execution provenance declaration',
+              'declared_utc': '2026-11-28T00:00:00+00:00',
+              'source_inventory': source_inventory}
+    record.update(overrides)
+    path = Path(campaign_root) / policy.EXECUTION_PROVENANCE_FILENAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=2, sort_keys=True) + '\n')
+    return path

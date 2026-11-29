@@ -8,8 +8,9 @@ unittest oracles (`coding_sandbox` scorer + `sandbox` boundary), profile
 task budgets (`policy.task_budget`; coding category override), decisive
 format-failure rules, and attempt accounting. Attempts are committed under
 the M2 methodology pin by `runner.execute`; this module owns the section
-inventory (three frozen authored tasks in `fixtures/coding/advanced-tasks.json`,
-frozen before any authentic evaluation), the advancement gate, and section
+inventory (three frozen authored tasks, versioned by methodology: the
+historical `fixtures/coding/advanced-tasks.json` and the corrected
+`fixtures/coding/advanced-tasks-v2.json`), the advancement gate, and section
 status/report/recovery.
 
 Gate: the section runs only on a recorded `ADVANCE` decision for `coding`
@@ -29,9 +30,23 @@ import signal
 from . import m3, policy, preflight, reporting, runner, store
 
 SECTION = 'coding'
+# Versioned section inventory. coding-advanced/1 is the frozen historical
+# inventory: its advanced-repair-multi-01 task asserted a failing suite while
+# supplying an already-correct app/cart.py, so an unchanged echo passed the
+# frozen oracle (confirmed in the 2026-11-18 Batch 03 scientific review). It
+# is retained byte-identical for offline reconstruction of its finalized
+# sections and is no longer dispatchable. coding-advanced/2 is the prospective
+# corrected construct — the same three tasks with a genuinely defective
+# supplied file — and is the default for new dispatch.
 METHODOLOGY = 'coding-advanced/1'
+DEFAULT_METHODOLOGY = 'coding-advanced/2'
 FIXTURE_RELPATH = 'fixtures/coding/advanced-tasks.json'
-_ALLOWED_CONFIG_KEYS = frozenset()
+METHODOLOGIES = {
+    METHODOLOGY: {'fixture': FIXTURE_RELPATH, 'dispatch': False},
+    DEFAULT_METHODOLOGY: {'fixture': 'fixtures/coding/advanced-tasks-v2.json',
+                          'dispatch': True},
+}
+_ALLOWED_CONFIG_KEYS = frozenset({'methodology'})
 
 
 def _fail(field, message):
@@ -42,10 +57,19 @@ def section_path(campaign):
     return Path(campaign) / 'sections' / SECTION
 
 
-def load_tasks():
-    fixture = json.loads((policy.PROJECT_ROOT / FIXTURE_RELPATH).read_text())
+def load_tasks(methodology=None):
+    """Version-specific frozen inventory. Without a selection the current
+    dispatchable methodology loads; coding-advanced/1 loads only to
+    reconstruct its preserved historical sections."""
+    methodology = methodology or DEFAULT_METHODOLOGY
+    spec = METHODOLOGIES.get(methodology)
+    if spec is None:
+        _fail('coding.methodology', f'unsupported methodology {methodology!r}')
+    fixture = json.loads((policy.PROJECT_ROOT / spec['fixture']).read_text())
     if fixture.get('schema_version') != 1 or not fixture.get('tasks'):
         _fail('coding.fixture', 'unsupported fixture')
+    if fixture.get('methodology', METHODOLOGY) != methodology:
+        _fail('coding.fixture', 'fixture/methodology mismatch')
     tasks = {t['id']: t for t in fixture['tasks']}
     if len(tasks) != len(fixture['tasks']):
         _fail('coding.fixture', 'duplicate task identities')
@@ -120,25 +144,37 @@ def _advancement_gate(profile, section='coding'):
 
 
 def _config(config):
+    """Caller keys: only the methodology selection. Tasks, budgets, checkers
+    and scoring stay frozen section identities."""
     if config is None:
         config = {}
     if not isinstance(config, dict) or set(config) - _ALLOWED_CONFIG_KEYS:
-        _fail('coding.config', 'no caller-configurable keys; tasks, budgets, '
-              'checkers and scoring are frozen section identities')
-    return {}
+        _fail('coding.config', 'only the methodology selection is caller-'
+              'selectable; tasks, budgets, checkers and scoring are frozen '
+              'section identities')
+    return {'methodology': config.get('methodology') or DEFAULT_METHODOLOGY}
 
 
 def plan(profile, config=None):
     policy.validate_profile(profile)
     config = _config(config)
-    fixture, tasks = load_tasks()
+    methodology = config['methodology']
+    if methodology not in METHODOLOGIES:
+        _fail('coding.methodology', f'unsupported methodology {methodology!r}')
+    if not METHODOLOGIES[methodology]['dispatch']:
+        _fail('coding.methodology',
+              f'{methodology} new dispatch is refused: its multi-file repair '
+              f'task supplied an already-correct target; dispatch '
+              f'{DEFAULT_METHODOLOGY} instead. Finalized {methodology} '
+              'sections still verify and report offline.')
+    fixture, tasks = load_tasks(methodology)
     checks = preflight.offline(profile)
     gate = _advancement_gate(profile)
     if 'sandbox' in {requirement for task in tasks.values()
                      for requirement in task.get('requires', [])} \
             and profile.get('capabilities', {}).get('sandbox') is not True:
         _fail('coding.sandbox', 'INTEGRATION_BLOCKED isolation not qualified')
-    return {'section': SECTION, 'methodology': METHODOLOGY,
+    return {'section': SECTION, 'methodology': methodology,
             'evidence_kind': profile['evidence_kind'],
             'profile_revision': policy.digest(profile),
             'unit_ids': list(tasks), 'fixture_sha256': policy.digest(fixture),
@@ -147,7 +183,7 @@ def plan(profile, config=None):
 
 def _identity(profile, fixture, tasks, planned):
     return {'profile': profile, 'profile_revision': policy.digest(profile),
-            'methodology': METHODOLOGY, 'section': SECTION,
+            'methodology': planned['methodology'], 'section': SECTION,
             'unit_ids': list(tasks), 'fixture_sha256': policy.digest(fixture),
             'software': runner.software_identity(),
             'admission_version': policy.ADMISSION_VERSION,
@@ -173,13 +209,15 @@ def _validate_attempt(config, tasks, uid, row):
 def run(profile, config=None):
     campaign = Path(profile['campaign_root'])
     target = section_path(campaign)
-    fixture, tasks = load_tasks()
     config = _config(config)
+    fixture, tasks = load_tasks(config['methodology'])
     if (target / 'manifest.json').exists():
         reporting.verify_manifest(target)
         saved = store.read_json(target / 'run.json')
         if not policy.compatible_profiles(saved['profile'], profile):
             raise policy.CheckError('recovery.coding: changed finalized configuration')
+        if saved.get('methodology') != config['methodology']:
+            raise policy.CheckError('recovery.coding: changed finalized methodology')
         return status(campaign)
     planned = plan(profile, config)
     identity = _identity(profile, fixture, tasks, planned)
@@ -187,9 +225,14 @@ def run(profile, config=None):
         if (target / 'run.json').exists():
             saved = store.read_json(target / 'run.json')
             if (not policy.compatible_profiles(saved['profile'], profile)
-                    or saved['fixture_sha256'] != identity['fixture_sha256']):
+                    or saved['fixture_sha256'] != identity['fixture_sha256']
+                    or saved.get('methodology') != identity['methodology']):
                 raise policy.CheckError('recovery.coding: changed scientific configuration')
         else:
+            # Fail-closed prospective execution provenance: a NEW dispatch
+            # declares its own campaign provenance; inherited historical
+            # metadata cannot pass. Resume/replay never re-evaluates the gate.
+            identity['execution_provenance'] = runner.dispatch_provenance(profile)
             for name, value in (('profile.json', profile),
                                 ('fixture.json', fixture),
                                 ('run.json', identity)):
@@ -269,16 +312,24 @@ def status(campaign):
             'finalized': (target / 'manifest.json').exists()}
 
 
-def resume(campaign, profile=None):
-    config = store.read_json(section_path(campaign) / 'run.json')
-    if Path(config['profile']['campaign_root']).resolve() != Path(campaign).resolve():
+def resume(campaign, profile=None, config=None):
+    run_config = store.read_json(section_path(campaign) / 'run.json')
+    if Path(run_config['profile']['campaign_root']).resolve() != Path(campaign).resolve():
         raise policy.CheckError('recovery.coding: wrong campaign')
-    if config['methodology'] != METHODOLOGY:
+    if run_config['methodology'] not in METHODOLOGIES:
         raise policy.CheckError('recovery.coding: methodology mismatch')
-    profile = profile or config['profile']
+    if config is None:
+        # No explicit selection: reuse the frozen run methodology, so an
+        # interrupted section never changes construct on recovery.
+        selection = {'methodology': run_config['methodology']}
+    else:
+        selection = _config(config)
+        if selection['methodology'] != run_config['methodology']:
+            raise policy.CheckError('recovery.coding: methodology mismatch')
+    profile = profile or run_config['profile']
     if Path(profile['campaign_root']).resolve() != Path(campaign).resolve():
         raise policy.CheckError('recovery.coding: wrong campaign')
-    return run(profile)
+    return run(profile, selection)
 
 
 def report_section(campaign):
@@ -289,9 +340,9 @@ def report_section(campaign):
             return {'disposition': 'PASS', 'report': str(target / 'SECTION-REPORT.md'),
                     'already_finalized': True}
         config, units = store.inventory(target)
-        fixture, tasks = load_tasks()
+        fixture, tasks = load_tasks(config['methodology'])
         profile = config['profile']
-        plan(profile)
+        plan(profile, {'methodology': config['methodology']})
         summary = status(campaign)
         if summary['remaining_units']:
             raise policy.CheckError('finalization.coding: pending work; resume first')
@@ -301,7 +352,7 @@ def report_section(campaign):
                     continue
                 _validate_attempt(config, tasks, uid, row)
         reporting.ensure_json(target / 'validation.json', {
-            'disposition': 'PASS', 'methodology': METHODOLOGY,
+            'disposition': 'PASS', 'methodology': config['methodology'],
             'evidence_kind': profile['evidence_kind'],
             'scientific_validation': 'EXECUTED'})
         reporting.ensure_json(target / 'summary.json', summary)

@@ -228,6 +228,9 @@ def run(profile, section, config):
                     or saved['agentic_config'] != config or saved['fixture_sha256'] != identity['fixture_sha256']):
                 raise policy.CheckError('recovery.agentic: changed scientific configuration')
         else:
+            # Fail-closed prospective execution provenance; see coding.run.
+            # Offline agentic dispatches are SOFTWARE_TEST: capture only.
+            identity['execution_provenance'] = runner.dispatch_provenance(profile)
             for name, value in (('profile.json', profile), ('fixture.json', fixtures), ('run.json', identity)):
                 reporting.ensure_json(target / name, value)
         _, units = store.inventory(target)

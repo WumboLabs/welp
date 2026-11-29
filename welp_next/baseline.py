@@ -250,17 +250,32 @@ def _task(task_id: str, category: str, subtype: str, source: dict, scorer: str,
 # Inventory sections
 
 
-def _quality_tasks() -> list[dict]:
+def _quality_tasks(*, legacy_quality_order: bool = False) -> list[dict]:
     with open(policy.PROJECT_ROOT / _QUALITY_RELPATH, encoding="utf-8") as handle:
         fixture = json.load(handle)
     source = _extracted(_QUALITY_RELPATH)
     tasks = []
     for spec in fixture["tasks"]:
+        check = spec["check"]
+        if check["method"] == "json_object_exact" and not legacy_quality_order:
+            # Canonical storage sorts object members, but not array elements.
+            check = {**check, "key_order": list(check["keys"])}
         tasks.append(_task(
             spec["id"], "instruction_following", spec["surface"], source,
-            "quality", _messages("user", spec["prompt"]), check=spec["check"],
+            "quality", _messages("user", spec["prompt"]), check=check,
             answer_budget=spec.get("answer_budget")))
     return tasks
+
+
+def ordered_quality_source(task: dict) -> dict:
+    """Resolve a legacy ordered quality check to its exact extracted source."""
+    for source_task in _quality_tasks():
+        if source_task["id"] == task["id"]:
+            check = dict(source_task["check"])
+            if check.pop("key_order", None) is not None and task == {**source_task, "check": check}:
+                return source_task
+            break
+    raise policy.CheckError(f"scoring_errata.source: {task['id']} does not match its pinned source")
 
 
 def _authored_instruction_tasks() -> list[dict]:
@@ -557,7 +572,7 @@ def _context_tasks() -> list[dict]:
             source = family_source if family == "family_a" else multidoc_source
             for seed in spec["seeds"]:
                 tasks.append(_task(
-                    f"context-{family.replace('_', '-')}-v2-{checkpoint}-seed-{seed}",
+                    f"context-{family.replace('_', '-')}-{context_prep.SCHEDULE_TAG}-{checkpoint}-seed-{seed}",
                     "context", f"controlled_context_{family}", source, family,
                     _messages("system", CONTEXT_SYSTEM_PROMPT, "user", ""),
                     requires=["context_meter"], family=family,
@@ -672,9 +687,10 @@ def _performance_tasks() -> list[dict]:
 # Fixture assembly + validation
 
 
-def load_fixture(profile: dict) -> dict:
-    """The complete pinned M2 inventory. Deterministic and profile-independent
-    (applicability is enforced once in policy.task_applicability); M2-only.
+def load_fixture(profile: dict, *, legacy_quality_order: bool = False) -> dict:
+    """The complete pinned M2 inventory. Deterministic and profile-independent.
+
+    Only retained finalized snapshots use the legacy quality representation.
     """
     if not policy.is_m2(profile):
         raise policy.CheckError(
@@ -682,7 +698,8 @@ def load_fixture(profile: dict) -> dict:
             "methodology pin, got "
             f"{(profile.get('framework') or {}).get('methodology')!r}")
     sections = (
-        _quality_tasks() + _authored_instruction_tasks() + [_multi_turn_task()]
+        _quality_tasks(legacy_quality_order=legacy_quality_order)
+        + _authored_instruction_tasks() + [_multi_turn_task()]
         + _reasoning_tasks() + _coding_tasks() + _structured_output_tasks()
         + _reliability_tasks() + _context_tasks() + _tool_tasks()
         + _performance_tasks())
@@ -777,12 +794,11 @@ def prepare_task(profile: dict, task: dict) -> tuple[dict, dict | None]:
     checkpoint = task["context_checkpoint"]
     seed = task["seed"]
     if family == "family_a":
-        facts = context_family_a._load_fixture()["construction"]["inserted_facts"]
-        markers = {fact["target"]: fact["target"] for fact in facts}
+        measure, meta = context_prep.measure_factory_controlled(profile, task["messages"])
     else:
         documents = context_multidocument._load_fixture()["construction"]["documents"]
         markers = {d["id"]: d["offset_marker"] for d in documents}
-    measure, meta = context_prep.measure_factory(profile, task["messages"], markers)
+        measure, meta = context_prep.measure_factory(profile, task["messages"], markers)
     result = context_prep.construct_context_unit(family, checkpoint, seed, measure)
     prepared = {**task,
                 "messages": [dict(task["messages"][0]),

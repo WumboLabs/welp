@@ -216,6 +216,26 @@ class ScientificAcceptance(unittest.TestCase):
         with self.assertRaisesRegex(policy.CheckError, 'unresolved scientific review'):
             publication.accepted_export(export, receipt, self.source)
 
+    def test_scoring_erratum_must_be_resolved_and_explicitly_reviewed(self):
+        export, receipt = self.scoped_campaign()
+        baseline = export['welp_sections'][1]
+        baseline['units'][0]['unit_id'] = 'Q02'
+        baseline['unresolved_scoring_errata'] = ['Q02']
+        with self.assertRaisesRegex(policy.CheckError, 'unresolved baseline scoring'):
+            publication.accepted_export(export, receipt, self.source)
+        del baseline['unresolved_scoring_errata']
+        baseline['scoring_errata'] = {'Q02': {
+            'original_outcome': 'FAIL', 'source_oracle_outcome': 'PASS',
+            'erratum_sha256': 'c' * 64}}
+        for stale in (receipt, dict(receipt, scoring_errata_sha256={'Q02': 'd' * 64})):
+            with self.assertRaisesRegex(policy.CheckError, 'exact baseline scoring errata'):
+                publication.accepted_export(export, stale, self.source)
+        receipt['scoring_errata_sha256'] = {'Q02': 'c' * 64}
+        result = publication.accepted_export(export, receipt, self.source)
+        self.assertEqual(result['welp_sections'], [baseline])
+        self.assertEqual(result['scientific_acceptance']['scoring_errata_sha256'],
+                         {'Q02': 'c' * 64})
+
     def test_exclusion_cannot_smuggle_private_content(self):
         export, receipt = self.scoped_campaign()
         receipt['excluded_sections']['helicopterbench']['reason'] = 'Decision at /home/private/review'

@@ -10,23 +10,19 @@ appear only where a section explicitly compares configurations for one model.
 
 WELP v1.0 was HUMAN_ACCEPTED on 2026-11-11 after end-to-end validation with three
 diverse real-model families and is published as `WumboLabs/welp` tag `v1.0.0`.
-This tree is the **v1.1.1 source release**: the v1.1.0 release plus the
-owner-accepted section-scoped publication correction and an export
-reporting-honesty fix (configured context capacity is exported as
-`configured_capacity_tokens`; `practical_default_tokens` stays null without
-a separately supported practical-profile finding). It carries the
-owner-accepted prospective corrections — capability-based native context
-admission and
-explicit full-inventory pre-dispatch enforcement (SPEC §3.4), backend-name
-neutrality, excluded-identity export rows, cache-aware native timing
-interpretation with optional AMD boundary observations (§4.12), the portable
-`WELP_WORKSPACE_ROOT` deployment root, and the prospective HelicopterBench /3
-rubric with independent attributed human review (§4.11.1) — without changing
-any accepted v1.0 evidence, methodology pin or published result. No new model
-campaign is authorized or included. Claims are bounded: results are
-configuration-specific (artifact × runtime × deployment), negative results and
-budget-limited outcomes are first-class findings, and no universal model score
-is computed.
+This tree is the **v1.2.0 source release**. It preserves required JSON key
+order in new baseline snapshots, adds the corrected `coding-advanced/2`
+and `practical-context/3` methodologies, and improves native admission,
+execution provenance and blinded review. Source versions and scientific
+methodology identities are separate. Historical evaluations keep their
+original methods and outcomes; verified scoring errata record a separate
+interpretation, not a rewritten result. See [release validation](docs/release-validation.md).
+
+Admission depends on the qualified deployment's actual tokenizer, template
+and protocol, not the model family. Model agnosticism is not universal
+runtime compatibility. Integration failures are not model failures.
+Results are deployment-specific; valid negatives and budget limits are
+first-class findings. This release authorizes no model campaign.
 
 ## Sections
 
@@ -118,10 +114,14 @@ python3 -m welp_next validate --campaign CAMPAIGN [--campaign ...]
   `--agentic-config`; the authentic scored route activates only from a
   recorded campaign-bound activation file (`--scored`), never from a source
   flag.
+- For `--section coding`, `--methodology coding-advanced/2` selects the new
+  default for dispatch. The defective supplied target fails unchanged and
+  the reference repair passes. Historical `coding-advanced/1` is retained
+  for reconstruction, not retroactively replaced or selectable for new runs.
 - `plan`/`run`/`resume` accept `--methodology helicopterbench/3` to select
   the prospective /3 scoring methodology for the helicopterbench section;
-  the default remains the frozen `/2` and the selection is rejected for any
-  other section.
+  the default remains the frozen `/2`. Methodology selections are
+  section-specific.
 - HelicopterBench /3 human review (`welp_next.heli_review`, SPEC §4.11.1) is
   a local, self-contained surface that never alters finalized automated
   evidence and never invents human answers:
@@ -171,9 +171,24 @@ The evidence umbrella root defaults to the source checkout's sibling
 `local-llm/` directory and can be pointed at any deployment location with
 `WELP_WORKSPACE_ROOT=/absolute/umbrella`; it is never the source directory
 itself, and the required routing under the selected root is still enforced.
-Fixed
-methodology, budgets and scoring precede any measurement; changing them
-mid-evaluation invalidates the affected work.
+Methodology, budgets and scoring are fixed before measurement.
+
+New `REAL_MODEL` dispatches require `campaign-provenance.json` at the campaign
+root: `schema_version: 1`, the exact `campaign` ID, `operator`, `authorization`,
+`reason`, ISO-8601 `declared_utc`, and `source_inventory` (null or an object
+with `path` and `sha256`). Inherited profile authorization or inventory
+hashes must match. A separate per-file measurement records local on-disk
+source and fixtures and any incomplete or unreadable inventory. It does not
+independently attest interpreter-loaded bytes or unavailable remote source,
+and a declaration is not permission to run. Historical replay is unchanged.
+
+Qualified native deployments can declare `reasoning.controls_contrast`.
+Admission checks for distinct native template renders; generation-time
+reasoning behavior still requires deployment qualification (SPEC §3.3).
+The current `practical-context/3` schedule places Family A markers within
+controlled content at the original tolerances, while occupancy still covers
+the complete native-rendered input. `practical-context/2` retains its
+original whole-stream placement predicate for historical reconstruction.
 
 ## Outcomes, evidence and validation
 
@@ -184,6 +199,12 @@ indeterminate findings are preserved verbatim — never re-rolled, regraded or
 averaged. Every attempt keeps original request/response evidence under a
 SHA-256 manifest; corrections are errata, never rewrites. Interruption is
 recoverable attempt history, not an evaluated answer.
+
+For blinded review, deliver only the anonymous transport from
+`python3 -m welp_next.review export SECTION DEST`. Applicable context packets
+include the pinned grading definitions; new judgments must attest
+`context_definitions_sha256`. The attribution map stays private. Previously
+sealed judgments remain replayable without the new attestation.
 
 Software validation: `python3 -B -m unittest discover -s tests` runs the
 behavioral suite (self-contained; it creates its own scratch space under
@@ -214,12 +235,13 @@ credentials, private paths, raw prompts, or model weights; unsafe values
 fail closed. The full
 contract, including the evaluation → verify → review → HUMAN_ACCEPTED →
 automatic publication flow, is in `docs/publication.md`.
+For an affected ordered-JSON check, acceptance must also bind its verified
+erratum, while exported rows and totals continue to show the original outcome.
 
 ## License, provenance and limits
 
 Released under the Apache License, Version 2.0 — see `LICENSE` and `NOTICE`.
-WELP (v1.0, carried unchanged into this v1.1.1 source release) is the
-successor of the legacy WumboLabs WELP framework: the
+WELP v1.2.0 builds on the successor to the legacy WumboLabs WELP framework:
 reused scientific fixtures listed in `SPEC.md` §8 carry recorded provenance
 (source + SHA-256), and the framework itself was authored fresh under this
 specification. Bounded claims: diagnostic advancement is a bounded evidence

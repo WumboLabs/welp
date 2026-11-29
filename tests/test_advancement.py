@@ -556,3 +556,35 @@ class AdvancementTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WitnessIdentityResolution(unittest.TestCase):
+    """Witness groups pin measurement conditions (family, checkpoint, seed),
+    not a schedule generation's id suffix: the accepted capability-witness/2
+    definition resolves against the measured inventory, so a prospective
+    practical-context/3 inventory measures the same long-context witnesses
+    instead of silently losing them, and historical /2 inventories resolve
+    verbatim. Unresolvable identities fail closed."""
+
+    def test_generation_and_historical_resolution(self):
+        groups = advancement.WITNESSES['long-context']
+        v3 = ['context-family-a-v3-8192-seed-42',
+              'context-family-a-v3-8192-seed-314159',
+              'context-multidocument-v3-8192-seed-42']
+        resolved = advancement.resolve_witness_identities(groups, v3)
+        self.assertEqual(resolved, tuple((uid,) for uid in v3))
+        # Historical inventory: pinned /2 identities are present verbatim.
+        v2 = [uid.replace('-v3-', '-v2-') for uid in v3]
+        self.assertEqual(advancement.resolve_witness_identities(groups, v2), groups)
+        # Unresolvable: no matching identity — fails closed, never invents one.
+        unresolved = advancement.resolve_witness_identities(groups, ['perf-short'])
+        self.assertEqual(unresolved, groups)
+        # Checkpoint/seed conditions must match exactly; a different rung is
+        # not a witness, and a missing condition fails closed unresolved.
+        wrong = ['context-family-a-v3-4096-seed-42',
+                 'context-family-a-v3-8192-seed-314159',
+                 'context-multidocument-v3-8192-seed-42']
+        resolved_wrong = advancement.resolve_witness_identities(groups, wrong)
+        self.assertEqual(resolved_wrong[0], groups[0])
+        self.assertEqual(resolved_wrong[1], (wrong[1],))
+        self.assertEqual(resolved_wrong[2], (wrong[2],))

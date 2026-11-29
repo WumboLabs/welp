@@ -47,6 +47,28 @@ carries the owner-accepted prospective corrections only:
   No historical game is rescored as /3; the first official /3 result requires
   a separately authorized prospective evaluation.
 
+## v1.2.0 source release scope
+
+The framework release version is not a methodology pin. New Advanced Coding
+uses `coding-advanced/2`; new Model/Core context preparations use
+`practical-context/3`. Historical `/1` Coding and `/2` context results replay
+under their original methods, without regrading. Ordered JSON checks retain
+their required key order in new snapshots. For older affected snapshots,
+validation reconstructs the recorded verdict and a separate verified
+source-oracle interpretation without changing original evidence.
+
+Regression covers the unchanged defective Coding submission failing and the
+reference repair passing; historical and prospective context geometry; native
+reasoning contrast and reasoning-inclusive diagnostic accounting; conflicting
+campaign provenance and capture of the readable local inventory; and complete
+blinded grading definitions, digest attestation and sealed review replay.
+Historical private campaigns are not distributed with the source release.
+
+Spark's full-coverage technical admission was not a scored model-quality
+result. Model agnosticism does not establish universal runtime compatibility.
+Local on-disk measurement does not establish interpreter-loaded bytes or
+independently attest unavailable remote source.
+
 ## Software verification
 
 From a prepared source tree (standard library only):
@@ -89,8 +111,7 @@ hashes are rejected; excluded/missing identities export as explicit
 including the evaluation → verify → review → HUMAN_ACCEPTED → automatic
 publication flow, is in `docs/publication.md`.
 
-No model inference, model acquisition, accelerator workload, production-
-service activation or scientific methodology change is performed or
-authorized by preparing this source tree. Public repository/event/website
-promotion remains a separately verified execution step, never inferred from
-these local checks.
+Preparing this source tree does not run or authorize model inference, model
+acquisition, accelerator workloads or production-service activation. Public
+repository, event and website promotion are separately verified steps, never
+inferred from local checks.

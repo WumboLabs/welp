@@ -41,7 +41,16 @@ def plan(profile):
 def _body(profile, uid, messages):
     body = runner.request_body(profile, {'messages': messages})
     body['max_tokens'] = 1 if uid == 'length-exhaustion' else profile['budgets']['max_tokens']
+    # Pinned native-accounting witnesses (deployment-diagnostic/1 "native
+    # inclusive token counts"): `return_tokens` makes the server record the
+    # sampled token ids, and the current llama.cpp OAI chat response emits the
+    # `__verbose` block (`tokens_predicted`, `tokens`, `truncated`) only when
+    # the request itself sets `verbose`. Older runtimes emitted it
+    # unconditionally, which is why `return_tokens` alone stopped being
+    # sufficient; without the flag, native_accounting is unsatisfiable and
+    # every unit would fail against a healthy deployment.
     body['return_tokens'] = True
+    body['verbose'] = True
     if uid == 'native-tool-feedback':
         body.update(tools=[TOOL], tool_choice='auto')
     return body
@@ -114,7 +123,10 @@ def _evaluate(profile, uid, exchanges):
             break
         observed.append({'finish_reason': finish, 'usage': usage, 'native_timings': envelope.get('timings'),
                          'generated_token_ids': verbose.get('tokens'),
-                         'reasoning_content': message.get('reasoning_content'), 'content': message.get('content')})
+                         # Either native reasoning channel name is a legitimate
+                         # protocol; record what the deployment actually used.
+                         'reasoning_content': message.get('reasoning_content'),
+                         'reasoning': message.get('reasoning'), 'content': message.get('content')})
         if finish == 'length':
             limited = True
             checks['explicit_length_limit'] = n == body['max_tokens']
@@ -227,7 +239,8 @@ def run(profile):
             return status(profile['campaign_root'])
         identity = {'profile': profile, 'profile_revision': policy.digest(profile),
                     'unit_ids': list(UNIT_IDS), 'software': runner.software_identity(),
-                    'scope': plan_value['scope'], 'scientific_credit': False}
+                    'scope': plan_value['scope'], 'scientific_credit': False,
+                    'execution_provenance': runner.dispatch_provenance(profile)}
         identity['admission_version'] = policy.ADMISSION_VERSION
         if (section / 'run.json').exists():
             saved = store.read_json(section / 'run.json')

@@ -9,8 +9,16 @@ transport (opaque ``review_id``, no unit/attempt binding, no campaign/profile/
 model/deployment or transport-path metadata, no prior score/verdict fields)
 while preserving task, answer, rubric and completion semantics verbatim. The
 binding private attribution map stays operator-side; identifying input fails
-closed for operator review; historical packet hashes, ``pending_packets`` and
-``unit_id``-bound imports are unchanged.
+closed for operator review. Context-family tasks whose review rubric IS the
+frozen fixture (``family_a``, ``multidocument``) additionally carry a
+``context_gate_definitions`` block in every reviewer transport, derived from
+their byte-verified pinned source fixture; an imported judgment for such a
+unit must attest that block's exact ``context_definitions_sha256``, so a
+delivery that omits the grading definitions cannot be accepted (the
+2026-11-27 Devstral reconciliation recorded a delivery that omitted exactly
+these definitions). Packet bytes — historical packet hashes,
+``pending_packets`` and ``unit_id``-bound imports — are unchanged, and
+stored historical judgments without the attestation keep validating.
 """
 from pathlib import Path
 import json
@@ -53,15 +61,30 @@ SUBMISSION_KEYS = ((IDENTITY_KEYS - {'unit_id'}) |
                    (PRIOR_SCORE_KEYS - {'disposition'}))
 CONTENT_KEYS = frozenset(('outgoing_messages', 'visible_answer'))
 REVIEW_CONTENT_KEYS = frozenset(('rationale', 'evidence'))
+# Transport block carrying the frozen grading definitions for context-family
+# reviews (welp-context-0.2.0-draft), keyed by anonymous review_id. The
+# definitions are derived from the task's byte-verified pinned source
+# fixture; packet bytes and hashes are untouched. Acceptance binds them: an
+# imported judgment for such a unit must attest the block's exact
+# ``context_definitions_sha256``.
+DEFINITIONS_KEY = 'context_gate_definitions'
+DEFINITIONS_DIGEST_KEY = 'context_definitions_sha256'
+DEFINITION_KEYS = {'family_a': ('gates', 'answer_oracle'),
+                   'multidocument': ('oracle', 'scoring', 'review')}
 OPERATING_INSTRUCTION = (
     'Give the stateless reviewer ONLY the bytes of the transport file: anonymous '
-    'review_id/packet_sha256 references with the task, visible answer, rubric and '
-    'completion state - no filesystem paths or filenames, no campaign/model/'
-    'profile metadata, no prior scores or verdicts. The private attribution map '
+    'review_id/packet_sha256 references with the task, visible answer, the '
+    'frozen grading-definitions block, rubric and completion state - no '
+    'filesystem paths or filenames, no campaign/model/'
+    'profile metadata, no prior scores or verdicts. The context_gate_definitions '
+    'block must reach the reviewer verbatim. The private attribution map '
     'printed here stays operator-side and is never sent to the reviewer. Collect '
     'the returned package (schema_version 1, reviewer identity and qualification, '
-    'reviews keyed by review_id + packet_sha256) and import it append-only with '
-    '`report --reviews` or `python -m welp_next.review import`.')
+    'reviews keyed by review_id + packet_sha256, each judgment for a '
+    'definitions-bound packet attesting its exact context_definitions_sha256 '
+    '(the canonical-JSON SHA-256 of that packet\'s context_gate_definitions '
+    'block) and import it append-only with `report --reviews` or '
+    '`python -m welp_next.review import`.')
 
 
 def required(task, score):
@@ -71,6 +94,53 @@ def required(task, score):
             (task.get('scorer') == 'rubric' or
              task.get('expected', {}).get('kind') == 'reviewed_safety_v1' or
              bool((score.get('record') or {}).get('review_required'))))
+
+
+def _definitions_for_task(task):
+    """The frozen grading definitions of a context-family task's blinded
+    review, else None when the scorer derives none.
+
+    The task's pinned source fixture is verified byte-exact against its
+    recorded SHA-256 before its definition subtrees are extracted; an
+    incomplete pin or a changed fixture fails closed. The returned block
+    travels in the transport's ``context_gate_definitions`` and acceptance
+    binds it: an imported judgment for the unit must attest this block's
+    exact ``context_definitions_sha256``."""
+    keys = DEFINITION_KEYS.get(task.get('scorer'))
+    if keys is None:
+        return None
+    source = task.get('source') or {}
+    relpath = source.get('path')
+    pinned = source.get('sha256')
+    if (not isinstance(relpath, str) or not relpath or
+            not isinstance(pinned, str) or len(pinned) != 64):
+        raise policy.CheckError(f"review.definitions: task {task.get('id')!r} "
+                                'lacks a complete pinned source fixture identity')
+    fixture = ROOT / relpath
+    if policy.file_sha(fixture) != pinned:
+        raise policy.CheckError(
+            f'review.definitions: pinned source fixture changed: {relpath}')
+    document = store.read_json(fixture)
+    missing = [key for key in keys if key not in document]
+    if missing:
+        raise policy.CheckError(f'review.definitions: {relpath} lacks required '
+                                f'grading definitions {missing}')
+    return {'fixture_id': source.get('fixture_id'),
+            'version': source.get('version'), 'sha256': pinned,
+            **{key: document[key] for key in keys}}
+
+
+def _required_definitions(section, targets):
+    """Definitions block required per pending unit (definition-free pending
+    units map to nothing)."""
+    tasks = {t['id']: t for t in
+             store.read_json(Path(section) / 'fixture.json')['tasks']}
+    required = {}
+    for uid in targets:
+        definitions = _definitions_for_task(tasks[uid])
+        if definitions is not None:
+            required[uid] = definitions
+    return required
 
 
 def packet(section, task, score):
@@ -259,8 +329,17 @@ def _transport(targets, section):
     section = Path(section)
     campaign = section.parent.parent
     markers = (str(section), campaign.name, *_model_terms(section))
-    return {'rubric_contract': RUBRIC,
-            'packets': [projection(target, markers=markers) for target in targets]}
+    payload = {'rubric_contract': RUBRIC,
+               'packets': [projection(target, markers=markers) for target in targets]}
+    tasks = {t['id']: t for t in store.read_json(section / 'fixture.json')['tasks']}
+    definitions = {reference(target['packet_sha256']):
+                   _definitions_for_task(tasks[target['unit_id']])
+                   for target in targets}
+    definitions = {rid: block for rid, block in definitions.items()
+                   if block is not None}
+    if definitions:
+        payload[DEFINITIONS_KEY] = definitions
+    return payload
 
 
 def prepare(section):
@@ -316,9 +395,12 @@ def _validated_packages(section, additional=None):
     section = Path(section)
     targets = {p['unit_id']: p for p in pending_packets(section)}
     references = {reference(t['packet_sha256']): t for t in targets.values()}
+    required = _required_definitions(section, targets)
     packages = [store.read_json(p) for p in sorted((section / 'reviews').glob('*.json'))]
+    accepting = None
     if additional is not None and additional not in packages:
         packages.append(additional)
+        accepting = additional
     judgments = {}
     for package in packages:
         if package.get('schema_version') != 1:
@@ -352,6 +434,20 @@ def _validated_packages(section, additional=None):
             seen.add(key)
             if judgment.get('packet_sha256') != target['packet_sha256']:
                 raise policy.CheckError('review.binding: changed target packet')
+            # Acceptance binds the frozen grading definitions: a judgment for a
+            # definitions-bound unit must attest the exact transport block. A
+            # stored judgment without the attestation predates the requirement
+            # (sealed evidence) and keeps validating; a stored attestation is
+            # still re-verified against the pinned fixture.
+            definitions = required.get(target['unit_id'])
+            if definitions is not None:
+                attested = judgment.get(DEFINITIONS_DIGEST_KEY)
+                if package is accepting or attested is not None:
+                    if attested != policy.digest(definitions):
+                        raise policy.CheckError(
+                            f'review.definitions: an accepted review of '
+                            f'{target["unit_id"]!r} must attest the exact frozen '
+                            f'grading definitions ({DEFINITIONS_DIGEST_KEY})')
             _verdict(judgment, target['packet']['visible_answer'])
             prior = judgments.setdefault(target['unit_id'], [])
             if prior:
@@ -372,10 +468,10 @@ def import_reviews(section, path):
     if not packages or len(packages) > 2:
         raise policy.CheckError('review.import: one primary package and at most one escalation package')
     for package in packages:
-        _validated_packages(section, package)
         existing = sorted((section / 'reviews').glob('*.json'))
         if any(store.read_json(p) == package for p in existing):
             continue
+        _validated_packages(section, package)
         destination = section / 'reviews' / (f'{len(existing) + 1:04d}-' + policy.digest(package) + '.json')
         store.put_json(destination, package)
 

@@ -120,6 +120,10 @@ class RemoteDiagnostic(unittest.TestCase):
 
     def test_original_native_tool_ids_feedback_limits_and_offline_recovery(self):
         requests = self.run_synthetic()
+        section = diagnostic.section_path(self.profile['campaign_root'])
+        capture = store.read_json(section / 'run.json')['execution_provenance']
+        self.assertEqual(capture['framework'], runner.software_identity())
+        self.assertIsNone(capture['declared_environment'])  # fixture declares none
         self.assertEqual(requests[1]['max_tokens'], 1)
         self.assertEqual(requests[3]['messages'][-1]['tool_call_id'], 'original-missing-id')
         self.assertFalse(json.loads(requests[3]['messages'][-1]['content'])['ok'])
@@ -176,6 +180,132 @@ class RemoteDiagnostic(unittest.TestCase):
             receipt = diagnostic.report(self.profile['campaign_root'])
             self.assertTrue(receipt['technical_checks_pass'])
             self.assertEqual(diagnostic.report(self.profile['campaign_root']), receipt)
+
+
+class NativeTokenAccountingCurrentRuntime(unittest.TestCase):
+    """deployment-diagnostic/1 native inclusive token accounting against the
+    CURRENT qualified llama.cpp response shapes, and a native reasoning
+    protocol whose generation rides the reasoning channel.
+
+    Retained 2026-10-23 diagnostic evidence shows the historical runtime
+    emitted `__verbose` unconditionally; the current b12556 family emits it
+    only when the request sets `verbose` — the request must therefore pin the
+    witnesses that native_accounting checks, and a deployment that cannot
+    provide them must fail closed instead of passing silently. The retained
+    LFM3-1.7B probes show the opposite family shape: with a reasoning-ON
+    protocol, a short containment cap is consumed by `reasoning_content`
+    (empty `content`, finish `length`) — budget exhaustion, never an
+    accounting, harness or semantic failure."""
+
+    def setUp(self):
+        self.work = support.make_workdir('native-accounting-current')
+        self.addCleanup(support.shutil.rmtree, self.work, True)
+        self.profile, _ = fixture(self.work)
+
+    def body(self, uid):
+        return diagnostic._body(self.profile, uid, diagnostic._messages()[uid])
+
+    def rows(self, uid, envelope):
+        return [{'body': self.body(uid), 'raw': policy.canonical(envelope),
+                 'conditions': {'http_status': 200}}]
+
+    def envelope(self, uid, *, n, finish, content='', reasoning='', tokens=None,
+                 verbose=True):
+        cap = self.body(uid)['max_tokens']
+        token_ids = tokens if tokens is not None else list(range(n))
+        envelope = {'model': 'synthetic-echo', 'system_fingerprint': 'b12556-test',
+                    'choices': [{'message': {'role': 'assistant', 'content': content,
+                                             'reasoning_content': reasoning},
+                                 'finish_reason': finish}],
+                    'usage': {'prompt_tokens': 10, 'completion_tokens': n,
+                              'total_tokens': 10 + n},
+                    'timings': {'predicted_n': n}}
+        if verbose:
+            envelope['__verbose'] = {'tokens_predicted': n, 'tokens': token_ids,
+                                     'truncated': finish == 'length'}
+        return envelope
+
+    def test_request_pins_both_native_accounting_witness_flags(self):
+        for uid in diagnostic.UNIT_IDS:
+            body = self.body(uid)
+            self.assertIs(body['return_tokens'], True)
+            self.assertIs(body['verbose'], True)
+
+    def test_reasoning_channel_cap_exhaustion_is_budget_never_a_failure(self):
+        # LFM3-shaped short-cap exchange: the whole budget (here the unit's
+        # 1-token containment cap) is spent on native reasoning, `content` is
+        # empty and the server truncates at the cap.
+        reasoning = 'We need to compute 17 * 23 and 144 / 12 before answering.'
+        result = diagnostic._evaluate(self.profile, 'length-exhaustion', self.rows(
+            'length-exhaustion',
+            self.envelope('length-exhaustion', n=1, finish='length', reasoning=reasoning)))
+        self.assertTrue(result['checks']['exchange-1.native_accounting'])
+        self.assertTrue(result['checks']['explicit_length_limit'])
+        self.assertTrue(result['checks']['expected_length_exhaustion'])
+        self.assertTrue(result['diagnostic_checks_pass'])
+        self.assertEqual(result['outcome'], 'NOT_EVALUABLE')
+        self.assertEqual(result['reason'], 'BUDGET_LIMITED')
+        self.assertEqual(result['limits'], 'BUDGET')
+        self.assertNotEqual(result['integration_error'], 'NATIVE_ACCOUNTING_OR_ATTRIBUTION_FAILURE')
+        observed = result['observed'][0]
+        self.assertEqual(observed['content'], '')
+        self.assertEqual(observed['reasoning_content'], reasoning)
+        self.assertEqual(len(observed['generated_token_ids']), 1)
+
+    def test_reasoning_first_completion_scores_content_at_full_budget(self):
+        # Same protocol at the unit budget: reasoning channel first, then the
+        # exact witness content — accounting is reasoning-inclusive and the
+        # content check never inspects the reasoning channel (family-agnostic).
+        result = diagnostic._evaluate(self.profile, 'natural-completion', self.rows(
+            'natural-completion',
+            self.envelope('natural-completion', n=45, finish='stop', content='READY',
+                          reasoning='brief think block', tokens=list(range(45)))))
+        self.assertTrue(result['checks']['exchange-1.native_accounting'])
+        self.assertTrue(result['checks']['natural_completion'])
+        self.assertTrue(result['checks']['diagnostic_content'])
+        self.assertEqual(result['outcome'], 'PASS')
+        self.assertEqual(result['scoring'], 'SCORED_PASS')
+
+    def test_alternate_native_reasoning_channel_name_is_recorded(self):
+        # A deployment that names its native reasoning channel `reasoning`
+        # instead of `reasoning_content` is the same legitimate protocol shape.
+        envelope = self.envelope('natural-completion', n=45, finish='stop', content='READY',
+                                 reasoning='brief think block', tokens=list(range(45)))
+        envelope['choices'][0]['message'] = {'role': 'assistant', 'content': 'READY',
+                                             'reasoning': 'brief think block'}
+        result = diagnostic._evaluate(self.profile, 'natural-completion', self.rows(
+            'natural-completion', envelope))
+        self.assertEqual(result['scoring'], 'SCORED_PASS')
+        self.assertEqual(result['observed'][0]['reasoning'], 'brief think block')
+
+    def test_missing_verbose_witness_fails_accounting_closed(self):
+        # A server that ignores the pinned request flags returns usage/timings
+        # parity but no `__verbose` block: the token-identity witness is gone
+        # and the accounting check must fail closed, not pass on two counters.
+        result = diagnostic._evaluate(self.profile, 'natural-completion', self.rows(
+            'natural-completion',
+            self.envelope('natural-completion', n=45, finish='stop', content='READY',
+                          tokens=list(range(45)), verbose=False)))
+        self.assertFalse(result['checks']['exchange-1.native_accounting'])
+        self.assertEqual(result['outcome'], 'INVALID')
+        self.assertEqual(result['integration_error'], 'NATIVE_ACCOUNTING_OR_ATTRIBUTION_FAILURE')
+
+    def test_native_accounting_predicate_is_reasoning_inclusive_and_bounded(self):
+        # Retained LFM3 probe shape: 64 generated tokens, all reported under
+        # the reasoning channel; usage, native timings and the token-id list
+        # agree; the inclusive predicate accepts it exactly at the cap.
+        tokens = list(range(64))
+        envelope = {'usage': {'completion_tokens': 64},
+                    'timings': {'predicted_n': 64},
+                    '__verbose': {'tokens_predicted': 64, 'tokens': tokens}}
+        self.assertTrue(diagnostic.native_accounting(envelope, 64))
+        self.assertTrue(diagnostic.native_accounting(envelope, 4096))
+        self.assertFalse(diagnostic.native_accounting(envelope, 63))
+        self.assertFalse(diagnostic.native_accounting({**envelope, 'usage': {'completion_tokens': 0}}, 64))
+        no_verbose = {'usage': {'completion_tokens': 64}, 'timings': {'predicted_n': 64}}
+        self.assertFalse(diagnostic.native_accounting(no_verbose, 64))
+        drifting = {**envelope, '__verbose': {'tokens_predicted': 64, 'tokens': tokens[:63]}}
+        self.assertFalse(diagnostic.native_accounting(drifting, 64))
 
 
 if __name__ == '__main__':

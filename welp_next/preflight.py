@@ -192,6 +192,17 @@ def online(profile):
             rendered = metadata("/apply-template", probe)
             tokens = metadata("/tokenize", {"content": rendered.get("prompt"), "add_special": True, "parse_special": True})
             echo.update(props=raw, template_probe={"request": probe, "response": rendered}, tokenizer_probe=tokens)
+            contrast = profile["reasoning"].get("controls_contrast")
+            if contrast is not None:
+                # Recorded pair evidence for the prospective model-agnostic
+                # reasoning gate: render the DECLARED contrast controls too,
+                # metadata only; protocol_defects fails closed unless the two
+                # renders differ (an ignoring server cannot pass).
+                contrast_probe = {"messages": [{"role": "user", "content": "WELP preflight template rendering only."}],
+                                  **contrast}
+                contrast_rendered = metadata("/apply-template", contrast_probe)
+                echo["contrast_probe"] = {"request": contrast_probe,
+                                          "response": contrast_rendered}
         else:
             echo["configuration"] = raw
         evidence["echo"] = echo

@@ -10,15 +10,25 @@ Extraction provenance (recorded in provenance.json):
     oracle constants, the full regex guard set, placement_errors /
     placement_preflight / construct_family_a, the prompt-echo and segment
     helpers, _synthesis_gate and score_family_a.
+    extended (practical-context/3, 2026-11-28 owner-authorized bounded
+    prospective revision): construct_family_a_controlled,
+    controlled_depths_pct and content_tail_anchor — the placement gate keeps
+    every frozen constant (required depths, preferred/hard bands, occupancy,
+    seeds, attempt budget) but positions facts relative to the controlled
+    content span of the same native rendered stream; the frozen /2
+    construct_family_a is retained unchanged as the historical mechanism and
+    for retrospective replay of /2 evidence.
     adapted: fixture path now resolves inside the successor workspace; legacy
     campaign machinery (welp_outcomes completion/budget derivation,
     rung_outcome lane/reserve assembly, context_summary, provider execution
     boundaries, selftest) was not carried — the successor derives outcomes
     once in welp_next.policy from the four facets; the oracle here provides
     the six gates plus review_required/review_reasons exactly as before.
-Stdlib only (json, re, random).
+Stdlib only (hashlib, json, math, random, re).
 """
+import hashlib
 import json
+import math
 import random
 import re
 from pathlib import Path
@@ -141,6 +151,18 @@ def construct_family_a(usable_tokens: int, seed: int, measure, max_attempts: int
     measure(content) returns (final_token_count, {fact_target: token_start}).
     It must apply the pinned chat template and tokenize with the same BOS
     behavior as inference. The caller retains each attempt as preflight evidence.
+
+    The rendered geometry a deployment cannot rearrange — the lead-in (BOS,
+    chat template and system/user turn framing before the first content word)
+    and the trailing mass (fact-sentence remainders plus the frozen question
+    tail) — is measured, not assumed: word positions converge against the
+    observed stream, and the bounded search always runs to its pinned attempt
+    budget. Exhaustion reports the measured boundary geometry (earliest-slot
+    floor, final-slot trailing mass) with the minimum usable_tokens arithmetic
+    under an explicitly labeled monotonicity assumption — never as an early
+    infeasibility proof, because arbitrary native tokenizers provide no
+    universal cross-boundary monotonicity guarantee. Failures always raise
+    before any inference exists.
     """
     if usable_tokens < 1024 or max_attempts < 1:
         raise ValueError("invalid usable context or preflight bound")
@@ -150,6 +172,8 @@ def construct_family_a(usable_tokens: int, seed: int, measure, max_attempts: int
     n = max(1, int(usable_tokens * 0.9))
     positions = [max(0, min(n - 1, int(f["depth"] * n))) for f in facts]
     attempts = []
+    floor_offsets = {}
+    trailing_mass = {}
     for _ in range(max_attempts):
         rng = random.Random(seed)
         words = [rng.choice(pool) for _ in range(n)]
@@ -177,14 +201,302 @@ def construct_family_a(usable_tokens: int, seed: int, measure, max_attempts: int
             return {"content": content, "filler_words": n, "positions": positions,
                     "token_offsets": dict(offsets), "rendered_tokens": total,
                     "attempts": attempts}
+        # Record measured boundary geometry for the exhaustion diagnostic.
+        # The rendered lead-in (BOS, chat template and system/user framing
+        # before the first content word) and the trailing mass (sentence
+        # remainder plus the frozen question tail plus any template suffix)
+        # are fixed by the deployment and the fixture, and the at-slot-0
+        # prefix string is identical for every filler count. But no native
+        # tokenizer guarantees that marker offsets never sit below the
+        # at-slot-0 observation at other word positions (vocabulary items can
+        # merge across the filler/fact boundary), so these measurements are
+        # never treated as early proof of infeasibility: the bounded search
+        # always runs to its pinned attempt budget, and exhaustion reports
+        # the measured boundaries with the labeled assumption.
+        for fact, pos in zip(facts, positions):
+            if pos == 0 and fact["target"] not in floor_offsets:
+                floor_offsets[fact["target"]] = offsets[fact["target"]]
+            if pos == n - 1 and fact["target"] not in trailing_mass:
+                trailing_mass[fact["target"]] = total - offsets[fact["target"]]
         next_n = max(len(facts) + 1, round(n * (0.992 * usable_tokens) / total))
         positions = [max(0, min(next_n - 1, round(
             pos * next_n / n + (f["depth"] * total - offsets[f["target"]])
             * next_n / total)))
             for pos, f in zip(positions, facts)]
         n = next_n
-    raise ValueError(f"Controlled Context (Family A) placement/occupancy failed "
-                     f"after {max_attempts} attempts")
+    raise ValueError(_boundary_exhaustion_message(
+        max_attempts, usable_tokens, facts, floor_offsets, trailing_mass))
+
+
+def _boundary_exhaustion_message(max_attempts, usable_tokens, facts,
+                                 floor_offsets, trailing_mass):
+    """Measured-boundary exhaustion diagnostic for the bounded search.
+
+    Reports the observed earliest-slot floor and final-slot trailing mass,
+    with the minimum usable_tokens arithmetic each observation would imply IF
+    marker offsets never sit below it at other word positions — an assumption
+    the message labels explicitly, because arbitrary native tokenizers
+    provide no universal cross-boundary monotonicity guarantee. This is
+    measured evidence and labeled arithmetic, never an early infeasibility
+    proof: a compliant arrangement is never rejected before the pinned
+    attempt budget is exhausted.
+    """
+    parts = [f"Controlled Context (Family A) placement/occupancy failed after "
+             f"{max_attempts} attempts"]
+    first = facts[0]["target"]
+    floor = floor_offsets.get(first)
+    if floor is not None:
+        target_pct = 100.0 * facts[0]["depth"]
+        parts.append(
+            f"earliest-slot floor for {first!r}: {floor} tokens = "
+            f"{100.0 * floor / usable_tokens:.2f}% of usable_tokens={usable_tokens} at "
+            f"the occupancy ceiling vs target {target_pct:.1f}% ± "
+            f"{PLACEMENT_HARD_PP:.2f}pp (reaching the band needs usable_tokens >= "
+            f"{math.ceil(100.0 * floor / (target_pct + PLACEMENT_HARD_PP))} if marker "
+            "offsets never sit below the at-slot-0 floor — assumed, not guaranteed "
+            "for every native tokenizer)")
+    last = facts[-1]["target"]
+    trailing = trailing_mass.get(last)
+    if trailing is not None:
+        target_pct = 100.0 * facts[-1]["depth"]
+        best_pct = 100.0 * (1.0 - trailing / usable_tokens)
+        parts.append(
+            f"final-slot trailing mass for {last!r}: {trailing} tokens bounds depth at "
+            f"or below {best_pct:.2f}% even at the occupancy ceiling vs target "
+            f"{target_pct:.1f}% ± {PLACEMENT_HARD_PP:.2f}pp (reaching the band needs "
+            f"usable_tokens >= {math.ceil(trailing / (1.0 - (target_pct - PLACEMENT_HARD_PP) / 100.0))} "
+            "if trailing mass never sits below the at-final-slot measurement — "
+            "assumed, not guaranteed for every native tokenizer)")
+    return "; ".join(parts)
+
+
+# --- practical-context/3: controlled-content-span placement ----------------
+#
+# The 2026-11-27 Spark-X2.6-4B evidence (batch-04 stage 3 plus the CPU-only
+# head probe) showed the /2 absolute-depth placement is structurally
+# unreachable for deployments whose rendered lead-in (BOS, chat template,
+# system/user framing) is itself a measurable share of a short checkpoint:
+# an 85-token lead-in can never put the first fact inside 2.5% of a 3072-
+# token stream. The lead-in and the generation framing are deployment
+# overhead the constructed test does not control, so anchoring the required
+# fact depths to them measures the template, not the model. The prospective
+# revision keeps every frozen gate constant and changes only the placement
+# basis: required depths apply to the CONTROLLED CONTENT SPAN of the same
+# native rendered stream — from the first token carrying constructed-content
+# bytes to the last — measured natively per deployment with no template
+# assumptions and no model-family or Spark-specific exception. Occupancy
+# keeps the complete rendered stream as its basis, and every depth number
+# remains a native token offset in the full rendered stream.
+
+SPAN_BASIS = "controlled_content_span"
+SPAN_DEFINITION = (
+    "depth = 100 * (token offset - lead-in) / span, measured on the same "
+    "native rendered stream as every other geometry number. The lead-in is "
+    "the index of the FIRST rendered token carrying constructed-content "
+    "bytes: a head probe renders the same messages with the first fact "
+    "SENTENCE moved to the first content word and locates that sentence's "
+    "own token ids (its unique full text, probed with the legacy leading "
+    "space and the legacy <=3 fused-leading-id tolerance), so the returned "
+    "index is the content's first byte's token, not merely a marker's "
+    "earliest feasible offset. If a tokenizer fuses the template's final "
+    "bytes with the content's first token, that fused token contains "
+    "controlled bytes and is the first controlled token; the located index "
+    "accounts for the fusion. Transfer of the measured boundary to the "
+    "attempt renders relies on the labeled invariant that the rendered "
+    "prefix before the content's first byte is identical across renders of "
+    "the same messages (the invariant the /2 floor diagnostic already "
+    "documented); every render re-verifies the head region end-to-end by "
+    "locating all five fact sentences, their targets and the anchor. The "
+    "span ends at the last rendered token carrying controlled bytes (the "
+    "located content-tail anchor — the frozen question block's final line — "
+    "plus its probe token length minus one). Occupancy keeps the complete "
+    "rendered stream as its basis.")
+
+
+def content_tail_anchor() -> str:
+    """The frozen question block's final line: the controlled content's tail.
+
+    The constructed content ends with the frozen question block's final
+    bytes, so this line's last token in the native rendered stream is the
+    last token carrying controlled bytes. Its token ids are located like
+    every marker probe — an exact single subsequence match in the final
+    stream — but without the legacy space locate prefix, because the anchor
+    is preceded in the content by the fixture's own item-4 newline.
+    """
+    question_block = _load_fixture()["construction"]["question_block"]
+    anchor = question_block.rstrip("\n").splitlines()[-1]
+    if not question_block.endswith(anchor) or question_block.count(anchor) != 1:
+        raise ValueError(
+            "content-tail anchor must be the question block's unique final line")
+    return anchor
+
+
+def controlled_depths_pct(token_offsets: dict, lead_in_tokens: int,
+                          last_controlled_token: int) -> dict:
+    """Controlled-span depth normalization for the placement gate.
+
+    depth = 100 * (offset - lead_in) / (last_controlled - lead_in + 1): the
+    fraction of controlled-content tokens preceding each marker's start,
+    every number a native token offset in the full rendered stream.
+    """
+    span = last_controlled_token - lead_in_tokens + 1
+    if span < 1:
+        raise ValueError("controlled content span is empty")
+    return {marker: 100.0 * (offset - lead_in_tokens) / span
+            for marker, offset in token_offsets.items()}
+
+
+def construct_family_a_controlled(usable_tokens: int, seed: int, measure,
+                                  max_attempts: int = 30):
+    """Place facts against the controlled content span of the final rendered
+    stream (practical-context/3 Family A mechanism).
+
+    ``measure(content)`` must return ``(total_tokens, {fact_target:
+    token_start}, tail_index, anchor_len, head_index, observation)`` from the
+    native /apply-template + /tokenize metadata path, where ``tail_index``
+    locates the content-tail anchor ids in the same stream, ``anchor_len``
+    is that probe's token length, ``head_index`` locates the content-head
+    probe ids (the first fact sentence's own text without its terminal
+    punctuation) in the same stream, and ``observation`` is the retained
+    native record of this exact call (render request/response, token
+    stream, marker probes).
+
+    Everything except the placement basis is the frozen /2 mechanism: the
+    fixture bytes, word pool, seeds, filler rule, bounded attempt budget,
+    occupancy gate on the complete rendered stream, and fail-closed
+    discipline. The lead-in is measured once by a head probe — the same
+    rendered messages with the first fact sentence moved to the first
+    content word, so its unique token ids locate the first controlled
+    token; the prefix before the content's first byte is a deployment
+    property identical across these renders, and every later render
+    re-verifies the head region end-to-end by locating all five facts and
+    the anchor inside it. Exhaustion raises before any inference exists and
+    reports the measured span geometry.
+    """
+    if usable_tokens < 1024 or max_attempts < 1:
+        raise ValueError("invalid usable context or preflight bound")
+    construction = _load_fixture()["construction"]
+    facts = construction["inserted_facts"]
+    pool = construction["word_pool"]
+    question_block = construction["question_block"]
+    n = max(1, int(usable_tokens * 0.9))
+    positions = [max(0, min(n - 1, int(f["depth"] * n))) for f in facts]
+    attempts = []
+    lead_in = None
+    probe_record = None
+    observed_range = {}
+    for _ in range(max_attempts):
+        rng = random.Random(seed)
+        filler = [rng.choice(pool) for _ in range(n)]
+        if len(set(positions)) != len(positions):
+            raise ValueError("fact positions collide at this context")
+        words = list(filler)
+        for pos, fact in zip(positions, facts):
+            words[pos] = fact["text"]
+        content = " ".join(words) + "\n" + question_block
+        if lead_in is None:
+            probe_positions = {facts[0]["target"]: 0}
+            probe_words = list(filler)
+            probe_words[0] = facts[0]["text"]
+            for pos, fact in zip(positions, facts):
+                if fact["target"] != facts[0]["target"]:
+                    probe_positions[fact["target"]] = pos
+                    probe_words[pos] = fact["text"]
+            probe_content = " ".join(probe_words) + "\n" + question_block
+            (probe_total, probe_offsets, probe_tail, probe_anchor_len,
+             probe_head, probe_observation) = measure(probe_content)
+            if (not isinstance(probe_total, int) or probe_total <= 0
+                    or facts[0]["target"] not in probe_offsets
+                    or not isinstance(probe_offsets[facts[0]["target"]], int)
+                    or not 0 <= probe_offsets[facts[0]["target"]] < probe_total
+                    or not isinstance(probe_head, int)
+                    or not 0 <= probe_head <= probe_offsets[facts[0]["target"]]
+                    or not isinstance(probe_tail, int)
+                    or not 0 <= probe_tail < probe_total
+                    or not isinstance(probe_anchor_len, int) or probe_anchor_len < 1):
+                raise ValueError("invalid head-probe rendered token measurement")
+            lead_in = probe_head
+            probe_record = {
+                "filler_count": n,
+                "positions": dict(probe_positions),
+                "content_sha256": hashlib.sha256(
+                    probe_content.encode("utf-8")).hexdigest(),
+                "total_tokens": probe_total,
+                "tail_index": probe_tail,
+                "anchor_len": probe_anchor_len,
+                "observation": probe_observation,
+            }
+        total, offsets, tail_index, anchor_len, _head, _observation = measure(content)
+        if (not isinstance(total, int) or total <= 0
+                or set(offsets) != {f["target"] for f in facts}
+                or any(not isinstance(x, int) or x < 0 or x >= total
+                       for x in offsets.values())
+                or not isinstance(tail_index, int) or not 0 <= tail_index < total
+                or not isinstance(anchor_len, int) or anchor_len < 1):
+            raise ValueError("invalid final-rendered token measurement")
+        last_controlled = tail_index + anchor_len - 1
+        if (not 0 <= lead_in <= min(offsets.values())
+                or not max(offsets.values()) <= last_controlled < total):
+            raise ValueError(
+                "controlled span does not bracket the located fact markers")
+        depths = controlled_depths_pct(offsets, lead_in, last_controlled)
+        preflight = placement_preflight(depths)
+        occupancy = 100 * total / usable_tokens
+        span_tokens = last_controlled - lead_in + 1
+        attempts.append({"rendered_tokens": total, "occupancy_pct": occupancy,
+                         "depths_pct": depths, "placement": preflight,
+                         "controlled_span": {
+                             "lead_in_tokens": lead_in,
+                             "last_controlled_token": last_controlled,
+                             "span_tokens": span_tokens}})
+        for fact, target in zip(facts, depths):
+            seen = observed_range.setdefault(target, [depths[target], depths[target]])
+            seen[0] = min(seen[0], depths[target])
+            seen[1] = max(seen[1], depths[target])
+        if 97 <= occupancy <= 100 and preflight["pass"]:
+            return {"content": content, "filler_words": n, "positions": positions,
+                    "token_offsets": dict(offsets), "rendered_tokens": total,
+                    "attempts": attempts,
+                    "controlled_span": {
+                        "basis": SPAN_BASIS,
+                        "lead_in_tokens": lead_in,
+                        "last_controlled_token": last_controlled,
+                        "span_tokens": span_tokens,
+                        "definition": SPAN_DEFINITION,
+                        "head_probe": probe_record}}
+        next_n = max(len(facts) + 1, round(n * (0.992 * usable_tokens) / total))
+        positions = [max(0, min(next_n - 1, round(
+            pos * next_n / n + (lead_in + f["depth"] * span_tokens - offsets[f["target"]])
+            * next_n / total)))
+            for pos, f in zip(positions, facts)]
+        n = next_n
+    raise ValueError(_controlled_exhaustion_message(
+        max_attempts, attempts[-1], facts, observed_range))
+
+
+def _controlled_exhaustion_message(max_attempts, final_attempt, facts,
+                                   observed_range):
+    """Measured-boundary exhaustion diagnostic for the controlled-span search.
+
+    Reports the measured controlled-span geometry of the final attempt and
+    the observed depth range of each fact across the full bounded budget —
+    measured evidence, never an infeasibility proof.
+    """
+    span = final_attempt["controlled_span"]
+    parts = [f"Controlled Context (Family A) controlled-span placement/occupancy "
+             f"failed after {max_attempts} attempts; measured controlled span at "
+             f"the final attempt: lead-in {span['lead_in_tokens']} tokens, span "
+             f"{span['span_tokens']} tokens, last controlled token "
+             f"{span['last_controlled_token']} of "
+             f"{final_attempt['rendered_tokens']} rendered "
+             f"({final_attempt['occupancy_pct']:.2f}% occupancy)"]
+    for fact in facts:
+        low, high = observed_range.get(fact["target"],
+                                       (float("nan"), float("nan")))
+        parts.append(f"observed depth for {fact['target']!r} across attempts: "
+                     f"{low:.3f}%-{high:.3f}% vs target "
+                     f"{100.0 * fact['depth']:.1f}% ± {PLACEMENT_HARD_PP:.2f}pp")
+    return "; ".join(parts)
 
 
 def _strip_echo(text: str) -> str:

@@ -23,7 +23,7 @@ ever contacted.
 import json
 from pathlib import Path
 
-from . import policy, reporting, runner, store
+from . import policy, reporting, runner, scoring_errata, store
 
 RUNNER_BACKED = ('baseline', 'coding', 'advanced-reasoning', 'advanced-long-context',
                  'advanced-tool-use', 'helicopterbench', 'runtime-performance')
@@ -44,7 +44,7 @@ def validate_section(campaign_root, section):
     if not (target / 'manifest.json').exists():
         return {'section': section, 'present': True, 'verified': False,
                 'state': 'NOT_FINALIZED'}
-    reporting.verify_manifest(target)          # shared predicate; raises on tamper
+    manifest = reporting.verify_manifest(target)  # shared predicate; raises on tamper
     result = {'section': section, 'present': True, 'verified': True,
               'manifest': 'VERIFIED'}
     run_json = target / 'run.json'
@@ -69,6 +69,7 @@ def validate_section(campaign_root, section):
         _, units = store.inventory(target)
         config = _read(run_json)
         replay_failures = []
+        scoring_findings = {}
         for uid, rows in units.items():
             resolved = policy.resolved_attempt(rows)
             if resolved is None:
@@ -89,6 +90,16 @@ def validate_section(campaign_root, section):
                     if policy.digest(fixture) != policy.digest(pinned):
                         raise policy.CheckError('validation.helicopterbench: changed fixture')
                     task = tasks.get(uid)
+                if section == 'coding':
+                    from . import coding
+                    # Version-specific pinned inventory: the preserved
+                    # coding-advanced/1 fixture for historical sections, the
+                    # corrected coding-advanced/2 fixture otherwise. A saved
+                    # fixture that matches neither its recorded methodology
+                    # nor a pinned inventory fails closed.
+                    pinned, _ = coding.load_tasks(config.get('methodology'))
+                    if policy.digest(fixture) != policy.digest(pinned):
+                        raise policy.CheckError('validation.coding: changed fixture')
                 for candidate in fixture.get('tasks', []):
                     if candidate.get('id') == uid:
                         task = candidate
@@ -104,11 +115,22 @@ def validate_section(campaign_root, section):
                     replay_failures.append(f'{uid}: false fatal attribution')
                 elif score['outcome'] != resolved['outcome']:
                     replay_failures.append(f'{uid}: outcome reconstruction mismatch')
+                elif section == 'baseline':
+                    finding = scoring_errata.reconstruct(target, manifest, recorded, task,
+                                                         resolved, score)
+                    if finding is not None:
+                        scoring_findings[uid] = finding
             except policy.CheckError as exc:
                 replay_failures.append(f'{uid}: {exc}')
         result['units_replayed'] = len(units)
         result['replay_failures'] = replay_failures
         result['verified'] = not replay_failures
+        if section == 'baseline':
+            verified, pending = scoring_errata.reconcile(Path(campaign_root), scoring_findings)
+            if verified:
+                result['scoring_errata'] = verified
+            if pending:
+                result['unresolved_scoring_errata'] = pending
     if section == 'helicopterbench' \
             and result.get('methodology') in ('helicopterbench/2',
                                               'helicopterbench/3'):

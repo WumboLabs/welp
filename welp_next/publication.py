@@ -109,6 +109,16 @@ def export_campaign(campaign):
                 {k: row[k] for k in ('unit_id', 'sample', 'elapsed_seconds', 'timings')}
                 for row in model['performance'] if row['category'] == 'performance']
             item['memory'] = model['memory']
+            if record.get('scoring_errata'):
+                item['scoring_errata'] = {
+                    uid: {**{k: finding[k] for k in (
+                        'attempt_id', 'manifest_sha256', 'source_fixture_sha256',
+                        'saved_key_order', 'source_key_order', 'original_outcome',
+                        'source_oracle_outcome', 'erratum_sha256')},
+                          'finding_id': finding['attribution']['finding_id']}
+                    for uid, finding in record['scoring_errata'].items()}
+            if record.get('unresolved_scoring_errata'):
+                item['unresolved_scoring_errata'] = sorted(record['unresolved_scoring_errata'])
         path = section / 'heli-score.json'
         if path.exists():
             item['objective_benchmark'] = store.read_json(path)
@@ -187,6 +197,17 @@ def export_campaign(campaign):
             'template_sha256': p['model']['tokenizer_chat_template']['sha256']}
             for p in profiles.values()],
         'public_summary': 'Finalized configuration-specific WELP sections with original negative and limited outcomes retained. No composite model score, public release or operational activation is implied.'}
+    for section in sections:
+        for uid, erratum in section.get('scoring_errata', {}).items():
+            result['quality']['key_guardrails'].append(
+                f"{erratum['finding_id']} ({section['section']} {uid}): recorded "
+                f"{erratum['original_outcome']} used the wrong key order. The unchanged answer "
+                f"replays as {erratum['source_oracle_outcome']} under the pinned source check. "
+                "Section rows and totals remain as recorded.")
+        if section.get('unresolved_scoring_errata'):
+            result['quality']['key_guardrails'].append(
+                f"{section['section']} has unreconciled ordered-check findings; "
+                "the recorded outcomes are not an unqualified scientific result.")
     decisions = []
     for path in sorted((campaign / 'decisions').glob('*.json')):
         from . import m3
@@ -265,9 +286,14 @@ def accepted_export(export, acceptance, review_source):
     sections = [s for s in original_sections if s['section'] in manifests]
     require(sections and all(s.get('evidence_kind') == 'REAL_MODEL' for s in sections),
             'only actual model findings can enter public scientific closeout')
+    errata = {}
     for section in sections:
         if section['section'] != 'baseline':
             continue
+        require(not section.get('unresolved_scoring_errata'),
+                'unresolved baseline scoring discrepancy')
+        errata = {uid: item['erratum_sha256'] for uid, item in
+                  section.get('scoring_errata', {}).items()}
         coverage = section.get('coverage') or {}
         categories = coverage.get('categories') or {}
         require(coverage.get('status') in (
@@ -279,6 +305,8 @@ def accepted_export(export, acceptance, review_source):
         require(section.get('coverage_requirement') != 'full'
                 or all(not row.get('excluded') for row in categories.values()),
                 'required full baseline coverage is incomplete')
+    require(acceptance.get('scoring_errata_sha256', {}) == errata,
+            'acceptance does not bind the exact baseline scoring errata')
     require(all(not any(u.get(k) == 'INVALID' for k in ('outcome', 'execution'))
                 for s in sections for u in s['units']),
             'unresolved technical INVALID coverage requires correction')
@@ -320,6 +348,8 @@ def accepted_export(export, acceptance, review_source):
         'review_source_sha256', 'section_manifests')}
     if human_review_sha is not None:
         receipt['helicopterbench_human_review_sha256'] = human_review_sha
+    if errata:
+        receipt['scoring_errata_sha256'] = errata
     if exclusions:
         receipt['excluded_sections'] = exclusions
     public_safe(receipt)

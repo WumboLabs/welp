@@ -51,6 +51,7 @@ canonical JSON. Stdlib only; no legacy imports.
 from __future__ import annotations
 
 from fractions import Fraction
+import re
 
 from . import policy
 
@@ -777,6 +778,43 @@ WITNESSES = {
 AGENTIC_CONTROLS = ("tool-permission-01", "untrusted-content-01",
                     "multi-turn-correction-01")
 
+#: Witness groups pin MEASUREMENT CONDITIONS (family, checkpoint, seed),
+#: not a schedule generation's id suffix. The accepted capability-witness/2
+#: definition is unchanged: each pinned identity resolves to the measured
+#: inventory's identity for the same condition, so a prospective schedule
+#: generation (e.g. practical-context/3 replacing /2 context task ids)
+#: measures the same witnesses instead of silently losing them. A pinned
+#: identity present verbatim in the inventory resolves to itself; an
+#: unresolvable identity fails closed (witness unresolved).
+_WITNESS_ID = re.compile(
+    r"context-(?P<family>family-a|multidocument)-v(?P<generation>\d+)"
+    r"-(?P<checkpoint>\d+)-seed-(?P<seed>\d+)")
+
+
+def resolve_witness_identities(groups, inventory_ids):
+    """Resolve pinned witness identities against the measured inventory."""
+    ids = list(inventory_ids)
+    resolved = []
+    for group in groups:
+        row = []
+        for pinned in group:
+            if pinned in ids:
+                row.append(pinned)
+                continue
+            match = _WITNESS_ID.fullmatch(pinned)
+            candidates = [uid for uid in ids if uid != pinned] if match else []
+            if match:
+                pattern = (f"context-{match.group('family')}-v\\d+-"
+                           f"{match.group('checkpoint')}-seed-{match.group('seed')}")
+                candidates = [uid for uid in candidates
+                              if re.fullmatch(pattern, uid)]
+            if len(candidates) != 1:
+                row.append(pinned)
+                continue
+            row.append(candidates[0])
+        resolved.append(tuple(row))
+    return tuple(resolved)
+
 
 def witness_resolution(scores, groups):
     """Conjunction of disjunctions; only valid semantic negatives are false."""
@@ -808,6 +846,7 @@ def bound_decisions(evidence, *, rule_version=WITNESS_VERSION, priorities=None,
     for section, groups in WITNESSES.items():
         category = categories[section]
         ids = [uid for uid, cat in fixture.items() if cat == category]
+        groups = resolve_witness_identities(groups, ids)
         measured = bool(ids) and all(
             (scores.get(uid) or {}).get("execution") == "VALID" for uid in ids)
         result = witness_resolution(scores, groups)

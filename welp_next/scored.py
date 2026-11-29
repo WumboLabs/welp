@@ -252,6 +252,8 @@ def run(profile, section, config):
                     or saved['fixture_sha256'] != identity['fixture_sha256']):
                 raise policy.CheckError('recovery.scored: changed scientific configuration')
         else:
+            # Fail-closed prospective execution provenance; see coding.run.
+            identity['execution_provenance'] = runner.dispatch_provenance(profile)
             for name, value in (('profile.json', profile), ('fixture.json', fixtures),
                                 ('run.json', identity)):
                 reporting.ensure_json(target / name, value)

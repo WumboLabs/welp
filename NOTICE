@@ -11,9 +11,8 @@ governing permissions and limitations under the License.
 
 Provenance notice
 
-WELP (v1.0; carried unchanged into this v1.1.0 source release) is the
-successor of the legacy WumboLabs WELP framework. The
-successor implementation (welp_next/, tests/, docs/) was authored fresh under
+WELP v1.2.0 continues the successor of the legacy WumboLabs WELP framework.
+The successor implementation (welp_next/, tests/, docs/) was authored fresh under
 the specification in SPEC.md. The following scientific assets are reused,
 adapted, or distilled from the legacy framework under the selective reuse
 decisions recorded in SPEC.md §8, with original source identity and SHA-256

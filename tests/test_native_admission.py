@@ -131,6 +131,117 @@ class NativeAdmission(unittest.TestCase):
                     policy.validate_profile(profile)
 
 
+class NativeReasoningContrastEvidence(NativeAdmission):
+    """Prospective model-agnostic native reasoning admission: when the profile
+    declares `reasoning.controls_contrast` (operator-supplied from the
+    deployment's retained qualification), admission requires recorded PAIR
+    evidence that the deployment renders the declared and contrast controls
+    DIFFERENTLY — a server that ignores controls fails closed. A legitimate
+    distinct protocol admits without any markup-suffix assumption; profiles
+    without the declaration keep the historical predicate, so archived
+    replay is unchanged."""
+
+    DECLARED_PROMPT = '<|im_start|>assistant\n<think>\n'
+    CONTRAST_PROMPT = '<|im_start|>assistant\n'
+
+    def setUp(self):
+        super().setUp()
+        self.profile['reasoning']['controls_contrast'] = {'chat_template_kwargs': {'enable_thinking': False}}
+        self.observed['template_probe']['response']['prompt'] = self.DECLARED_PROMPT
+        self.observed['contrast_probe'] = {
+            'request': {'messages': [{'role': 'user', 'content': 'WELP preflight template rendering only.'}],
+                        'chat_template_kwargs': {'enable_thinking': False}},
+            'response': {'prompt': self.CONTRAST_PROMPT}}
+        policy.validate_profile(self.profile)
+
+    def render(self, body, *, honor=True):
+        if not honor:
+            return 'IGNORED CONTROLS CONSTANT RENDER'
+        thinking = (body.get('chat_template_kwargs') or {}).get('enable_thinking')
+        return f'<|im_start|>assistant\n{"<think>\n" if thinking else ""}'
+
+    def online(self, *, honor=True):
+        profile = self.profile
+        base = profile['runtime']['serve']['endpoint'].rstrip('/')
+
+        def fake_get_json(url, data=None):
+            if url == base + '/models':
+                return 200, {'data': [{'id': profile['runtime']['serve']['model_id']}]}, 'x', 10
+            if url == base + '/props':
+                return 200, self.observed['props'], 'x', 10
+            if url.endswith('/apply-template'):
+                return 200, {'prompt': self.render(json.loads(data), honor=honor)}, 'x', 10
+            if url.endswith('/tokenize'):
+                return 200, {'tokens': [1, 2]}, 'x', 10
+            raise AssertionError(url)
+
+        with patch('welp_next.preflight._http_get_json', side_effect=fake_get_json):
+            return preflight.online(profile)
+
+    def test_misattribution_and_reasoning_drift_are_rejected_offline(self):
+        # Contrast-contract variant: the render pair IS the reasoning
+        # evidence, so reasoning drift is pair tampering (covered exactly by
+        # test_tampered_or_missing_pair_fails_closed_offline); the remaining
+        # identity drifts reject as before.
+        cases = [('props', 'model_path', '/other/model.gguf', 'model.identity'),
+                 ('props', 'chat_template', 'different template', 'template.identity'),
+                 ('props', 'default_generation_settings', {'n_ctx': 4096, 'params': {}}, 'context')]
+        for section, key, changed, defect in cases:
+            with self.subTest(defect=defect):
+                observed = copy.deepcopy(self.observed)
+                observed[section][key] = changed
+                with self.assertRaisesRegex(policy.CheckError, 'serve.native.' + defect):
+                    policy.validate_echo(self.profile, observed)
+
+    def test_honoring_deployment_admits_live_and_offline_with_pair_evidence(self):
+        bad = copy.deepcopy(self.profile)
+        bad['reasoning']['controls_contrast'] = dict(bad['reasoning']['controls'])
+        with self.assertRaisesRegex(policy.CheckError, 'controls_contrast'):
+            policy.validate_profile(bad)
+        evidence = self.online(honor=True)
+        self.assertTrue(evidence['ok'])
+        self.assertEqual(evidence['checks'][-1]['name'], 'serve.protocol')
+        self.assertEqual(evidence['checks'][-1]['status'], 'PASS')
+        pair = evidence['echo']['contrast_probe']
+        self.assertNotEqual(pair['response']['prompt'],
+                            evidence['echo']['template_probe']['response']['prompt'])
+        self.assertEqual(pair['request']['chat_template_kwargs'], {'enable_thinking': False})
+        policy.validate_echo(self.profile, evidence['echo'])
+
+    def test_ignoring_controls_fails_closed_live_without_any_generation(self):
+        with self.assertRaises(policy.CheckError) as caught:
+            self.online(honor=False)
+        defects = caught.exception.evidence['checks'][-1]['detail']['defects']
+        self.assertIn('serve.native.reasoning', defects)
+
+    def test_distinct_protocol_admits_when_declared_but_not_without_evidence(self):
+        # A second legitimate protocol with NO Qwen markup at all: the
+        # declared contrast pair admits it. The SAME render without the
+        # declared contrast evidence still fails the historical predicate —
+        # the escape hatch is recorded evidence, not removed verification.
+        self.observed['template_probe']['response']['prompt'] = 'assistant\n<think>'
+        self.observed['contrast_probe']['response']['prompt'] = 'assistant\n'
+        policy.validate_echo(self.profile, self.observed)
+        stripped = copy.deepcopy(self.observed)
+        del stripped['contrast_probe']
+        historical = copy.deepcopy(self.profile)
+        del historical['reasoning']['controls_contrast']
+        with self.assertRaisesRegex(policy.CheckError, 'serve.native.reasoning'):
+            policy.validate_echo(historical, stripped)
+
+    def test_tampered_or_missing_pair_fails_closed_offline(self):
+        for mutate in ('identical', 'missing'):
+            with self.subTest(mutate=mutate):
+                observed = copy.deepcopy(self.observed)
+                if mutate == 'identical':
+                    observed['contrast_probe']['response']['prompt'] = \
+                        observed['template_probe']['response']['prompt']
+                else:
+                    del observed['contrast_probe']
+                with self.assertRaisesRegex(policy.CheckError, 'serve.native.reasoning'):
+                    policy.validate_echo(self.profile, observed)
+
+
 # ---------------------------------------------------------------------------
 # Generic qualified context meter (context-meter/1)
 
@@ -140,9 +251,11 @@ class MeterEndpoint:
     configuration echo with retained NATIVE props, and generation. Counts
     every request by route so tests can prove metadata-only phases."""
 
-    def __init__(self, profile, *, template=TEMPLATE, capacity=None, broken_routes=()):
+    def __init__(self, profile, *, template=TEMPLATE, capacity=None, broken_routes=(),
+                 render=None):
         self.profile = profile
         self.template = template
+        self.render_fn = render
         self.capacity = capacity if capacity is not None else \
             profile['runtime']['context_capacity']
         self.broken_routes = set(broken_routes)
@@ -238,6 +351,8 @@ class MeterEndpoint:
     def render(self, body):
         controls = {k: v for k, v in body.items() if k in self.profile['reasoning']['controls']}
         messages = body.get('messages') or []
+        if self.render_fn is not None:
+            return self.render_fn(self.template, controls, messages)
         return fake_render_prompt(self.template, controls, messages)
 
     def tokenize(self, body):
@@ -267,6 +382,13 @@ class MeterEndpoint:
 class GenericMeterBase(unittest.TestCase):
     ENGINE = 'Strata'
     NATIVE_TOOLS = True
+    #: The deployment's declared native reasoning protocol: controls
+    #: vocabulary plus its deterministic native render. Admission must accept
+    #: any legitimate protocol without family-specific markup, suffix or
+    #: channel assumptions; subclasses exercise distinct protocols here.
+    REASONING_CONTROLS = {'reasoning_effort': 'low'}
+    RENDER = staticmethod(fake_render_prompt)
+    REASONING_CHANNEL_WITNESS = False
 
     def setUp(self):
         self.work = support.make_workdir(f"generic-meter-{self.ENGINE.lower()}")
@@ -275,7 +397,7 @@ class GenericMeterBase(unittest.TestCase):
                          'campaign-groups/synthetic-meter-campaign')
         self.campaign.mkdir(parents=True)
         self.profile = self.build_real_profile(self.ENGINE)
-        self.endpoint = MeterEndpoint(self.profile)
+        self.endpoint = MeterEndpoint(self.profile, render=self.RENDER)
         self.addCleanup(self.endpoint.close)
         self.profile['runtime']['serve']['endpoint'] = self.endpoint.url('')
         self.write_evidence(self.ENGINE)
@@ -312,7 +434,7 @@ class GenericMeterBase(unittest.TestCase):
             },
             'hardware': {'device': {'name': 'synthetic-native-device', 'pci_id': '0000:09:00.0',
                                     'driver_version': 'synthetic-2.0'}},
-            'reasoning': {'arm': 'ON', 'controls': {'reasoning_effort': 'low'}},
+            'reasoning': {'arm': 'ON', 'controls': dict(self.REASONING_CONTROLS)},
             'sampling': {'temperature': 1.0, 'top_p': 0.95, 'seed': 42,
                          'qualification_source': str(self.work / 'qualification.json')},
             'context': {'target': 16384},
@@ -330,8 +452,8 @@ class GenericMeterBase(unittest.TestCase):
         controls = self.profile['reasoning']['controls']
 
         def total(n):
-            prompt = fake_render_prompt(TEMPLATE, controls,
-                                        [{'role': 'user', 'content': ' '.join(['w'] * n)}])
+            prompt = self.RENDER(TEMPLATE, controls,
+                                 [{'role': 'user', 'content': ' '.join(['w'] * n)}])
             return len(fake_tokenize_ids(prompt, True))
 
         n = max(1, target_tokens - (total(1) - 1))
@@ -345,7 +467,7 @@ class GenericMeterBase(unittest.TestCase):
         request = {'model': self.profile['runtime']['serve']['model_id'],
                    'max_tokens': 1024,
                    **policy.sampling_settings(self.profile),
-                   'reasoning_effort': 'low', 'stream': stream,
+                   **self.profile['reasoning']['controls'], 'stream': stream,
                    'messages': self._witness_messages(target_tokens)}
         if tools:
             request['tools'] = [{'type': 'function', 'function': {
@@ -353,6 +475,14 @@ class GenericMeterBase(unittest.TestCase):
                 'parameters': {'type': 'object', 'properties': {}}}}]
         request_path.write_bytes(policy.canonical(request) + b'\n')
         usage = {'usage': {'prompt_tokens': target_tokens}}
+        if self.REASONING_CHANNEL_WITNESS:
+            # Retained native reasoning-protocol shape: generation rides the
+            # reasoning channel with reasoning-inclusive completion usage;
+            # parity binds on prompt tokens only.
+            usage = {'choices': [{'message': {'role': 'assistant', 'content': '',
+                                              'reasoning_content': 'native thinking'},
+                                   'finish_reason': 'stop'}], **usage}
+            usage['usage']['completion_tokens'] = target_tokens + 9
         response = (b'data: ' + policy.canonical(usage) + b'\n\ndata: [DONE]\n\n'
                     if stream else policy.canonical(usage) + b'\n')
         response_path.write_bytes(response)
@@ -374,7 +504,7 @@ class GenericMeterBase(unittest.TestCase):
             if 'context_meter' not in (task.get('requires') or []):
                 continue
             with patch.object(context_prep, 'token_client', return_value=(
-                    lambda messages: fake_render_prompt(TEMPLATE, controls, messages),
+                    lambda messages: self.RENDER(TEMPLATE, controls, messages),
                     fake_tokenize_ids)):
                 prepared, evidence = baseline.prepare_task(self.profile, task)
             rows.append({'unit_id': task['id'], 'prepared': prepared,
@@ -449,6 +579,40 @@ class QualifiedGenericMeterAdmits(GenericMeterBase):
         required = [t['id'] for t in fixture['tasks']
                     if 'context_meter' in (t.get('requires') or [])]
         self.assertEqual(len(required), 8)
+        # Full coverage runs the CURRENT schedule generation: Family A units
+        # carry the controlled-content-span placement basis, measured natively
+        # per deployment; Multi-Document keeps its frozen whole-stream basis.
+        rows = {row['unit_id']: row for row in
+                json.loads((self.work / 'all-context-qualification.json').read_text())}
+        self.assertEqual(set(rows), set(required))
+        for uid, row in rows.items():
+            evidence = row['evidence']
+            self.assertEqual(evidence['schedule'], 'practical-context/3')
+            if '-family-a-' in uid:
+                self.assertEqual(evidence['placement_basis'], 'controlled_content_span')
+                span = evidence['controlled_span']
+                self.assertGreaterEqual(span['lead_in_tokens'], 0)
+                self.assertEqual(span['span_tokens'],
+                                 span['last_controlled_token'] - span['lead_in_tokens'] + 1)
+                self.assertTrue(span['head_probe']['observation']
+                                ['tokenize_response']['tokens'])
+            else:
+                self.assertNotIn('controlled_span', evidence)
+        # Span tampering in a declared geometry row fails the coverage gate.
+        tampered = json.loads((self.work / 'all-context-qualification.json').read_text())
+        family_row = next(row for row in tampered if '-family-a-' in row['unit_id'])
+        family_row['evidence']['controlled_span']['lead_in_tokens'] += 1
+        path = self.work / 'tampered-geometry.json'
+        path.write_text(json.dumps(tampered) + '\n')
+        declaration = self.profile['capabilities']['context_meter']
+        original = declaration['geometry_evidence']
+        declaration['geometry_evidence'] = {'path': str(path),
+                                            'sha256': support.sha256_file(path)}
+        defects = policy.geometry_coverage_defects(self.profile, fixture)
+        declaration['geometry_evidence'] = original
+        self.assertTrue(any('meter.geometry.validation' in defect or
+                            'meter.geometry.coverage' in defect for defect in defects),
+                        defects)
 
 
 class ThirdRuntimeQualifiedMeterAdmits(QualifiedGenericMeterAdmits):
@@ -478,6 +642,41 @@ class TextOnlyQualifiedMeter(GenericMeterBase):
         profile['capabilities']['native_tools'] = True
         defects = policy.meter_evidence_defects(profile)
         self.assertIn('meter.witness.classes', defects)
+
+
+class DistinctNativeReasoningProtocolAdmits(GenericMeterBase):
+    """A second legitimate native reasoning protocol — the retained LFM3-1.7B
+    shape (`chat_template_kwargs` thinking controls, a native render whose
+    reasoning opener carries NO trailing-newline Qwen suffix, and retained
+    witness responses whose generation rides `reasoning_content` with
+    reasoning-inclusive completion usage) — qualifies through the same generic
+    meter route. Model agnosticism is an invariant: admission assumes no
+    family name, no markup suffix and no reasoning channel name."""
+
+    ENGINE = 'AcmeRuntimex'
+    REASONING_CONTROLS = {'chat_template_kwargs': {'enable_thinking': True}}
+    REASONING_CHANNEL_WITNESS = True
+
+    @staticmethod
+    def RENDER(template, controls, messages):
+        rendered = ''.join(f"<{m.get('role')}>{m.get('content')}" for m in messages)
+        return f'assistant\n<think>{rendered}{json.dumps(controls, sort_keys=True)}'
+
+    def test_lfm_style_protocol_admits_with_reasoning_channel_witnesses(self):
+        self.assertEqual(policy.meter_evidence_defects(self.profile), [])
+        evidence = preflight.online(self.profile)
+        self.assertTrue(evidence['ok'])
+        probe = evidence['echo']['meter_probe']
+        prompt = probe['render_response']['prompt']
+        self.assertTrue(prompt.startswith('assistant\n<think>'))
+        # No Qwen-style suffix exists in the render, and none is expected.
+        self.assertNotIn('<think>\n', prompt)
+        self.assertEqual(probe['request']['chat_template_kwargs'], {'enable_thinking': True})
+        declared = {w['name']: w for w in self.witnesses}
+        self.assertEqual(len(probe['witness_replay']), len(declared))
+        for row in probe['witness_replay']:
+            self.assertEqual(row['live_tokens'], declared[row['name']]['meter_tokens'])
+        policy.validate_echo(self.profile, evidence['echo'])
 
 
 class GenericMeterRejections(GenericMeterBase):
@@ -816,8 +1015,12 @@ class PartialPrecommitmentAllowed(CoverageRequirementBase):
     def test_real_model_dispatch_requires_explicit_coverage_precommitment(self):
         # NEW REAL_MODEL baseline dispatch fails closed without the explicit
         # full/partial precommitment; the omitted default is reserved for
-        # historical and software-test profiles.
+        # historical and software-test profiles. The prospective
+        # execution-provenance dispatch gate is satisfied first with a fresh,
+        # campaign-bound campaign-provenance.json record — that gate has its
+        # own dedicated regressions in test_execution_provenance.
         self.profile['evidence_kind'] = 'REAL_MODEL'
+        support.write_campaign_provenance(self.campaign, self.profile['campaign_id'])
         section = self.section()
         with self.assertRaisesRegex(policy.CheckError, 'coverage.requirement'):
             runner.initialize(self.profile, section)

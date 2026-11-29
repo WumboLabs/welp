@@ -13,9 +13,11 @@ stays in :mod:`welp_next.scoring`.
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import signal
 import socket
+import sys
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
@@ -32,6 +34,14 @@ M2_SCOPE = 'FULL_MODEL_BASELINE'
 UNKNOWN = 'UNKNOWN'
 MAX_TOOL_CALLS = 3
 
+#: Dispatch capture measures the local framework source and fixture trees
+#: (the same scope the operator's sha256sum source-inventory manifests cover).
+SOURCE_ROOT = Path(__file__).resolve().parent
+FIXTURES_ROOT = policy.PROJECT_ROOT / 'fixtures'
+#: On-disk inventory bound (agentic.MAX_STATE_FILES convention): a pathological
+#: tree truncates with an explicit flag instead of exploding the run identity.
+INVENTORY_MAX_FILES = 20000
+
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -40,6 +50,214 @@ def now():
 def software_identity():
     """Readable implementation attribution, not a frozen Linux/source inventory."""
     return {'implementation': 'welp-lean-admission/1', 'framework': policy.FRAMEWORK_M2}
+
+
+def _inventory_file_sha(path):
+    """Streamed SHA-256 of a regular file already lstat-verified as a
+    non-symlink (policy.file_sha 1 MiB streaming convention) with an
+    O_NOFOLLOW open (agentic._inspection_fd convention), so a concurrent
+    swap can never silently re-point an entry. The read never mutates the
+    tree (no permission repair). OSError -> (None, honest error)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            digest = hashlib.sha256()
+            while chunk := os.read(fd, 1 << 20):
+                digest.update(chunk)
+            return digest.hexdigest(), None
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        return None, str(exc)
+
+
+def _inventory_tree(root, exclude_bytecode_caches=False):
+    """Deterministic on-disk identity of one local tree: symlinks recorded as
+    symlinks, specials as specials, unreadable entries with their recorded
+    error — nothing silently dropped. Returns (entries, complete, root_error).
+
+    Follows the agentic.hash_tree conventions rather than calling it: that
+    walker serves the model-controlled agentic sandbox workspace, where
+    _inspection_fd temporarily chmods unreadable files to make them readable
+    (by design — the model may create 0o000 files the evaluator must still
+    read). A dispatch inventory of the owner's source/fixture trees must be
+    strictly read-only, record root-level absence (hash_tree silently skips
+    an unreadable root), and exclude derived bytecode caches, so the shared
+    routine would need dispatch-only flags inside sealed evidence machinery;
+    this independent read-only walk reuses the conventions and the
+    policy.digest aggregation instead.
+
+    With ``exclude_bytecode_caches`` a ``__pycache__`` directory is recorded
+    as an explicit exclusion marker and not descended into: bytecode caches
+    are derived, interpreter-version-dependent representations of loaded
+    code, not source; including them would make the snapshot volatile and
+    blur the on-disk-source/loaded-code distinction it exists to draw."""
+    entries = {}
+    complete = True
+    root_error = None
+    stack = [(Path(root), '')]
+    while stack:
+        current, prefix = stack.pop()
+        try:
+            with os.scandir(current) as listing:
+                children = sorted(listing, key=lambda e: e.name)
+        except OSError as exc:
+            complete = False
+            if prefix:
+                entries[prefix] = {'type': 'unreadable_directory', 'error': str(exc)}
+            else:
+                root_error = str(exc)
+            continue
+        for entry in children:
+            if len(entries) >= INVENTORY_MAX_FILES:
+                entries['__inventory_truncated__'] = True
+                return entries, False, root_error
+            rel = prefix + entry.name
+            try:
+                if entry.is_symlink():
+                    entries[rel] = {'type': 'symlink', 'target': os.readlink(entry.path)}
+                elif entry.is_dir(follow_symlinks=False):
+                    if exclude_bytecode_caches and entry.name == '__pycache__':
+                        entries[rel + '/'] = {'type': 'excluded_bytecode_cache'}
+                        continue
+                    stack.append((Path(entry.path), rel + '/'))
+                elif entry.is_file(follow_symlinks=False):
+                    st = entry.stat(follow_symlinks=False)
+                    sha, error = _inventory_file_sha(entry.path)
+                    record = {'bytes': st.st_size, 'sha256': sha,
+                              'mode': st.st_mode & 0o777}
+                    if error is not None:
+                        record['error'] = error
+                        complete = False
+                    entries[rel] = record
+                else:
+                    entries[rel] = {'type': 'special',
+                                    'mode': entry.stat(follow_symlinks=False).st_mode & 0o777}
+            except OSError as exc:
+                # A racing create/delete/permission change must degrade the
+                # capture honestly, never crash the dispatch.
+                entries[rel] = {'type': 'entry_error', 'error': str(exc)}
+                complete = False
+    return entries, complete, root_error
+
+
+def observed_inventory(source_root=None, fixtures_root=None):
+    """Directly measured local source and fixture identity for a dispatch
+    capture (owner authorization 2026-11-28: record the measured inventory
+    at execution time wherever directly measurable, alongside — not instead
+    of — the operator's supplied hashes).
+
+    Reuses the existing inventory mechanisms: streamed per-file SHA-256
+    (policy.file_sha convention), canonical aggregation (policy.digest) and
+    the agentic.hash_tree honesty pattern (symlinks as symlinks, specials as
+    specials, unreadable entries recorded with their error; nothing silently
+    dropped; the read never mutates the tree). Deterministic: the same tree
+    state yields the same manifest and the same ``snapshot_sha256``.
+
+    Honesty limits are recorded, not waived: this is an ON-DISK snapshot and
+    does not prove which bytes the running interpreter loaded (bytecode
+    caches, post-import edits and in-memory modules are unmeasured). Source
+    ``__pycache__`` caches are excluded with an explicit marker (they are
+    derived loaded-code representations, not source; fixture trees keep all
+    content). The welp_next modules already imported at capture are listed
+    separately by name and load location, without content claims.
+    """
+    source_root = Path(source_root or SOURCE_ROOT)
+    fixtures_root = Path(fixtures_root or FIXTURES_ROOT)
+    observed = {'basis': 'local_on_disk_snapshot', 'loaded_code': 'NOT_MEASURED',
+                'note': 'on-disk digests do not prove which bytes the running '
+                        'interpreter loaded; source __pycache__ caches are '
+                        'excluded with recorded markers; imported welp_next '
+                        'modules are listed separately below without content claims',
+                'source_root': str(source_root),
+                'fixtures_root': str(fixtures_root)}
+    for name, root, caches in (('source', source_root, True),
+                               ('fixtures', fixtures_root, False)):
+        entries, complete, root_error = _inventory_tree(
+            root, exclude_bytecode_caches=caches)
+        observed[name] = {'complete': complete, 'entries': entries,
+                          'snapshot_sha256': policy.digest(entries)}
+        if root_error is not None:
+            observed[name]['error'] = root_error
+    observed['imported_modules'] = {
+        name: {'file': getattr(module, '__file__', None)}
+        for name, module in sorted(sys.modules.items())
+        if name == 'welp_next' or name.startswith('welp_next.')}
+    return observed
+
+
+def execution_provenance(profile):
+    """Capture builder for a NEW dispatch.
+
+    Records the capture time, the readable implementation attribution, the
+    profile's SUPPLIED environment block verbatim (SPEC §6.1: supplied and
+    independently observed facts remain distinct) and the directly measured
+    local source/fixture inventory (``observed_inventory``), kept separate
+    from — and never merged into — the supplied declaration. Declared values
+    stay supplied conditions; no dispatch gate lives here. The fail-closed
+    gate is `dispatch_provenance`.
+    """
+    environment = profile.get('environment')
+    return {'captured_at': now(), 'framework': software_identity(),
+            'declared_environment':
+                dict(environment) if isinstance(environment, dict) else None,
+            'observed_inventory': observed_inventory()}
+
+
+def dispatch_provenance(profile):
+    """Fail-closed prospective dispatch provenance for a NEW section run
+    identity (never evaluated on resume or replay).
+
+    A REAL_MODEL dispatch requires the campaign-bound
+    ``campaign-provenance.json`` record (policy.campaign_execution_provenance):
+    operator attribution and an explicit source-inventory declaration authored
+    for THIS campaign. A profile that inherited historical ``environment``
+    metadata cannot dispatch on it: declared authorization or inventory values
+    that differ from the campaign record fail closed, and a record copied from
+    another campaign never verifies (campaign binding). The declared inventory
+    stays supplied evidence recorded verbatim and is never equality-vetoed
+    against measurement; the capture separately records the directly measured
+    local on-disk snapshot (``observed_inventory``), which makes no claim
+    about interpreter-loaded bytes. Non-REAL_MODEL dispatches capture without
+    a record, so historical reconstruction and software-test workflows are
+    unchanged.
+    """
+    if profile.get('evidence_kind') != 'REAL_MODEL':
+        return execution_provenance(profile)
+    record = policy.campaign_execution_provenance(profile.get('campaign_root'),
+                                                  profile.get('campaign_id'))
+    if record is None:
+        raise policy.CheckError(
+            'execution_provenance: REAL_MODEL dispatch requires a campaign-bound '
+            'campaign-provenance.json record declaring THIS campaign\'s operator '
+            'authorization and source inventory; inherited or copied historical '
+            'metadata does not satisfy this gate')
+    environment = profile.get('environment')
+    if not isinstance(environment, dict):
+        environment = {}
+    declared_authorization = environment.get('operator_authorization')
+    if declared_authorization is not None and \
+            declared_authorization != record['authorization']:
+        raise policy.CheckError(
+            'execution_provenance: environment.operator_authorization differs '
+            'from the campaign-provenance record; historical profile wording '
+            'cannot authorize a fresh dispatch')
+    declared_inventory = environment.get('welp_source_inventory_sha256')
+    if declared_inventory is not None:
+        inventory = record.get('source_inventory')
+        if not inventory:
+            raise policy.CheckError(
+                'execution_provenance: the campaign record declares no source '
+                'inventory but the profile carries '
+                'environment.welp_source_inventory_sha256')
+        if declared_inventory != inventory.get('sha256'):
+            raise policy.CheckError(
+                'execution_provenance: environment.welp_source_inventory_sha256 '
+                'differs from the campaign-provenance record; a historical '
+                'inventory cannot stand in for this dispatch')
+    capture = execution_provenance(profile)
+    capture['campaign_record'] = dict(record)
+    return capture
 
 
 # ---------------------------------------------------------------------------
@@ -199,6 +417,9 @@ def initialize(profile, section, part=None):
             'coverage.requirement: REAL_MODEL baseline dispatch requires an explicit '
             'coverage.requirement precommitment ("full" or "partial"); the omitted '
             'default is reserved for historical and software-test profiles')
+    # Fail-closed prospective execution provenance: a NEW dispatch declares
+    # its own campaign provenance; inherited historical metadata cannot pass.
+    config['execution_provenance'] = dispatch_provenance(profile)
     # An interruption during initialization is safely repeatable; snapshots are
     # published exclusively and checked before completing the initialization commit.
     if any(p.name not in ('fixture.json', 'profile.json') and not p.name.startswith('.pending-')

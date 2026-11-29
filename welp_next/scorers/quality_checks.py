@@ -63,7 +63,11 @@ def evaluate_check(spec: dict, content: str) -> bool:
             obj = json.loads(m.group(0))
         except Exception:
             return False
-        return obj == spec["keys"] and list(obj.keys()) == list(spec["keys"].keys())
+        if obj != spec["keys"]:
+            return False
+        # Older snapshots intentionally replay the order actually recorded.
+        order = spec["key_order"] if "key_order" in spec else list(spec["keys"])
+        return list(obj) == order
     if method == "json_array_exact":
         m = re.search(r"\[.*\]", text, re.S)
         if not m:

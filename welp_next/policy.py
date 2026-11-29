@@ -990,6 +990,25 @@ def validate_profile(profile: dict) -> None:
         _fail("reasoning.controls", "must be a JSON object")
     _scan_reserved_controls(controls, "reasoning.controls")
 
+    # Optional operator-declared contrasting controls for the SAME arm's
+    # reasoning configuration (from the deployment's retained qualification).
+    # When declared, native reasoning admission requires recorded pair
+    # evidence that the deployment renders them DIFFERENTLY — control
+    # honoring is observed, never inferred from the request echo. Profiles
+    # without the declaration keep their historical admission predicates.
+    contrast = reasoning.get("controls_contrast")
+    if contrast is not None:
+        if not isinstance(contrast, dict):
+            _fail("reasoning.controls_contrast", "must be a JSON object")
+        _scan_reserved_controls(contrast, "reasoning.controls_contrast")
+        if contrast == controls:
+            _fail("reasoning.controls_contrast",
+                  "must differ from reasoning.controls")
+        for key in set(contrast) & set(profile["sampling"]):
+            if key != "qualification_source":
+                _fail(f"reasoning.controls_contrast.{key}",
+                      "cannot override a fixed sampler parameter")
+
     _validate_sampling(profile)
     for key in set(controls) & set(profile["sampling"]):
         if key != "qualification_source":
@@ -1252,9 +1271,25 @@ def protocol_defects(profile: dict, echo: object) -> list[str]:
                       **profile["reasoning"]["controls"]}
     prompt = (probe.get("response") or {}).get("prompt")
     arm = profile["reasoning"]["arm"]
-    suffix = "<think>\n" if arm == "ON" else "<think>\n\n</think>\n\n"
-    check("reasoning", probe.get("request") == expected_probe and isinstance(prompt, str)
-          and (arm not in ("ON", "OFF") or prompt.endswith(suffix)))
+    contrast = profile["reasoning"].get("controls_contrast")
+    if contrast is not None:
+        # Prospective model-agnostic gate: the DECLARED contrast controls
+        # must render DIFFERENTLY (recorded pair evidence) — an ignoring
+        # server fails closed. No markup suffix or controls vocabulary is
+        # assumed; the retained template sha still binds the render above.
+        pair = echo.get("contrast_probe") or {}
+        contrast_prompt = (pair.get("response") or {}).get("prompt")
+        expected_contrast = {"messages": [{"role": "user", "content": "WELP preflight template rendering only."}],
+                             **contrast}
+        check("reasoning", probe.get("request") == expected_probe
+              and isinstance(prompt, str) and bool(prompt)
+              and pair.get("request") == expected_contrast
+              and isinstance(contrast_prompt, str) and bool(contrast_prompt)
+              and prompt != contrast_prompt)
+    else:
+        suffix = "<think>\n" if arm == "ON" else "<think>\n\n</think>\n\n"
+        check("reasoning", probe.get("request") == expected_probe and isinstance(prompt, str)
+              and (arm not in ("ON", "OFF") or prompt.endswith(suffix)))
     tokens = (echo.get("tokenizer_probe") or {}).get("tokens")
     check("tokenizer", isinstance(tokens, list) and bool(tokens)
           and all(type(token) is int for token in tokens))
@@ -1316,17 +1351,39 @@ def _native_llama_defects(profile: dict, echo: object) -> list[str]:
             math.isclose(got, want, rel_tol=0, abs_tol=1e-7))
         check("sampling." + key, ok)
     arm = profile["reasoning"]["arm"]
-    controls = {"chat_template_kwargs": {"enable_thinking": arm == "ON"}}
-    expected_probe = {"messages": [{"role": "user",
-                                    "content": "WELP preflight template rendering only."}],
-                      **controls}
     rendered = probe.get("response", {})
     prompt = rendered.get("prompt") if isinstance(rendered, dict) else None
-    suffix = "<think>\n" if arm == "ON" else "<think>\n\n</think>\n\n"
-    check("reasoning", arm in ("ON", "OFF") and
-          profile["reasoning"]["controls"] == controls and
-          probe.get("request") == expected_probe and isinstance(prompt, str) and
-          prompt.endswith(suffix) and "--jinja" in argv and
+    contrast = profile["reasoning"].get("controls_contrast")
+    if contrast is not None:
+        # Same prospective model-agnostic gate as live admission: the saved
+        # echo must carry the recorded declared/contrast render pair with
+        # DISTINCT prompts. Profiles without a declared contrast keep the
+        # historical predicate below (archived replay unchanged).
+        expected_probe = {"messages": [{"role": "user",
+                                        "content": "WELP preflight template rendering only."}],
+                          **profile["reasoning"]["controls"]}
+        expected_contrast = {"messages": [{"role": "user",
+                                           "content": "WELP preflight template rendering only."}],
+                             **contrast}
+        pair = echo.get("contrast_probe") or {}
+        contrast_prompt = (pair.get("response") or {}).get("prompt")
+        reasoning_ok = (arm in ("ON", "OFF") and
+                        probe.get("request") == expected_probe and
+                        isinstance(prompt, str) and bool(prompt) and
+                        pair.get("request") == expected_contrast and
+                        isinstance(contrast_prompt, str) and bool(contrast_prompt) and
+                        prompt != contrast_prompt)
+    else:
+        controls = {"chat_template_kwargs": {"enable_thinking": arm == "ON"}}
+        expected_probe = {"messages": [{"role": "user",
+                                        "content": "WELP preflight template rendering only."}],
+                          **controls}
+        suffix = "<think>\n" if arm == "ON" else "<think>\n\n</think>\n\n"
+        reasoning_ok = (arm in ("ON", "OFF") and
+                        profile["reasoning"]["controls"] == controls and
+                        probe.get("request") == expected_probe and isinstance(prompt, str) and
+                        prompt.endswith(suffix))
+    check("reasoning", reasoning_ok and "--jinja" in argv and
           any(argv[i:i+2] == ["--reasoning", arm.lower()] for i in range(len(argv))))
     port = 8088 if "deployment" in profile else urlsplit(serve["endpoint"]).port
     listeners = proc.get("listeners", [])
@@ -1922,4 +1979,54 @@ def campaign_activation(campaign_root, expected_campaign, expected_methodology):
         return None
     if not isinstance(record.get("authorized_utc"), str) or not record["authorized_utc"]:
         return None
+    return record
+
+
+#: Campaign-scoped execution provenance record (fail-closed prospective
+#: dispatch provenance). Unlike activation it gates no scientific route: it
+#: binds a fresh campaign's declared operator authorization and source
+#: inventory so a new campaign cannot dispatch on historical metadata
+#: inherited through a derived deployment profile.
+EXECUTION_PROVENANCE_FILENAME = "campaign-provenance.json"
+
+
+def campaign_execution_provenance(campaign_root, expected_campaign):
+    """Verified campaign-provenance.json record, or None (fail-closed).
+
+    Required shape: ``{"schema_version": 1, "campaign": <id>, "operator":
+    <str>, "authorization": <str>, "reason": <str>, "declared_utc":
+    <ISO-8601>, "source_inventory": None | {"path": <str>, "sha256":
+    <hex64>}}``. The record binds exactly one campaign, so a record copied
+    from another campaign never verifies. The source inventory is SUPPLIED
+    evidence declared by the author; it is never equality-checked against
+    measurement — the run capture separately records the directly measured
+    local on-disk snapshot (runner.observed_inventory). The record is
+    campaign attribution evidence only: it grants no operating permission
+    and replaces no section activation or advancement contract.
+    """
+    path = Path(campaign_root or "") / EXECUTION_PROVENANCE_FILENAME
+    try:
+        record = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict) or record.get("schema_version") != 1:
+        return None
+    if record.get("campaign") != expected_campaign:
+        return None
+    for key in ("operator", "authorization", "reason", "declared_utc"):
+        if not isinstance(record.get(key), str) or not record[key]:
+            return None
+    try:
+        datetime.fromisoformat(record["declared_utc"])
+    except ValueError:
+        return None
+    if "source_inventory" not in record:
+        return None
+    inventory = record["source_inventory"]
+    if inventory is not None:
+        if (not isinstance(inventory, dict)
+                or not isinstance(inventory.get("path"), str)
+                or not inventory["path"]
+                or not _HEX64.fullmatch(str(inventory.get("sha256", "")))):
+            return None
     return record
