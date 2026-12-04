@@ -4,6 +4,7 @@ No network or evidence mutation. Ordinary exports retain visibility. A separatel
 recorded, evidence-bound HUMAN_ACCEPTED review admits routine public-safe closeout.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -13,6 +14,14 @@ from . import policy, release_validation, reporting, store
 
 DISPOSITIONS = {'WEBSITE_READY', 'WEBSITE_BLOCKED', 'NOT_FOR_PUBLICATION', 'WEBSITE_PUBLISHED'}
 FACETS = ('outcome', 'reason', 'execution', 'completion', 'scoring', 'limits')
+PERFORMANCE_GAP_LABELS = {
+    'prompt_throughput': 'native prompt throughput',
+    'generation_throughput': 'native generation throughput',
+    'token_usage': 'token usage',
+    'ttft': 'time to first token',
+    'latency': 'latency',
+    'memory_consumption': 'sampled device memory',
+}
 
 
 def public_safe(value):
@@ -71,6 +80,96 @@ def _unit_rows(config, units, resolved):
     return rows
 
 
+def _public_performance_observations(model):
+    coverage = model['coverage']
+    partial = coverage['status'] == 'PARTIALLY_COMPLETE'
+    gaps = coverage['categories'].get('performance', {}).get('measurement_gaps', {})
+    observations = []
+    for row in model['performance']:
+        if row['category'] != 'performance':
+            continue
+        item = {k: row[k] for k in ('unit_id', 'sample', 'elapsed_seconds', 'timings')}
+        if partial:
+            # Project unavailable metrics without altering the replayed observation.
+            # In particular, the shared renderer expects cache metadata or null.
+            timing = dict(item['timings'])
+            if timing.get('cache_state') == 'UNKNOWN':
+                timing['cache_state'] = None
+            unavailable = gaps.get(row['unit_id'], ())
+            prefix = f"repeat-{row['sample']}:"
+            for kind in ('prompt', 'generation'):
+                if prefix + kind + '_throughput' in unavailable:
+                    timing['tokens_per_second'] = dict(timing['tokens_per_second'], **{kind: None})
+                    if kind == 'prompt' and timing.get('native_timings'):
+                        timing['native_timings'] = dict(timing['native_timings'], prompt_per_second=None)
+            if prefix + 'ttft' in unavailable:
+                timing['ttft_seconds'] = None
+            if prefix + 'latency' in unavailable:
+                timing['latency_seconds'] = None
+            item['timings'] = timing
+        observations.append(item)
+    return observations
+
+
+def _partial_baseline_binding(section):
+    """Identify the only supported partial acceptance scope, after offline replay."""
+    coverage = section['coverage']
+    categories = coverage['categories']
+    performance = categories.get('performance', {})
+    missing = performance.get('missing', [])
+    gaps = performance.get('measurement_gaps', {})
+    rows = {row['unit_id']: row for row in section['units']}
+    if (coverage['status'] != 'PARTIALLY_COMPLETE'
+            or len(categories) < 2 or not missing or set(missing) != set(gaps)
+            or any(row['excluded'] or row['indeterminate']
+                   or row['planned'] != row['applicable']
+                   or (name != 'performance' and
+                       (row['missing'] or row['measured'] != row['applicable']))
+                   for name, row in categories.items())
+            or performance['measured'] + len(missing) != performance['applicable']
+            or len(rows) != len(section['units'])
+            or len(rows) != sum(row['planned'] for row in categories.values())
+            or any(row['execution'] != 'VALID' or not row['attempted']
+                   for row in rows.values())):
+        raise policy.CheckError(
+            'publication.acceptance: partial baseline requires resolved capability '
+            'identities and valid observations for every planned workload, with no exclusions')
+    # These are missing metrics on valid observations, not absent timing files,
+    # shortened repeats, or another missing prerequisite for reconstruction.
+    for uid, metrics in gaps.items():
+        row = rows.get(uid)
+        if (not row or not (
+                (row['completion'] == 'COMPLETE' and row['outcome'] in ('PASS', 'FAIL'))
+                or (row['completion'], row['outcome'], row['reason']) ==
+                ('INCOMPLETE', 'NOT_EVALUABLE', 'BUDGET_LIMITED'))
+                or not metrics or any(
+                    gap != 'memory_consumption' and not re.fullmatch(
+                        r'repeat-[1-9]\d*:(?:prompt_throughput|generation_throughput|'
+                        r'token_usage|ttft|latency)', gap) for gap in metrics)):
+            raise policy.CheckError(
+                'publication.acceptance: partial baseline has missing performance evidence '
+                'rather than an unavailable measurement on a resolved workload')
+    return {**{key: section[key] for key in ('profile_id', 'profile_revision')},
+            'status': coverage['status'], 'measurement_gaps': gaps}
+
+
+def _check_partial_review(binding, review):
+    extra = {'unavailable_because', 'supported_conclusions', 'unsupported_conclusions'}
+    if (not isinstance(review, dict) or set(review) != binding.keys() | extra
+            or any(review[key] != value for key, value in binding.items())):
+        raise policy.CheckError(
+            'publication.acceptance: explicit partial_coverage review must bind the exact '
+            'baseline profile, original coverage status and unavailable measurements')
+    reasons = review['unavailable_because']
+    if (not isinstance(reasons, dict) or reasons.keys() != binding['measurement_gaps'].keys()
+            or not all(isinstance(text, str) and text.strip() for text in (
+                *reasons.values(), review['supported_conclusions'],
+                review['unsupported_conclusions']))):
+        raise policy.CheckError(
+            'publication.acceptance: partial review requires each unavailability basis '
+            'and explicit supported and unsupported conclusions')
+
+
 def export_campaign(campaign):
     campaign = Path(campaign)
     validated = release_validation.validate_campaign(campaign)
@@ -105,9 +204,12 @@ def export_campaign(campaign):
         if model is not None:
             item['coverage'] = model['coverage']
             item['coverage_requirement'] = policy.coverage_requirement(profile)
-            item['performance_observations'] = [
-                {k: row[k] for k in ('unit_id', 'sample', 'elapsed_seconds', 'timings')}
-                for row in model['performance'] if row['category'] == 'performance']
+            item['performance_observations'] = _public_performance_observations(model)
+            performance = item['coverage']['categories'].get('performance', {})
+            missing_metrics = performance.get('measurement_gaps', {})
+            for row in rows:
+                if row['unit_id'] in missing_metrics:
+                    row['coverage_impact'] = 'VALID_OBSERVATION_INCOMPLETE_MEASUREMENT'
             item['memory'] = model['memory']
             if record.get('scoring_errata'):
                 item['scoring_errata'] = {
@@ -198,6 +300,16 @@ def export_campaign(campaign):
             for p in profiles.values()],
         'public_summary': 'Finalized configuration-specific WELP sections with original negative and limited outcomes retained. No composite model score, public release or operational activation is implied.'}
     for section in sections:
+        performance = (section.get('coverage') or {}).get('categories', {}).get('performance', {})
+        if gaps := performance.get('measurement_gaps'):
+            result['quality']['key_guardrails'].append(
+                f"Model/Core performance: {performance['measured']}/{performance['applicable']} "
+                "required workloads fully measured. Unavailable measurements are not zero.")
+            for uid, metrics in gaps.items():
+                labels = sorted({PERFORMANCE_GAP_LABELS.get(field, field)
+                                 for field in (metric.split(':')[-1] for metric in metrics)})
+                result['quality']['key_guardrails'].append(
+                    f"{uid}: unavailable measurements include {', '.join(labels)}.")
         for uid, erratum in section.get('scoring_errata', {}).items():
             result['quality']['key_guardrails'].append(
                 f"{erratum['finding_id']} ({section['section']} {uid}): recorded "
@@ -250,7 +362,8 @@ def accepted_export(export, acceptance, review_source):
             'review date required')
     require(isinstance(acceptance.get('basis'), str) and acceptance['basis'].strip(),
             'scientific acceptance basis required')
-    require(acceptance.get('review_source_sha256') == policy.file_sha(review_source),
+    source = Path(review_source).read_bytes()
+    require(acceptance.get('review_source_sha256') == hashlib.sha256(source).hexdigest(),
             'original human decision source mismatch')
     original_sections = export.get('welp_sections') or []
     manifests = acceptance.get('section_manifests')
@@ -287,6 +400,7 @@ def accepted_export(export, acceptance, review_source):
     require(sections and all(s.get('evidence_kind') == 'REAL_MODEL' for s in sections),
             'only actual model findings can enter public scientific closeout')
     errata = {}
+    partial_binding = None
     for section in sections:
         if section['section'] != 'baseline':
             continue
@@ -296,6 +410,9 @@ def accepted_export(export, acceptance, review_source):
                   section.get('scoring_errata', {}).items()}
         coverage = section.get('coverage') or {}
         categories = coverage.get('categories') or {}
+        if coverage.get('status') == 'PARTIALLY_COMPLETE':
+            partial_binding = _partial_baseline_binding(section)
+            continue
         require(coverage.get('status') in (
                     'COMPLETE', 'COMPLETE_WITH_DOCUMENTED_LIMITATIONS')
                 and categories
@@ -310,6 +427,12 @@ def accepted_export(export, acceptance, review_source):
     require(all(not any(u.get(k) == 'INVALID' for k in ('outcome', 'execution'))
                 for s in sections for u in s['units']),
             'unresolved technical INVALID coverage requires correction')
+    partial_review = acceptance.get('partial_coverage')
+    if partial_binding is not None:
+        _check_partial_review(partial_binding, partial_review)
+    else:
+        require('partial_coverage' not in acceptance,
+                'partial_coverage review is only for an eligible PARTIALLY_COMPLETE baseline')
     human_review_sha = None
     for section in sections:
         if section.get('methodology') != 'helicopterbench/3':
@@ -352,7 +475,19 @@ def accepted_export(export, acceptance, review_source):
         receipt['scoring_errata_sha256'] = errata
     if exclusions:
         receipt['excluded_sections'] = exclusions
+    if partial_binding is not None:
+        receipt['partial_coverage'] = partial_review
     public_safe(receipt)
+    if partial_binding is not None:
+        # A generic but correctly hashed owner decision cannot approve partial coverage.
+        try:
+            decision = json.loads(source)
+        except ValueError as exc:
+            raise policy.CheckError(
+                'publication.acceptance: partial review needs a structured owner decision source') from exc
+        require(decision == {k: v for k, v in receipt.items()
+                             if k not in ('schema', 'reviewed_at', 'review_source_sha256')},
+                'original owner decision does not explicitly authorize the exact partial scope')
     result = dict(export, disposition='WEBSITE_READY',
                   scientific_acceptance=receipt,
                   reason='HUMAN_ACCEPTED scientific review; routine public-safe publication is standing-authorized.')
@@ -367,6 +502,15 @@ def accepted_export(export, acceptance, review_source):
             'Only the explicitly accepted independent sections are public findings. '
             'Owner-deferred sections retain historical manifest attribution, '
             'not accepted scores. Original negative and limited outcomes remain.')
+    if partial_binding is not None:
+        quality = result.get('quality') or {}
+        result['quality'] = dict(quality, key_guardrails=[
+            *quality.get('key_guardrails', ()),
+            *(f"{uid}: {basis}" for uid, basis in partial_review['unavailable_because'].items()),
+            f"Supported conclusions: {partial_review['supported_conclusions']}",
+            f"Not established: {partial_review['unsupported_conclusions']}",
+        ])
+    if exclusions or partial_binding is not None:
         public_safe(result)
     return result
 

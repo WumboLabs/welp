@@ -1,8 +1,8 @@
 # WELP — Successor Design Specification
 
-**Status: WELP v1.2.0 source release — prospective scoring, methodology,
-compatibility and evidence-integrity corrections. Historical method
-identities, evidence and outcomes are preserved.**
+**Status: WELP v1.3.0 source release — bounded partial-coverage acceptance and
+qualified native llama.cpp bridging. Methodology and schema identities,
+historical evidence and outcomes are preserved.**
 Licensed under Apache License, Version 2.0 (see `LICENSE`).
 Public availability is established by ordinary promotion of this source
 through the repository's `main` history (no history rewrite); the published
@@ -193,6 +193,14 @@ Admission requires different native template renders for the declared controls
 and the contrast without inferring controls from a model family. This proves
 template-level contrast, not generation-time behavior. Profiles without a
 declared contrast retain their historical admission interpretation.
+
+The [canonical llama.cpp meter bridge](README.md#llamacpp-meter-bridge)
+provides a deployment configuration echo and forwards native responses.
+It closes the request-specific upstream connection when the downstream peer
+closes. A direct loopback, one-slot llama.cpp b12556 deployment demonstrated
+native cancellation and slot reuse; other builds and forwarding paths
+require their own qualification. Socket closure alone is not proof of native
+task termination, kernel preemption or a bound on cancellation latency.
 
 ### 3.4 Qualified native context admission and required baseline coverage
 
@@ -1459,8 +1467,16 @@ Excluded or non-evaluable identities have technically valid export rows even
 when no effective score exists. Retain exact task identity, frozen exclusion
 reason, technical applicability, coverage impact, attempted/not-attempted and
 original outcome when present; never invent a score or substitute zero.
-An honest partial export does not satisfy required baseline coverage or remove
-scientific-acceptance/publication holds.
+Plain export never grants acceptance. Complete-coverage acceptance is
+unchanged. A replay-verified `PARTIALLY_COMPLETE` baseline may be accepted
+only if all planned identities are resolved, with no exclusions or unresolved
+review, and the sole gaps are unavailable required metrics on valid
+performance observations with the original required repeats intact. Missing
+evidence, unresolved scoring discrepancies and technical `INVALID` outcomes
+cannot be waived. The [explicit partial-coverage decision](docs/publication.md#partial-baseline-acceptance)
+binds the original profile revision, coverage, exact measurement gaps, section
+manifests and interpretation limits. Coverage stays partial; unavailable
+metrics are not zero, and independent specialist findings do not fill Core gaps.
 
 Publish event files to `WumboLabs/evaluations`, cite their actual full commit/path
 in the central registry, pin the pushed registry commit/hash in the website,
@@ -1468,6 +1484,8 @@ sync and validate, deploy through existing Cloudflare Pages, verify actual URLs
 and close with those URLs. Never fabricate future commits. Event-specific verified
 H.264 MP4 gameplay is carried when available, supplementary to objective scoring;
 otherwise record the reason, never substitute footage or conflate /1 with /2.
+Separately attributed [supplemental benchmark records](docs/publication.md#localmaxxing-for-routine-model-testing)
+do not change WELP science, scores or coverage.
 Nothing in the evaluation core depends on publication at run time.
 
 ## 10. Agentic scientific rules and calibration (M3) — 2026-10-22
@@ -2042,7 +2060,7 @@ historical evaluation.
 
 ---
 
-*This specification is released with WELP v1.2.0 (Apache License 2.0),
+*This specification is released with WELP v1.3.0 (Apache License 2.0),
 preserving historical scientific methods and outcomes. Dated
 milestone assignments, historical campaign narratives and internal workspace
 reports referenced by earlier drafts are not part of this public

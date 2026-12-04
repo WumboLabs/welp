@@ -1,6 +1,6 @@
 {
   "schema": "welp-public-source-manifest/1",
-  "release": "WELP v1.2.0",
+  "release": "WELP v1.3.0",
   "scientific_acceptance_date": "2026-11-11",
   "legacy_reference_commit": "228dfe6cd0785470d7e4f778f0e3f08ca413bbc7",
   "license": "Apache-2.0",
@@ -21,31 +21,31 @@
       "path": "NOTICE",
       "bytes": 2306,
       "mode": 420,
-      "sha256": "206526daeae3abfdbd4644d7c54714aa862b27e8276aa1a0176416d4ef2197c5"
+      "sha256": "6071cc71249cb4ed1726b02eef4789be7916266c7e40f04c6fbdc885aac7fbac"
     },
     {
       "path": "README.md",
-      "bytes": 14838,
+      "bytes": 17695,
       "mode": 420,
-      "sha256": "beeccfd6356003f6f97f16e32031bf1482f8c9a723ef615d1e4af15831827135"
+      "sha256": "5bb9ad531c3a71aa95ba73c09245b599cbac7bff1d85de156caf788245c68574"
     },
     {
       "path": "SPEC.md",
-      "bytes": 137426,
+      "bytes": 138779,
       "mode": 420,
-      "sha256": "c91c109e94376c69a2b32e405256a8bdecbe8433c5525d8b5065fccd80b83c1f"
+      "sha256": "be1837dc2df44f7d1e6d7d88eee417d628bed455d19f60d6d0b8b2a60ae29bb3"
     },
     {
       "path": "docs/publication.md",
-      "bytes": 13733,
+      "bytes": 20102,
       "mode": 420,
-      "sha256": "78edc93e6c464b62efc0b5ca8bf35199c46dbdcb1d5091da630558aa5ec63187"
+      "sha256": "b07bde056a352f13ccf0132ee6ec33777af78337873482fd875f78948083e09d"
     },
     {
       "path": "docs/release-validation.md",
-      "bytes": 5836,
+      "bytes": 6871,
       "mode": 420,
-      "sha256": "28d90707b86bd28574662e915ebe3f9a0a8872e58d33f35ed6ef35e5e3c25c28"
+      "sha256": "21f850d0411dec8b61ae8f69c766d829ba812e14c9072e29a59c374a741c94a5"
     },
     {
       "path": "fixtures/agentic/calibration/manifest.json",
@@ -798,6 +798,12 @@
       "sha256": "ef509efb18116c70276a514e4f132b2dda12cd100e1c2d7d6f73865681efef2a"
     },
     {
+      "path": "tests/test_llamacpp_meter_bridge.py",
+      "bytes": 13372,
+      "mode": 420,
+      "sha256": "62e0a10955c8abe4da1a101ac523a345fb0756231eab9092a13a918b25dd21de"
+    },
+    {
       "path": "tests/test_m3_recovery.py",
       "bytes": 2482,
       "mode": 420,
@@ -841,9 +847,9 @@
     },
     {
       "path": "tests/test_publication_acceptance.py",
-      "bytes": 14597,
+      "bytes": 24846,
       "mode": 420,
-      "sha256": "73d1363c8464e33beb55f684e98d44b1dfef53ee2fc522cdc066175b675f6b8b"
+      "sha256": "991a393d6e99658ac348277ce4eb1cc6fc06ef131df02341bcb48a9e12d5deed"
     },
     {
       "path": "tests/test_publication_exclusions.py",
@@ -1020,6 +1026,12 @@
       "sha256": "aa9fa66357930a340e5b22d309c32f5727fd240fb30ee28369aa360a2b18dd31"
     },
     {
+      "path": "welp_next/llamacpp_meter_bridge.py",
+      "bytes": 7472,
+      "mode": 420,
+      "sha256": "af1e3785434f325bb49c09b0b51b39e6ff024d11fed078aba664b632e5c58e42"
+    },
+    {
       "path": "welp_next/long_context.py",
       "bytes": 16964,
       "mode": 420,
@@ -1063,9 +1075,9 @@
     },
     {
       "path": "welp_next/publication.py",
-      "bytes": 26565,
+      "bytes": 34638,
       "mode": 420,
-      "sha256": "4d41c6ebefd3ca995bb2497c3cfdc134660027c436f179b0ecb94d2d7f96d753"
+      "sha256": "d27826d54c3c346c6082f6491f077abafe788f16e68e96c14ffae8e776beb64f"
     },
     {
       "path": "welp_next/release_validation.py",
@@ -1206,11 +1218,11 @@
   ],
   "validation": {
     "result": "PASS",
-    "software_tests_run": 506,
-    "passed": 503,
+    "software_tests_run": 518,
+    "passed": 515,
     "skipped": 3,
     "failures": 0,
     "errors": 0,
-    "note": "Public-source behavioral regression; private evidence-dependent checks are skipped. Prior accepted canonical validation passed 506/506 and separately reproduced 135 historical context preparations."
+    "note": "Public-source regression; the three private-evidence checks are not distributed. Full canonical validation passed 518/518."
   }
 }

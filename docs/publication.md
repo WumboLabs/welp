@@ -5,6 +5,13 @@ records. Publication is a deterministic, offline transformation plus an
 established central-registry workflow — never an evaluation step, and never a
 gate on the evaluation core.
 
+The framework creates a public-safe overlay after scientific acceptance; it
+does not write to the registry or website. The closeout workflow below
+describes WumboLabs publication, subject to the publisher's authorization
+and any active hold. Preserve historical `DEFERRED_BY_OWNER` dispositions
+and immutable original evidence. A website publication claim requires
+verification of the actual deployed event. Unaccepted results do not publish.
+
 ## Four layers
 
 | Layer | Authority and use |
@@ -38,8 +45,10 @@ are reproducible derivatives, never a second hand-maintained registry.
 
 ## Standing closeout flow
 
-**Evaluation → verify → review → HUMAN_ACCEPTED → automatic public-safe
-publication, with no second approval.**
+**WumboLabs workflow: Evaluation → verify → review → HUMAN_ACCEPTED →
+authorized public-safe publication.** No second per-campaign approval is
+needed under this standing workflow; it does not confer permission to
+publish to WumboLabs repositories or override scope and exceptional holds.
 
 1. **Evaluate.** Complete the authorized WELP campaign. Never start a
    benchmark, inference, or download merely to satisfy publication work.
@@ -67,8 +76,11 @@ publication, with no second approval.**
    score, frozen exclusion reason, technical applicability, coverage impact,
    attempted/not-attempted and original outcome where present. Valid but
    non-evaluable attempts retain their original facets; they are not zeros or
-   semantic failures. Exporting a partial inventory is technical reporting,
-   not scientific completion or permission to publish. Explicit holds remain.
+   semantic failures. A partial export is technical reporting, not permission
+   to publish. Missing performance metrics are explicit by workload and repeat;
+   on a partial baseline, the public measurement fields use null (or the
+   existing unknown sentinel) for unavailability. Client elapsed time is
+   still retained as an observation, not substituted for TTFT or a native rate.
    Verified ordered-check errata appear in the baseline's `scoring_errata`
    facet and public-safe limitations. They show the recorded outcome and the
    interpretation under the pinned source check separately. All original
@@ -127,11 +139,11 @@ publication, with no second approval.**
    and the deferral reason — never scores, and never a reclassification of the
    original outcomes (a deferral is owner scheduling, not FAIL/INVALID/
    NOT_RUN). Exclusions never bypass validation: the export still verifies
-   every original manifest, and accepted findings additionally require
-   complete mandatory baseline coverage — no missing or indeterminate
-   category, and no excluded identities when the precommitted requirement
-   is `full`; a historical legitimate partial baseline stays partial and is
-   never presented as complete. An accepted `helicopterbench/3` section
+   every original manifest. The normal baseline gate still requires complete
+   applicable coverage, with no missing or indeterminate category and no
+   exclusions when `full` was precommitted. The narrowly scoped
+   [partial-baseline path](#partial-baseline-acceptance) does not waive any
+   other review, verification or publication gate. An accepted `helicopterbench/3` section
    keeps the attributed-human-review binding below; a deferred section
    keeps its recorded state.
    There is no approval flag: a plain export of a
@@ -153,15 +165,61 @@ publication, with no second approval.**
    score nor a gameplay score is invented. Scientific acceptance still binds
    the original generation/budget finding and section manifest. This exception
    cannot conceal an existing scored game or waive review of a submitted game.
-5. **Publish.** Under the standing automatic-closeout authorization, commit
-   the public-safe evidence to `WumboLabs/evaluations` (recording native
-   `publication_provenance`; no invented legacy provenance), update central
-   `registry.json` with the immutable `{state: "published", repo, commit,
-   path}` citation, run the central validator twice plus its checks, pin the
-   registry commit for the website, and run the website sync/validation
-   chain (`sync_labs.py` twice + `--check` + selftest + `zola build` + site
-   checks). Inspect scoped diffs at each commit. Verify the live model page
-   and immutable links, then close the local publication disposition.
+5. **Publish to the central registry.** Under the standing automatic-closeout
+   authorization, commit public-safe evidence to `WumboLabs/evaluations`
+   (record native `publication_provenance`; never invent legacy provenance).
+   Update central `registry.json` with the immutable
+   `{state: "published", repo, commit, path}` citation and run the central
+   validator twice plus its checks. Inspect scoped diffs at each commit.
+6. **Website derivative (only when not held).** If the owner website hold is
+   active, stop after registry publication and record `DEFERRED_BY_OWNER` for
+   the website, with immutable registry and event references. Otherwise pin
+   the registry commit, run `sync_labs.py` twice plus `--check`, selftest,
+   `zola build` and site checks. Model pages and charts are generated by the
+   shared website renderer. Follow the website repository's publisher
+   checklist in `docs/labs-publication-workflow.md`: verify chart values,
+   denominators, conditions, event/profile attribution and supporting
+   evidence. Do not author per-model charts.
+   Deploy only under existing authorization and verify the live model page
+   and immutable links before closing the local website disposition.
+
+   The website repository's publication and review instructions govern its
+   presentation. Continue to produce the existing structured export; do not
+   add website-only visualization datasets or another pipeline.
+
+### LocalMaxxing for routine model testing
+
+For its routine model testing, WumboLabs tracks a dedicated LocalMaxxing
+benchmark and eligible submission for each exact deployment. This is separate
+from WELP science and is not a WELP acceptance or publication gate. Follow
+the [current LocalMaxxing contract](https://www.localmaxxing.com/api/agent-context)
+and its supported CLI authentication. Use the exact artifact revision,
+quantization, runtime build, backend, hardware and benchmark conditions.
+WELP timings are not a substitute unless the retained evidence meets the
+current benchmark contract. With an authorized account, check the CLI identity
+and submission list plus public records and local receipts for exact duplicates.
+Validate and dry-run the exact input before an authorized submission.
+Preserve actual public service state; `APPROVED` alone is not the service's
+`verifiedRun` badge.
+Preserve the exact validated submission input before calling `submit`: the
+CLI updates the local payload with returned submission metadata. Keep that
+input, the actual service receipt, and an independently verified public URL
+and run ID. Check the service before retrying an ambiguous response. Do not
+export credentials or raw payloads to the scientific registry.
+
+In the deployment's testing ledger, distinguish verified submissions,
+eligible retained evidence, missing benchmarks and eligibility or technical
+blockers. If duplicate lookup or any required check is inconclusive, record
+it and do not submit. Retained evidence may be sent only within authorized scope
+after privacy, licensing and contract checks. Publication alone does not
+authorize a new benchmark.
+
+When separately authorized, publish approved, publicly verified speed records
+as supplemental `benchmark-only` events in `WumboLabs/evaluations`. Pin the
+public-safe report and link to the exact LocalMaxxing run. Use `localmaxxing`
+scope and the normal website sync; do not attach the measurements to accepted
+WELP exports or use them to fill missing WELP coverage. A deployment with
+materially different runtime conditions needs its own attributable profile.
 
 ### Captured HelicopterBench gameplay
 
@@ -180,9 +238,47 @@ not repaired, reference or synthetic footage. Historical /1 remains separate.
 If genuine footage is unavailable, record `--gameplay-unavailable-reason` instead.
 Never replace missing footage with another event's video.
 
-The operator executes this finite closeout using the existing registry and site
-commands, returns the verified public URLs and stops. There is no daemon, second
-registry or new approval service.
+The operator executes this finite closeout using the existing registry and,
+when authorized, website commands, returns the verified public references
+and stops. There is no daemon, second registry or new approval service.
+
+### Partial baseline acceptance
+
+The owner may explicitly accept a finalized `PARTIALLY_COMPLETE` Model/Core
+record when every planned capability and workload identity was attempted and
+resolved, and the only gap is missing measurements on valid, replay-verified
+performance observations. There may be no exclusions, missing capability
+evidence, unresolved scores or technical `INVALID` outcomes in the accepted
+scope. Missing original timing records or required repetitions do not qualify.
+A completed scored workload with an unavailable required metric or a finalized
+budget-limited observation with replayed repeats can qualify. This does not
+change planning, test budgets, scoring, or the original coverage status.
+
+Use the same `welp-scientific-acceptance/1` receipt and private decision source.
+For this path only, add `partial_coverage` with these exact keys:
+
+| Key | Required content |
+|---|---|
+| `status` | Original baseline `coverage.status`: `PARTIALLY_COMPLETE`. |
+| `profile_id`, `profile_revision` | Exact baseline profile ID and revision from the held export. |
+| `measurement_gaps` | Exact copy of `coverage.categories.performance.measurement_gaps`: workload IDs mapped to ordered gap codes. |
+| `unavailable_because` | The same workload IDs, each mapped to the owner's nonempty, evidence-backed explanation. An observed deadline does not establish its root cause. |
+| `supported_conclusions`, `unsupported_conclusions` | Nonempty public-safe prose identifying the conclusions accepted and what the record does not establish. |
+
+For partial acceptance, the original owner decision body must be a JSON object
+containing exactly the resulting receipt fields other than `schema`,
+`reviewed_at` and `review_source_sha256`. This includes `decision`, `basis`,
+`campaign_id`, `section_manifests` and `partial_coverage`, plus any applicable
+deferrals, scoring errata or human-review binding. Save and hash the exact
+decision bytes; the operator adds the three receipt metadata fields. The
+exporter matches the scope in both records, but cannot authenticate authorship
+or adjudicate review prose. A generic `HUMAN_ACCEPTED` decision cannot accept
+partial coverage. Keep the baseline; an accepted specialist remains separately
+attributed and does not fill a Core gap.
+The public envelope is still `wumbolabs-labs-publication/1`; it keeps the original
+coverage, rows, observed repeat data, and the partial receipt facet, with
+limitations in existing `quality.key_guardrails`. Historical complete receipts
+need no new field. Licensing, public-safety and owner holds still apply.
 
 ## What never enters an export
 

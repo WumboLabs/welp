@@ -69,6 +69,23 @@ result. Model agnosticism does not establish universal runtime compatibility.
 Local on-disk measurement does not establish interpreter-loaded bytes or
 independently attest unavailable remote source.
 
+## v1.3.0 source release scope
+
+The publication regressions exercise the existing complete-coverage path
+and the narrowly scoped partial Model/Core path, including exact structured
+decision, profile, manifest and repeat-gap bindings. Missing observations,
+technical `INVALID` outcomes and unresolved review still block acceptance.
+Unavailable measurements stay unavailable. No methodology, schema or
+historical evaluation was changed.
+
+The canonical [llama.cpp meter bridge](../README.md#llamacpp-meter-bridge)
+regressions exercise loopback HTTP, deadlines and explicit disconnects,
+per-request cancellation and slot reuse in a fixture, native streaming and
+nonstreaming payloads and usage, and error handling. Prior native qualification
+demonstrated cooperative cancellation and slot reuse on llama.cpp b12556
+over direct loopback HTTP. Software regressions do not requalify a deployment,
+and the native observation does not establish a universal guarantee.
+
 ## Software verification
 
 From a prepared source tree (standard library only):
@@ -77,9 +94,10 @@ From a prepared source tree (standard library only):
 python3 -B -m unittest discover -s tests
 ```
 
-The suite is self-contained: it builds its own scratch space, uses synthetic
-SOFTWARE_TEST endpoints and profiles, and skips only explicitly
-evidence-dependent checks when that evidence is not reachable. It covers
+The suite builds its own scratch space and uses synthetic SOFTWARE_TEST
+endpoints and profiles. A clean public source tree has three intentional
+skips: one check using an unshipped HelicopterBench reference record and
+two checks using an unshipped authentic historical campaign. It covers
 scientific acceptance binding, changed-manifest/source rejection, preservation
 of negative/budget-limited outcomes, exclusion-row export semantics,
 refusal of unresolved INVALID coverage, software evidence and private review

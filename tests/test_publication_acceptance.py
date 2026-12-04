@@ -242,5 +242,162 @@ class ScientificAcceptance(unittest.TestCase):
         with self.assertRaisesRegex(policy.CheckError, 'private'):
             publication.accepted_export(export, receipt, self.source)
 
+    def partial_campaign(self):
+        export = copy.deepcopy(self.export)
+        export['welp_sections'][0].update(section='advanced-reasoning',
+                                          methodology='reasoning-advanced/1')
+        gaps = {'short': ['repeat-1:generation_throughput', 'repeat-1:ttft']}
+        baseline = {
+            'section': 'baseline', 'evidence_kind': 'REAL_MODEL',
+            'profile_id': 'fixture-profile', 'profile_revision': 'e' * 64,
+            'manifest_sha256': 'b' * 64, 'coverage_requirement': 'full',
+            'coverage': {'status': 'PARTIALLY_COMPLETE', 'categories': {
+                'instruction_following': {'planned': 2, 'applicable': 2, 'measured': 2,
+                                          'missing': [], 'excluded': {}, 'indeterminate': 0},
+                'performance': {'planned': 2, 'applicable': 2, 'measured': 1,
+                                'missing': ['short'], 'excluded': {}, 'indeterminate': 0,
+                                'measurement_gaps': gaps}}},
+        }
+        baseline['units'] = [
+            dict(policy.derive_outcome('VALID', completion, scoring, limits),
+                 unit_id=uid, attempted=True)
+            for uid, completion, scoring, limits in (
+                ('negative', 'COMPLETE', 'SCORED_FAIL', 'NONE'),
+                ('limited', 'INCOMPLETE', 'NOT_SCOREABLE', 'BUDGET'),
+                ('short', 'INCOMPLETE', 'NOT_SCOREABLE', 'BUDGET'),
+                ('substantial', 'COMPLETE', 'SCORED_PASS', 'NONE'),
+            )]
+        export['welp_sections'].append(baseline)
+        receipt = dict(self.receipt, section_manifests={
+            'baseline': 'b' * 64, 'advanced-reasoning': 'a' * 64})
+        receipt['partial_coverage'] = {
+            'status': 'PARTIALLY_COMPLETE', 'profile_id': 'fixture-profile',
+            'profile_revision': 'e' * 64, 'measurement_gaps': copy.deepcopy(gaps),
+            'unavailable_because': {'short': 'The fixed deadline elapsed without a usable response.'},
+            'supported_conclusions': 'Retain the negative and budget-limited Core findings.',
+            'unsupported_conclusions': 'Short-workload throughput and TTFT were not established.',
+        }
+        self.source.write_bytes(policy.canonical({
+            'decision': receipt['decision'], 'campaign_id': receipt['campaign_id'],
+            'basis': receipt['basis'], 'section_manifests': receipt['section_manifests'],
+            'partial_coverage': receipt['partial_coverage'],
+        }))
+        receipt['review_source_sha256'] = policy.file_sha(self.source)
+        return export, receipt
+
+    def test_partial_needs_explicit_decision_and_does_not_change_coverage_or_scope(self):
+        export, receipt = self.partial_campaign()
+        original = copy.deepcopy(export)
+        generic = dict(receipt)
+        del generic['partial_coverage']
+        with self.assertRaisesRegex(policy.CheckError, 'explicit partial_coverage'):
+            publication.accepted_export(export, generic, self.source)
+        result = publication.accepted_export(export, receipt, self.source)
+        self.assertEqual(result['disposition'], 'WEBSITE_READY')
+        self.assertEqual(result['scientific_acceptance'], receipt)
+        self.assertEqual(result['welp_sections'], original['welp_sections'])
+        specialist, baseline = result['welp_sections']
+        self.assertEqual(specialist['methodology'], 'reasoning-advanced/1')
+        self.assertEqual(specialist['manifest_sha256'], 'a' * 64)
+        self.assertEqual(baseline['coverage']['status'], 'PARTIALLY_COMPLETE')
+        self.assertEqual(baseline['coverage']['categories']['performance']['measured'], 1)
+        self.assertEqual(baseline['units'][1]['reason'], 'BUDGET_LIMITED')
+        self.assertEqual(export, original)
+
+    def test_partial_rejects_wrong_manifest_profile_status_or_unavailable_metrics(self):
+        export, receipt = self.partial_campaign()
+        with self.assertRaisesRegex(policy.CheckError, 'exact finalized sections'):
+            publication.accepted_export(export, dict(receipt, section_manifests={
+                'baseline': 'c' * 64, 'advanced-reasoning': 'a' * 64}), self.source)
+        for change in (
+                {'status': 'COMPLETE'}, {'profile_id': 'another-profile'},
+                {'profile_revision': 'f' * 64},
+                {'measurement_gaps': {'short': ['repeat-1:ttft']}},
+                {'unavailable_because': {}}, {'supported_conclusions': ' '},
+                {'unsupported_conclusions': ''}):
+            review = dict(receipt['partial_coverage'], **change)
+            with self.subTest(change=change), self.assertRaises(policy.CheckError):
+                publication.accepted_export(export, dict(receipt, partial_coverage=review), self.source)
+        complete, prior = self.scoped_campaign()
+        prior['review_source_sha256'] = policy.file_sha(self.source)
+        with self.assertRaisesRegex(policy.CheckError, 'only for an eligible PARTIALLY_COMPLETE'):
+            publication.accepted_export(complete, dict(
+                prior, partial_coverage=receipt['partial_coverage']), self.source)
+
+    def test_partial_cannot_waive_missing_evidence_exclusions_or_unresolved_review(self):
+        for change in ({'missing': ['negative']}, {'excluded': {'negative': 'UNSUPPORTED'}},
+                       {'indeterminate': 1}):
+            export, receipt = self.partial_campaign()
+            export['welp_sections'][1]['coverage']['categories']['instruction_following'].update(change)
+            with self.subTest(change=change), self.assertRaisesRegex(policy.CheckError, 'resolved capability'):
+                publication.accepted_export(export, receipt, self.source)
+        for missing_evidence in ('original_timing_observations', 'required_repetitions'):
+            export, receipt = self.partial_campaign()
+            gaps = {'short': [missing_evidence]}
+            export['welp_sections'][1]['coverage']['categories']['performance']['measurement_gaps'] = gaps
+            receipt['partial_coverage']['measurement_gaps'] = gaps
+            with self.subTest(gap=missing_evidence), self.assertRaisesRegex(policy.CheckError, 'missing performance evidence'):
+                publication.accepted_export(export, receipt, self.source)
+        for change in ({'attempted': False}, {'execution': 'INVALID'}, {'outcome': 'INVALID'}):
+            export, receipt = self.partial_campaign()
+            export['welp_sections'][1]['units'][2].update(change)
+            with self.subTest(change=change), self.assertRaises(policy.CheckError):
+                publication.accepted_export(export, receipt, self.source)
+        export, receipt = self.partial_campaign()
+        export['welp_sections'][1]['unresolved_scoring_errata'] = ['negative']
+        with self.assertRaisesRegex(policy.CheckError, 'unresolved baseline scoring'):
+            publication.accepted_export(export, receipt, self.source)
+
+    def test_partial_cannot_clear_owner_license_or_privacy_holds(self):
+        export, receipt = self.partial_campaign()
+        for change in ({'disposition': 'WEBSITE_BLOCKED'},
+                       {'reason': 'Publisher license restricts benchmark publication'},
+                       {'reason': 'Owner holds this event'}):
+            with self.subTest(change=change), self.assertRaises(policy.CheckError):
+                publication.accepted_export(dict(export, **change), receipt, self.source)
+        with self.assertRaisesRegex(policy.CheckError, 'unresolved scientific review'):
+            publication.accepted_export(export, dict(
+                receipt, decision='PENDING_HUMAN_REVIEW'), self.source)
+        receipt['partial_coverage']['unavailable_because']['short'] = 'See /home/private/review.'
+        with self.assertRaisesRegex(policy.CheckError, 'private'):
+            publication.accepted_export(export, receipt, self.source)
+
+    def test_public_measurements_do_not_plot_unavailable_values_as_zero(self):
+        export, receipt = self.partial_campaign()
+        baseline = export['welp_sections'][1]
+        performance = [
+            {'unit_id': 'short', 'category': 'performance', 'sample': 1,
+             'elapsed_seconds': 180.0, 'timings': {
+                 'latency_seconds': 180.0, 'ttft_seconds': 'UNKNOWN',
+                 'native_timings': None, 'usage': None, 'cache_state': 'UNKNOWN',
+                 'tokens_per_second': {'prompt': 'UNKNOWN', 'generation': 0.0}}},
+            {'unit_id': 'substantial', 'category': 'performance', 'sample': 1,
+             'elapsed_seconds': 1.2, 'timings': {
+                 'latency_seconds': 1.2, 'ttft_seconds': 0.2, 'usage': {'prompt_tokens': 501},
+                 'cache_state': {'cache_n': 0}, 'tokens_per_second': {'generation': 81.0}}},
+        ]
+        baseline['performance_observations'] = publication._public_performance_observations(
+            {'coverage': baseline['coverage'], 'performance': performance})
+        result = publication.accepted_export(export, receipt, self.source)
+        short, substantial = result['welp_sections'][1]['performance_observations']
+        self.assertIsNone(short['timings']['tokens_per_second']['generation'])
+        self.assertIsNone(short['timings']['ttft_seconds'])
+        self.assertIsNone(short['timings']['usage'])
+        self.assertIsNone(short['timings']['cache_state'])
+        self.assertEqual(short['elapsed_seconds'], 180.0)
+        self.assertEqual(substantial['timings'], performance[1]['timings'])
+        self.assertEqual(performance[0]['timings']['cache_state'], 'UNKNOWN')
+        self.assertEqual(performance[0]['timings']['tokens_per_second']['generation'], 0.0)
+
+    def test_generic_decision_source_cannot_be_reused_for_partial_acceptance(self):
+        export, receipt = self.partial_campaign()
+        original_decision = {k: v for k, v in receipt.items() if k not in (
+            'schema', 'reviewed_at', 'review_source_sha256', 'partial_coverage')}
+        self.source.write_bytes(policy.canonical(original_decision))
+        receipt['review_source_sha256'] = policy.file_sha(self.source)
+        with self.assertRaisesRegex(policy.CheckError, 'does not explicitly authorize'):
+            publication.accepted_export(export, receipt, self.source)
+
+
 if __name__ == '__main__':
     unittest.main()

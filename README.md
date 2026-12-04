@@ -10,13 +10,12 @@ appear only where a section explicitly compares configurations for one model.
 
 WELP v1.0 was HUMAN_ACCEPTED on 2026-11-11 after end-to-end validation with three
 diverse real-model families and is published as `WumboLabs/welp` tag `v1.0.0`.
-This tree is the **v1.2.0 source release**. It preserves required JSON key
-order in new baseline snapshots, adds the corrected `coding-advanced/2`
-and `practical-context/3` methodologies, and improves native admission,
-execution provenance and blinded review. Source versions and scientific
-methodology identities are separate. Historical evaluations keep their
-original methods and outcomes; verified scoring errata record a separate
-interpretation, not a rewritten result. See [release validation](docs/release-validation.md).
+This tree is the **v1.3.0 source release**. It adds evidence-bound acceptance
+for a narrowly defined partial Model/Core baseline and a canonical llama.cpp
+meter bridge. It retains `model-baseline/2`, `coding-advanced/2` and
+`practical-context/3`. Historical evaluations keep their original methods
+and outcomes; verified scoring errata record a separate interpretation,
+not a rewritten result. See [release validation](docs/release-validation.md).
 
 Admission depends on the qualified deployment's actual tokenizer, template
 and protocol, not the model family. Model agnosticism is not universal
@@ -76,8 +75,10 @@ diagnostics and fixed calibration pairs.
   - a qualified OpenAI-compatible serving endpoint (e.g. `llama-server`) for
     `REAL_MODEL` measurements.
 
-No build step: run from the source tree. Nothing runs between CLI
-invocations; WELP installs no services or daemons.
+Download and extract a [source release](https://github.com/WumboLabs/welp/releases)
+or clone the repository and check out a release tag. Run the commands below
+from that source directory. There is no package installation or build step.
+WELP does not install or supervise any background service.
 
 ## Layout
 
@@ -91,8 +92,8 @@ SPEC.md       scientific specification: methodology, limits, evidence rules
 
 ## CLI
 
-All commands print compact JSON (`--json` for machine-readable output) and
-fail closed with a `BLOCKED` record on any check failure.
+The evaluation CLI emits JSON (`--json` selects compact output) and
+fails closed with a `BLOCKED` record on failed scientific admission.
 
 ```
 python3 -m welp_next plan   --profile PROFILE.json --section baseline
@@ -182,6 +183,13 @@ source and fixtures and any incomplete or unreadable inventory. It does not
 independently attest interpreter-loaded bytes or unavailable remote source,
 and a declaration is not permission to run. Historical replay is unchanged.
 
+Verify the model's original publisher and any conversion publisher, license,
+immutable revision and expected per-file or per-shard SHA-256 before using it.
+Measure against verified local artifact bytes and record identity and
+quantization in the profile. A checksum computed from the local copy alone
+does not establish its upstream identity. Do not distribute the weights
+as release or evaluation evidence.
+
 Qualified native deployments can declare `reasoning.controls_contrast`.
 Admission checks for distinct native template renders; generation-time
 reasoning behavior still requires deployment qualification (SPEC §3.3).
@@ -189,6 +197,38 @@ The current `practical-context/3` schedule places Family A markers within
 controlled content at the original tolerances, while occupancy still covers
 the complete native-rendered input. `practical-context/2` retains its
 original whole-stream placement predicate for historical reconstruction.
+
+### llama.cpp meter bridge
+
+For a qualified native deployment that needs a WELP configuration echo,
+run the canonical bridge on Linux:
+
+```sh
+python3 -m welp_next.llamacpp_meter_bridge CONFIG.json
+```
+
+Supply `listen` and `upstream` as IPv4 loopback `[host, port]` pairs,
+and `model_alias`, `model_path`, `artifact_sha256`, `template_sha256`,
+`backend`, `engine`, `sampling`, `reasoning` and `context_capacity` from the
+qualified deployment. Use optional `echo_path` to override
+`/welp-configuration`. Point the profile's endpoint and echo path at the
+bridge. The echo checks native `/props`; it does not hash weights or replace
+deployment qualification. Use this entry point rather than historical
+campaign-local helper copies.
+
+The bridge preserves native HTTP status, content type and JSON or SSE bodies,
+including reasoning, usage and tool-call IDs. Closing the client connection
+shuts down only that request's upstream connection, including before response
+headers. A bridge upstream I/O timeout before headers returns HTTP 504;
+a WELP client deadline is a separate observation. Detached streams and
+half-closing a request while continuing to read are not supported.
+
+Native task cancellation and slot reuse were demonstrated over direct
+loopback HTTP with one slot on llama.cpp b12556 (Vulkan): after a nonstreaming
+deadline and after an SSE disconnect, the next request obtained the slot and
+returned native usage. This is cooperative runtime cancellation, not kernel
+preemption or a latency guarantee. Qualify the behavior for the actual build
+and transport, including whether intermediaries propagate closure.
 
 ## Outcomes, evidence and validation
 
@@ -238,10 +278,21 @@ automatic publication flow, is in `docs/publication.md`.
 For an affected ordered-JSON check, acceptance must also bind its verified
 erratum, while exported rows and totals continue to show the original outcome.
 
+[Partial baseline acceptance](docs/publication.md#partial-baseline-acceptance)
+requires an explicit `partial_coverage` facet bound to the original structured
+owner decision. It applies only when all planned identities are resolved and
+the sole gaps are unavailable performance metrics on replay-verified valid
+observations. Coverage remains partial; missing metrics are not zero and
+missing evidence or unresolved technical invalidity cannot be waived.
+
+WumboLabs tracks [dedicated LocalMaxxing benchmarks](docs/publication.md#localmaxxing-for-routine-model-testing)
+and eligible submissions separately for its routine tests. Supplemental speed
+records never fill gaps in WELP coverage or count toward WELP scientific scores.
+
 ## License, provenance and limits
 
 Released under the Apache License, Version 2.0 — see `LICENSE` and `NOTICE`.
-WELP v1.2.0 builds on the successor to the legacy WumboLabs WELP framework:
+WELP v1.3.0 builds on the successor to the legacy WumboLabs WELP framework:
 reused scientific fixtures listed in `SPEC.md` §8 carry recorded provenance
 (source + SHA-256), and the framework itself was authored fresh under this
 specification. Bounded claims: diagnostic advancement is a bounded evidence
