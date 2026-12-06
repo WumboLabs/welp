@@ -9,9 +9,9 @@ and activation gating is `policy.campaign_activation`. Legacy bundles
 are not a validation target.
 
 - `validate_campaign(campaign_root)`: every finalized section's manifest
-  is verified hash-by-hash; every runner-backed attempt's outcome is
-  reconstructed from original bytes; methodology pins and publication-
-  disposition summaries are checked for presence (not invented).
+  is verified hash-by-hash; runner-backed outcomes are reconstructed from
+  original attempts; terminal Long Context geometry is verified separately
+  without generation credit. Methodology and publication pins are retained.
 - `release_readiness(campaign_roots)`: aggregates campaigns against the
   §11 readiness requirements — distinct finalized campaigns with a
   finalized Model baseline and at least one exercised advancement gate.
@@ -70,10 +70,22 @@ def validate_section(campaign_root, section):
         config = _read(run_json)
         replay_failures = []
         scoring_findings = {}
+        terminal_geometry = []
+        if section == 'advanced-long-context':
+            from . import long_context
+            try:
+                terminal_geometry = long_context.verify_terminal_geometry(
+                    target, config, units, manifest=manifest)
+            except policy.CheckError as exc:
+                replay_failures.append(str(exc))
+            if terminal_geometry:
+                result['state'] = 'COMPLETED_PARTIAL'
+        replayed = 0
         for uid, rows in units.items():
             resolved = policy.resolved_attempt(rows)
             if resolved is None:
-                replay_failures.append(f'{uid}: no resolved attempt')
+                if uid not in terminal_geometry:
+                    replay_failures.append(f'{uid}: no resolved attempt')
                 continue
             task = None
             fixture_file = target / 'fixture.json'
@@ -115,14 +127,18 @@ def validate_section(campaign_root, section):
                     replay_failures.append(f'{uid}: false fatal attribution')
                 elif score['outcome'] != resolved['outcome']:
                     replay_failures.append(f'{uid}: outcome reconstruction mismatch')
-                elif section == 'baseline':
-                    finding = scoring_errata.reconstruct(target, manifest, recorded, task,
-                                                         resolved, score)
-                    if finding is not None:
-                        scoring_findings[uid] = finding
+                else:
+                    if section == 'baseline':
+                        finding = scoring_errata.reconstruct(
+                            target, manifest, recorded, task, resolved, score)
+                        if finding is not None:
+                            scoring_findings[uid] = finding
+                    replayed += 1
             except policy.CheckError as exc:
                 replay_failures.append(f'{uid}: {exc}')
-        result['units_replayed'] = len(units)
+        result['inventory_identities'] = len(units)
+        result['units_replayed'] = replayed
+        result['technical_not_run_verified'] = terminal_geometry
         result['replay_failures'] = replay_failures
         result['verified'] = not replay_failures
         if section == 'baseline':

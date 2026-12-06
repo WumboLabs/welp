@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from welp_next import advancement, long_context, policy, reporting, store
+from welp_next import advancement, long_context, policy, release_validation, reporting, store
 import support
 
 
@@ -198,6 +198,10 @@ class ExecutionAndAttribution(unittest.TestCase):
                                     'advanced-lc-retention-01': 'PASS'})
         self.assertEqual(report['disposition'], 'PASS')
         support.verify_manifest_integrity(self, campaign / 'sections' / 'advanced-long-context')
+        replay = release_validation.validate_section(campaign, 'advanced-long-context')
+        self.assertTrue(replay['verified'], replay)
+        self.assertEqual(replay['units_replayed'], 3)
+        self.assertEqual(replay['technical_not_run_verified'], [])
 
     def test_decoy_superseded_stale_answers_are_valid_fails(self):
         status, report, campaign, tasks = self._run(NEAR_MISS)
@@ -213,16 +217,14 @@ class ExecutionAndAttribution(unittest.TestCase):
             self.assertEqual(u['outcome'], 'NOT_EVALUABLE')
             self.assertEqual(u['reason'], 'UNSCORABLE_ANSWER')
 
-    def test_infeasible_geometry_is_technical_not_run_and_others_execute(self):
-        # Native measurement says the retention prompt (13000 tokens) plus the
-        # 4096-token reserve exceeds the 16384 capacity: a technical NOT_RUN
-        # that never dispatches scored inference, while independent eligible
-        # tasks execute normally (partial coverage, honestly reported).
+    def _run_partial(self):
+        # 15900 + the 512-token reserve exceeds capacity. The other tasks fit.
         def measure(profile, task, admission):
-            # 15900 + the 512-token test reserve exceeds the 16384 capacity,
-            # while the other two prompts (100) fit comfortably.
             return 15900 if task['id'] == 'advanced-lc-retention-01' else 100
-        status, report, campaign, tasks = self._run(CORRECT, measure=measure)
+        return self._run(CORRECT, measure=measure)
+
+    def test_infeasible_geometry_is_technical_not_run_and_others_execute(self):
+        status, report, campaign, tasks = self._run_partial()
         self.assertEqual(status['state'], 'COMPLETED_PARTIAL')
         rows = {u['unit_id']: u for u in status['units']}
         self.assertEqual(rows['advanced-lc-retention-01']['outcome'], 'NOT_RUN')
@@ -236,6 +238,96 @@ class ExecutionAndAttribution(unittest.TestCase):
         receipt = store.read_json(section / 'geometry-advanced-lc-retention-01.json')
         self.assertFalse(receipt['feasible'])
         self.assertEqual(receipt['disposition'], 'TECHNICAL_INFEASIBLE_NOT_RUN')
+        manifest_before = (section / 'manifest.json').read_bytes()
+        replay = release_validation.validate_section(campaign, 'advanced-long-context')
+        self.assertTrue(replay['verified'], replay)
+        self.assertEqual(replay['state'], 'COMPLETED_PARTIAL')
+        self.assertEqual(replay['inventory_identities'], 3)
+        self.assertEqual(replay['units_replayed'], 2)
+        self.assertEqual(replay['technical_not_run_verified'], ['advanced-lc-retention-01'])
+        self.assertEqual((section / 'manifest.json').read_bytes(), manifest_before)
+
+    def test_replay_rejects_unbound_or_contradictory_terminal_geometry(self):
+        _, _, campaign, _ = self._run_partial()
+        section = campaign / 'sections' / 'advanced-long-context'
+        uid = 'advanced-lc-retention-01'
+        receipt = section / f'geometry-{uid}.json'
+        summary = section / 'summary.json'
+        log = section / 'units.jsonl'
+        manifest = section / 'manifest.json'
+        admission = max((section / 'admission').glob('*.json'))
+        original = {p: p.read_bytes() for p in (receipt, summary, log, manifest, admission)}
+
+        def write_json(path, obj):
+            path.write_bytes(policy.canonical(obj) + b'\n')
+
+        def change(path, **fields):
+            write_json(path, {**store.read_json(path), **fields})
+
+        receipt.unlink()
+        try:
+            with self.assertRaisesRegex(policy.CheckError, 'manifest.files'):
+                release_validation.validate_section(campaign, 'advanced-long-context')
+        finally:
+            receipt.write_bytes(original[receipt])
+
+        cases = {
+            'missing unit': 'no resolved attempt',
+            'missing receipt': 'absent, feasible or inconsistent geometry receipt',
+            'feasible arithmetic': 'absent, feasible or inconsistent geometry receipt',
+            'incorrect reserve': 'absent, feasible or inconsistent geometry receipt',
+            'incorrect capacity': 'absent, feasible or inconsistent geometry receipt',
+            'wrong admission': 'online admission does not bind the recorded profile',
+            'contradictory summary': 'sealed partial coverage does not reconstruct',
+            'contradictory dispatch': 'missing or contradictory non-dispatch evidence',
+            'attempt evidence': 'missing or contradictory non-dispatch evidence',
+        }
+        for case, message in cases.items():
+            with self.subTest(case=case):
+                evidence = section / 'evidence' / uid
+                try:
+                    if case in ('missing unit', 'missing receipt'):
+                        receipt.unlink()
+                    if case == 'missing unit':
+                        change(summary, technical_not_run=[])
+                        log.write_bytes(b''.join(
+                            line for line in original[log].splitlines(keepends=True)
+                            if json.loads(line)['unit_id'] != uid))
+                    elif case == 'feasible arithmetic':
+                        change(receipt, native_prompt_tokens=15872)
+                    elif case == 'incorrect reserve':
+                        change(receipt, completion_reserve_tokens=511)
+                    elif case == 'incorrect capacity':
+                        change(receipt, context_capacity_tokens=16383)
+                    elif case == 'wrong admission':
+                        change(admission, profile_revision='0' * 64)
+                    elif case == 'contradictory summary':
+                        change(summary, state='COMPLETED')
+                    elif case == 'contradictory dispatch':
+                        log.write_bytes(original[log] + policy.canonical(
+                            {'event': 'STARTED', 'unit_id': uid, 'attempt_id': '0001'}) + b'\n')
+                    elif case == 'attempt evidence':
+                        evidence.mkdir()
+                        (evidence / '0001').mkdir()
+                        write_json(evidence / '0001' / 'generation-0001-intent.json', {})
+
+                    # Recompute the synthetic manifest to exercise semantics
+                    # independently of the separate manifest-integrity check.
+                    change(manifest, files={
+                        str(p.relative_to(section)): policy.file_sha(p)
+                        for p in section.rglob('*') if p.is_file() and p != manifest
+                    })
+                    replay = release_validation.validate_section(campaign, 'advanced-long-context')
+                    self.assertFalse(replay['verified'], replay)
+                    self.assertEqual(replay['technical_not_run_verified'], [])
+                    self.assertTrue(any(message in failure for failure in replay['replay_failures']), replay)
+                finally:
+                    if case == 'attempt evidence':
+                        (evidence / '0001' / 'generation-0001-intent.json').unlink()
+                        (evidence / '0001').rmdir()
+                        evidence.rmdir()
+                    for path, data in original.items():
+                        path.write_bytes(data)
 
     def test_idempotent_finalization_without_new_inference(self):
         status, report, campaign, tasks = self._run(CORRECT)

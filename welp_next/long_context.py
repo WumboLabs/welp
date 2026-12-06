@@ -286,6 +286,104 @@ def resume(campaign, profile=None):
     return run(profile)
 
 
+def verify_terminal_geometry(target, config, units, summary=None, *, manifest=None):
+    """Verify existing Long Context non-dispatch records, not attempts/scores."""
+    field = 'validation.long_context.geometry'
+    summary = summary if summary is not None else store.read_json(target / 'summary.json')
+    if not isinstance(summary, dict):
+        _fail(field, 'malformed terminal summary')
+    terminals = summary.get('technical_not_run', [])
+    if not isinstance(terminals, list) or any(not isinstance(uid, str) for uid in terminals):
+        _fail(field, 'malformed terminal summary')
+    candidates = set(terminals)
+    events = {uid: [] for uid in units}
+    log = target / 'units.jsonl'
+    if log.exists():
+        for line in log.read_text().splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError as exc:
+                raise policy.CheckError(f'{field}: malformed unit event') from exc
+            if not isinstance(row, dict):
+                _fail(field, 'malformed unit event')
+            uid = row.get('unit_id')
+            if row.get('event') in ('GEOMETRY_INFEASIBLE', 'TECHNICAL_NOT_RUN'):
+                if not isinstance(uid, str) or uid not in units:
+                    _fail(field, 'unknown terminal inventory identity')
+                candidates.add(uid)
+            if isinstance(uid, str) and uid in units:
+                events[uid].append(row)
+    receipts = {}
+    for uid in units:
+        path = target / f'geometry-{uid}.json'
+        if path.exists():
+            receipt = store.read_json(path)
+            if not isinstance(receipt, dict):
+                _fail(field, f'{uid}: malformed geometry receipt')
+            receipts[uid] = receipt
+            if receipt.get('feasible') is False or receipt.get('disposition') == 'TECHNICAL_INFEASIBLE_NOT_RUN':
+                candidates.add(uid)
+    if not candidates:
+        return []
+
+    fixture, tasks = load_tasks()
+    profile = config['profile']
+    revision = policy.digest(profile)
+    campaign = target.parent.parent
+    if (config.get('section') != SECTION or config.get('methodology') != METHODOLOGY
+            or config.get('admission_version') != policy.ADMISSION_VERSION
+            or list(tasks) != config.get('unit_ids') or not candidates <= tasks.keys()
+            or policy.digest(store.read_json(target / 'fixture.json')) != policy.digest(fixture)
+            or config.get('fixture_sha256') != policy.digest(fixture)
+            or store.read_json(target / 'profile.json') != profile
+            or Path(profile['campaign_root']).resolve() != campaign.resolve()
+            or config.get('profile_revision') != revision
+            or (manifest is not None and manifest.get('profile_revision') != revision)):
+        _fail(field, 'section, fixture, profile or manifest identity mismatch')
+    admissions = store.admission_records(target)
+    admission = admissions[-1] if admissions else {}
+    if (not isinstance(admission, dict)
+            or admission.get('ok') is not True or admission.get('stage') != 'online'
+            or admission.get('admission_version') != config.get('admission_version')
+            or admission.get('profile_revision') != revision
+            or admission.get('profile_id') != profile['profile_id']
+            or admission.get('campaign_id') != profile['campaign_id']):
+        _fail(field, 'online admission does not bind the recorded profile')
+    policy.validate_echo(profile, admission.get('echo'))
+    provenance = config.get('execution_provenance')
+    if provenance is not None or profile['evidence_kind'] == 'REAL_MODEL':
+        if (not isinstance(provenance, dict)
+                or provenance.get('framework') != config.get('software')
+                or (profile['evidence_kind'] == 'REAL_MODEL' and
+                    provenance.get('campaign_record') !=
+                    policy.campaign_execution_provenance(campaign, profile['campaign_id']))):
+            _fail(field, 'recorded execution provenance mismatch')
+
+    for uid in sorted(candidates):
+        receipt = receipts.get(uid, {})
+        tokens = receipt.get('native_prompt_tokens')
+        if (type(tokens) is not int or tokens <= 0
+                or tokens + policy.task_budget(profile, tasks[uid])['max_tokens']
+                <= profile['runtime']['context_capacity']
+                or policy.canonical(receipt) != policy.canonical(
+                    _geometry_receipt(profile, tasks[uid], tokens, False))):
+            _fail(field, f'{uid}: absent, feasible or inconsistent geometry receipt')
+        history = events[uid]
+        evidence = target / 'evidence' / uid
+        if (units[uid] or evidence.exists() or evidence.is_symlink()
+                or [e.get('event') for e in history] != ['GEOMETRY_INFEASIBLE', 'TECHNICAL_NOT_RUN']
+                or any('attempt_id' in e for e in history)
+                or type(history[0].get('native_prompt_tokens')) is not int
+                or history[0]['native_prompt_tokens'] != tokens):
+            _fail(field, f'{uid}: missing or contradictory non-dispatch evidence')
+    # The summary was recorded before the manifest was created.
+    reconstructed = status(campaign)
+    if (terminals != sorted(candidates) or reconstructed['state'] != 'COMPLETED_PARTIAL'
+            or {**reconstructed, 'finalized': False} != summary):
+        _fail(field, 'sealed partial coverage does not reconstruct')
+    return sorted(candidates)
+
+
 def report_section(campaign):
     target = section_path(campaign)
     with store.locked(campaign):
@@ -300,6 +398,7 @@ def report_section(campaign):
         summary = status(campaign)
         if summary['remaining_units']:
             raise policy.CheckError('finalization.long_context: pending work; resume first')
+        verify_terminal_geometry(target, config, units, summary)
         for uid, attempts in units.items():
             for row in attempts:
                 if not row.get('finalized'):
