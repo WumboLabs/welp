@@ -86,6 +86,20 @@ demonstrated cooperative cancellation and slot reuse on llama.cpp b12556
 over direct loopback HTTP. Software regressions do not requalify a deployment,
 and the native observation does not establish a universal guarantee.
 
+## v1.3.1 source release scope
+
+The Advanced Long Context finalizer and offline campaign validator use the
+same evidence check for terminal technical geometry. The recorded native
+prompt plus required output reserve must exceed admitted capacity, and the
+manifest-bound receipt and lifecycle must show that generation was not
+dispatched. An unexplained missing attempt, a changed receipt, feasible
+recorded geometry or contradictory dispatch evidence still fails validation.
+
+Replay reports the verified non-dispatch separately from reconstructed
+generation attempts. Partial scientific coverage stays partial; no score or
+generation attempt is inferred. Existing valid sealed results retain their
+original methodology, outcomes and execution provenance.
+
 ## Software verification
 
 From a prepared source tree (standard library only):

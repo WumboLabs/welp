@@ -1,6 +1,6 @@
 {
   "schema": "welp-public-source-manifest/1",
-  "release": "WELP v1.3.0",
+  "release": "WELP v1.3.1",
   "scientific_acceptance_date": "2026-11-11",
   "legacy_reference_commit": "228dfe6cd0785470d7e4f778f0e3f08ca413bbc7",
   "license": "Apache-2.0",
@@ -21,13 +21,13 @@
       "path": "NOTICE",
       "bytes": 2306,
       "mode": 420,
-      "sha256": "6071cc71249cb4ed1726b02eef4789be7916266c7e40f04c6fbdc885aac7fbac"
+      "sha256": "91a555f98d9184b6a1b4f297e425a76c9d7e39a9f74c23498828874c324b9a82"
     },
     {
       "path": "README.md",
-      "bytes": 17695,
+      "bytes": 17749,
       "mode": 420,
-      "sha256": "5bb9ad531c3a71aa95ba73c09245b599cbac7bff1d85de156caf788245c68574"
+      "sha256": "69b0e3dae6115e72d4df37791d5de87024baaafc5ab3e904cae2411ef3e27abe"
     },
     {
       "path": "SPEC.md",
@@ -43,9 +43,9 @@
     },
     {
       "path": "docs/release-validation.md",
-      "bytes": 6871,
+      "bytes": 7627,
       "mode": 420,
-      "sha256": "21f850d0411dec8b61ae8f69c766d829ba812e14c9072e29a59c374a741c94a5"
+      "sha256": "3ee4fcc3a5b739a6c330078065e44d43a18486c3b9f8f1362342c8dbab9b646e"
     },
     {
       "path": "fixtures/agentic/calibration/manifest.json",
@@ -691,9 +691,9 @@
     },
     {
       "path": "tests/test_advanced_long_context.py",
-      "bytes": 13850,
+      "bytes": 18946,
       "mode": 420,
-      "sha256": "c2cb23f3dd747c1cd1524533cedb90c4e5319975aedf321a24db3e77fbb16931"
+      "sha256": "5905c5630722953e68197a5aa2fe6e91e22e85926e7b6f7a502dcc140d5467dd"
     },
     {
       "path": "tests/test_advanced_reasoning.py",
@@ -1033,9 +1033,9 @@
     },
     {
       "path": "welp_next/long_context.py",
-      "bytes": 16964,
+      "bytes": 22485,
       "mode": 420,
-      "sha256": "81aa7ebab9e677dbd0eb73e2a49901de8cbf1241220e2ae24a1b0a820e4d552e"
+      "sha256": "b93d5cfdce44574cdd2ece4a6907b3247706dc17b8ea2c5904da9667db9cab4b"
     },
     {
       "path": "welp_next/m3.py",
@@ -1081,9 +1081,9 @@
     },
     {
       "path": "welp_next/release_validation.py",
-      "bytes": 14000,
+      "bytes": 14704,
       "mode": 420,
-      "sha256": "93eacf8c4bc99137594130ee5f0afec018acb6315271b67bdaaf8c9e87638bc2"
+      "sha256": "b6fdc4e714eae4b62e746d767c08564bcb78caa77a7d56fa85e999da9beba15f"
     },
     {
       "path": "welp_next/remote.py",
@@ -1218,11 +1218,11 @@
   ],
   "validation": {
     "result": "PASS",
-    "software_tests_run": 518,
-    "passed": 515,
+    "software_tests_run": 519,
+    "passed": 516,
     "skipped": 3,
     "failures": 0,
     "errors": 0,
-    "note": "Public-source regression; the three private-evidence checks are not distributed. Full canonical validation passed 518/518."
+    "note": "Public-source regression; the three private-evidence checks are not distributed. Full canonical validation passed 519/519."
   }
 }
