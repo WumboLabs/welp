@@ -10,13 +10,14 @@ appear only where a section explicitly compares configurations for one model.
 
 WELP v1.0 was HUMAN_ACCEPTED on 2026-11-11 after end-to-end validation with three
 diverse real-model families and is published as `WumboLabs/welp` tag `v1.0.0`.
-This tree is the **v1.3.1 source release**. The campaign validator verifies
-manifest-bound Advanced Long Context geometry that prevented dispatch,
-without counting it as generation or scoring it. Missing or contradictory
-evidence still fails validation. Methodology and historical outcomes are
-unchanged. This release retains evidence-bound partial Model/Core acceptance,
-the canonical llama.cpp meter bridge and the existing methodology versions.
-See [release validation](docs/release-validation.md).
+This tree is the **v1.4.0 source release**. It adds a publication-policy path
+for valid, finalized unscorable mandatory Model/Core outcomes that are
+canonically reconstructed, manifest-bound and explicitly acknowledged in the
+owner acceptance. Applicable and definitively scored denominators remain
+separate: an unscorable outcome is neither capability credit nor a failure.
+Missing, invalid or unresolved evidence still blocks publication. Scientific
+methodology, scoring and historical outcomes are unchanged. See
+[publication policy](docs/publication.md) and [release validation](docs/release-validation.md).
 
 Admission depends on the qualified deployment's actual tokenizer, template
 and protocol, not the model family. Model agnosticism is not universal
@@ -293,7 +294,7 @@ records never fill gaps in WELP coverage or count toward WELP scientific scores.
 ## License, provenance and limits
 
 Released under the Apache License, Version 2.0 — see `LICENSE` and `NOTICE`.
-WELP v1.3.1 builds on the successor to the legacy WumboLabs WELP framework:
+WELP v1.4.0 builds on the successor to the legacy WumboLabs WELP framework:
 reused scientific fixtures listed in `SPEC.md` §8 carry recorded provenance
 (source + SHA-256), and the framework itself was authored fresh under this
 specification. Bounded claims: diagnostic advancement is a bounded evidence

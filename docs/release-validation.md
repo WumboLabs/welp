@@ -100,6 +100,23 @@ generation attempts. Partial scientific coverage stays partial; no score or
 generation attempt is inferred. Existing valid sealed results retain their
 original methodology, outcomes and execution provenance.
 
+## v1.4.0 source release scope
+
+The release adds an owner-approved publication policy for valid, finalized
+`NOT_EVALUABLE / UNSCORABLE_ANSWER` mandatory Core outcomes in a fully
+evidenced `COMPLETE_WITH_DOCUMENTED_LIMITATIONS` baseline. Canonical replay,
+exact manifest binding and authentic owner acknowledgment of each identity
+remain required. The published result preserves each outcome and provides both
+the applicable and definitively scored counts, without granting credit or
+treating the limitation as failure.
+
+The gate still rejects incomplete or unresolved evidence, pending adjudication,
+invalid or interrupted executions, tampering and publication holds. The
+existing partial-performance path and terminal geometry verification are
+unchanged. This amendment changes publication eligibility, not scientific
+methodology or prior execution provenance. v1.3.1 correctly enforced its
+original publication restriction.
+
 ## Software verification
 
 From a prepared source tree (standard library only):
