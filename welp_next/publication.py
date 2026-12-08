@@ -38,6 +38,12 @@ def public_safe(value):
         raise policy.CheckError('publication.public_safety: private value requires operator review')
 
 
+def _dispatched(attempt):
+    path = Path(attempt['path'])
+    return (any(path.glob('generation-*-intent.json'))
+            or ((path / 'response.raw').exists() and not (path / 'trial-boundary.json').exists()))
+
+
 def _unit_rows(config, units, resolved):
     """Public outcome rows, including identities without an effective score.
 
@@ -60,11 +66,7 @@ def _unit_rows(config, units, resolved):
                   {**policy.derive_outcome('NOT_RUN', 'NOT_APPLICABLE',
                                           'NOT_APPLICABLE', 'NONE'),
                    'reason': reason or 'No finalized measurement'})
-        attempted = any(
-            any(Path(attempt['path']).glob('generation-*-intent.json'))
-            or ((Path(attempt['path']) / 'response.raw').exists()
-                and not (Path(attempt['path']) / 'trial-boundary.json').exists())
-            for attempt in attempts)
+        attempted = any(_dispatched(attempt) for attempt in attempts)
         impact = ('EXCLUDED_NO_MEASUREMENT' if not applicable else
                   'NO_FINALIZED_MEASUREMENT' if result is None else
                   'INVALID_MEASUREMENT' if result.get('execution') != 'VALID' else
@@ -170,7 +172,10 @@ def _check_partial_review(binding, review):
             'and explicit supported and unsupported conclusions')
 
 
-def export_campaign(campaign):
+def export_campaign(campaign, *, acceptance=None, review_source=None):
+    """Replay original evidence before exporting it or applying owner acceptance."""
+    if (acceptance is None) != (review_source is None):
+        raise policy.CheckError('publication.acceptance: receipt and decision source are both required')
     campaign = Path(campaign)
     validated = release_validation.validate_campaign(campaign)
     if not validated['sections'] or not validated['all_finalized_sections_verified']:
@@ -181,6 +186,7 @@ def export_campaign(campaign):
         raise policy.CheckError('publication.disposition: existing public visibility disposition required')
     sections = []
     profiles = {}
+    baseline_evidence = None
     for record in validated['sections']:
         section = campaign / 'sections' / record['section']
         config, units = store.inventory(section)
@@ -190,6 +196,7 @@ def export_campaign(campaign):
         if section.name == 'baseline':
             _, model = reporting.finalized_model_evidence(section)
             resolved = model['effective_scores']
+            baseline_evidence = (units, resolved)
         else:
             resolved = {uid: policy.resolved_attempt(attempts) for uid, attempts in units.items()}
         rows = _unit_rows(config, units, resolved)
@@ -337,7 +344,70 @@ def export_campaign(campaign):
     if decisions:
         result['capability_advancement'] = decisions
     public_safe(result)
+    if acceptance is not None:
+        return _accepted_export(result, acceptance, review_source, baseline_evidence)
     return result
+
+
+def _documented_limitations(section, evidence, source, basis):
+    """Qualify only indeterminate identities backed by the replayed baseline."""
+    def require(condition, message):
+        if not condition:
+            raise policy.CheckError('publication.acceptance: ' + message)
+
+    require(evidence is not None, 'documented limitations require canonical baseline replay')
+    coverage = section['coverage']
+    require(coverage['status'] == 'COMPLETE_WITH_DOCUMENTED_LIMITATIONS',
+            'indeterminate capability outcomes require documented-limitations coverage')
+    units, resolved = evidence
+    require(set(units) == set(resolved),
+            'every applicable identity needs a finalized measurement')
+    for uid, attempts in units.items():
+        attempt = policy.resolved_attempt(attempts)
+        require(attempt is not None and attempt is attempts[-1]
+                and resolved[uid]['execution'] == 'VALID' and _dispatched(attempt),
+                f'{uid}: required valid dispatched attempt or final lifecycle state is missing')
+
+    expected = policy.derive_outcome('VALID', 'INCOMPLETE', 'NOT_SCOREABLE', 'NONE')
+    totals = dict.fromkeys(('applicable', 'scored', 'pass', 'fail', 'budget_limited', 'indeterminate'), 0)
+    unscorable = []
+    for name, row in coverage['categories'].items():
+        require(not row['missing'] and row['measured'] == row['applicable'],
+                f'{name}: incomplete mandatory measurements')
+        if name == 'performance':
+            continue
+        limited = 0
+        indeterminate = 0
+        for uid in row['unscored']:
+            score = resolved.get(uid, {})
+            if score.get('reason') in ('BUDGET_LIMITED', 'CEILING_EXHAUSTED'):
+                limited += 1
+                continue
+            require(all(score.get(key) == expected[key] for key in FACETS),
+                    f'{uid}: not a finalized valid UNSCORABLE_ANSWER outcome')
+            indeterminate += 1
+            unscorable.append(uid)
+        require(row['budget_limited'] == limited and row['indeterminate'] == indeterminate
+                and row['scored'] == row['pass'] + row['fail']
+                and row['applicable'] == row['scored'] + limited + indeterminate,
+                f'{name}: inconsistent capability counts')
+        for key in totals:
+            totals[key] += row[key]
+
+    require(unscorable and re.search(r'\bunscorable\b|\bUNSCORABLE_ANSWER\b', basis, re.I),
+            'acceptance basis must acknowledge the unscorable outcome(s)')
+    # Match affirmative, explicit acknowledgments in the hashed original
+    # decision, not just mentions elsewhere or the operator's receipt summary.
+    for uid in unscorable:
+        identity = rf'`?{re.escape(uid)}`?'
+        acknowledgment = (
+            rf'^[ \t]*(?:[-*][ \t]+)?(?:{identity}: *`?(?:NOT_EVALUABLE */ *)?UNSCORABLE_ANSWER`?'
+            rf'|The indeterminate Core outcome was {identity}, with an unscorable answer)\.?[ \t]*\r?$')
+        require(re.search(acknowledgment.encode(), source, re.M | re.I),
+                f'{uid}: original owner decision must acknowledge UNSCORABLE_ANSWER')
+    return ('Model/Core capabilities: {applicable} applicable, {scored} definitively scored; '
+            '{pass} PASS, {fail} FAIL, {budget_limited} BUDGET_LIMITED, '
+            '{indeterminate} indeterminate (UNSCORABLE_ANSWER).').format(**totals)
 
 
 def accepted_export(export, acceptance, review_source):
@@ -348,6 +418,10 @@ def accepted_export(export, acceptance, review_source):
     by hashes; the public receipt contains neither private source bytes nor names.
     This does not authenticate a reviewer or replace scientific review.
     """
+    return _accepted_export(export, acceptance, review_source)
+
+
+def _accepted_export(export, acceptance, review_source, baseline_evidence=None):
     def require(condition, message):
         if not condition:
             raise policy.CheckError('publication.acceptance: ' + message)
@@ -401,6 +475,7 @@ def accepted_export(export, acceptance, review_source):
             'only actual model findings can enter public scientific closeout')
     errata = {}
     partial_binding = None
+    documented_limitations = None
     for section in sections:
         if section['section'] != 'baseline':
             continue
@@ -410,18 +485,25 @@ def accepted_export(export, acceptance, review_source):
                   section.get('scoring_errata', {}).items()}
         coverage = section.get('coverage') or {}
         categories = coverage.get('categories') or {}
+        has_unscorable = any(row.get('reason') == 'UNSCORABLE_ANSWER' for row in section['units'])
         if coverage.get('status') == 'PARTIALLY_COMPLETE':
+            require(not has_unscorable, 'partial performance cannot waive unscorable capability outcomes')
             partial_binding = _partial_baseline_binding(section)
             continue
         require(coverage.get('status') in (
                     'COMPLETE', 'COMPLETE_WITH_DOCUMENTED_LIMITATIONS')
                 and categories
-                and all(not row.get('missing') and not row.get('indeterminate')
-                        for row in categories.values()),
+                and all(not row.get('missing') for row in categories.values()),
                 'incomplete or unresolved mandatory baseline evidence')
         require(section.get('coverage_requirement') != 'full'
                 or all(not row.get('excluded') for row in categories.values()),
                 'required full baseline coverage is incomplete')
+        if any(row.get('indeterminate') for row in categories.values()):
+            documented_limitations = _documented_limitations(
+                section, baseline_evidence, source, acceptance['basis'])
+        else:
+            require(not has_unscorable,
+                    'baseline unscorable outcome is missing from the indeterminate counts')
     require(acceptance.get('scoring_errata_sha256', {}) == errata,
             'acceptance does not bind the exact baseline scoring errata')
     require(all(not any(u.get(k) == 'INVALID' for k in ('outcome', 'execution'))
@@ -510,7 +592,11 @@ def accepted_export(export, acceptance, review_source):
             f"Supported conclusions: {partial_review['supported_conclusions']}",
             f"Not established: {partial_review['unsupported_conclusions']}",
         ])
-    if exclusions or partial_binding is not None:
+    if documented_limitations is not None:
+        quality = result.get('quality') or {}
+        result['quality'] = dict(quality, key_guardrails=[
+            *quality.get('key_guardrails', ()), documented_limitations])
+    if exclusions or partial_binding is not None or documented_limitations is not None:
         public_safe(result)
     return result
 
@@ -568,11 +654,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.destination.resolve().is_relative_to(args.campaign.resolve()):
         raise policy.CheckError('publication.destination: export must not mutate its scientific source')
-    value = export_campaign(args.campaign)
-    if bool(args.acceptance) != bool(args.review_source):
-        raise policy.CheckError('publication.acceptance: receipt and decision source are both required')
-    if args.acceptance:
-        value = accepted_export(value, store.read_json(args.acceptance), args.review_source)
+    value = export_campaign(args.campaign,
+                            acceptance=store.read_json(args.acceptance) if args.acceptance else None,
+                            review_source=args.review_source)
     if args.gameplay_media and args.gameplay_unavailable_reason:
         raise policy.CheckError('publication.media: captured footage and unavailable reason are exclusive')
     if args.gameplay_media:

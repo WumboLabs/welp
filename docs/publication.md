@@ -139,11 +139,26 @@ publish to WumboLabs repositories or override scope and exceptional holds.
    and the deferral reason — never scores, and never a reclassification of the
    original outcomes (a deferral is owner scheduling, not FAIL/INVALID/
    NOT_RUN). Exclusions never bypass validation: the export still verifies
-   every original manifest. The normal baseline gate still requires complete
-   applicable coverage, with no missing or indeterminate category and no
-   exclusions when `full` was precommitted. The narrowly scoped
-   [partial-baseline path](#partial-baseline-acceptance) does not waive any
-   other review, verification or publication gate. An accepted `helicopterbench/3` section
+   every original manifest. The normal baseline gate requires complete
+   applicable evidence, including required performance measurements, with no
+   exclusions when `full` was precommitted. Under the owner-approved
+   documented-limitations policy, a `COMPLETE_WITH_DOCUMENTED_LIMITATIONS`
+   baseline may include indeterminate capability outcomes only when each is
+   an individually replayed, finalized and actually attempted `VALID`
+   execution with `NOT_EVALUABLE / UNSCORABLE_ANSWER`, `NOT_SCOREABLE`,
+   and limits `NONE`. Pending adjudication, missing attempts and invalid or
+   interrupted evidence do not qualify. The manifest-bound acceptance must
+   acknowledge the limitation: the receipt basis describes the unscorable
+   outcome(s), and the retained owner decision names each identity and reason
+   explicitly (for example, `task-id: NOT_EVALUABLE / UNSCORABLE_ANSWER` or
+   “The indeterminate Core outcome was task-id, with an unscorable answer.”).
+   Retain the original coverage status and per-identity facets, disclose the
+   actual outcome breakdown and report the applicable and definitively
+   scored denominators separately. Indeterminate identities remain applicable
+   but earn no capability credit and are not failures. The separate
+   [partial-baseline path](#partial-baseline-acceptance) still does not waive
+   any mandatory capability evidence, other review or publication gate.
+   An accepted `helicopterbench/3` section
    keeps the attributed-human-review binding below; a deferred section
    keeps its recorded state.
    There is no approval flag: a plain export of a

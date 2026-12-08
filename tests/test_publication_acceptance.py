@@ -242,6 +242,111 @@ class ScientificAcceptance(unittest.TestCase):
         with self.assertRaisesRegex(policy.CheckError, 'private'):
             publication.accepted_export(export, receipt, self.source)
 
+    def documented_campaign(self):
+        # The immutable Ministral campaign separately exercises full
+        # reconstruction. This fixture tests the gate on replayed records.
+        export, receipt = self.scoped_campaign()
+        baseline = export['welp_sections'][1]
+        outcomes = {
+            'correct': policy.derive_outcome('VALID', 'COMPLETE', 'SCORED_PASS', 'NONE'),
+            'wrong': policy.derive_outcome('VALID', 'COMPLETE', 'SCORED_FAIL', 'NONE'),
+            'limited': policy.derive_outcome('VALID', 'INCOMPLETE', 'NOT_SCOREABLE', 'BUDGET'),
+            'unscorable-one': policy.derive_outcome('VALID', 'INCOMPLETE', 'NOT_SCOREABLE', 'NONE'),
+            'unscorable-two': policy.derive_outcome('VALID', 'INCOMPLETE', 'NOT_SCOREABLE', 'NONE'),
+        }
+        for uid in ('perf-short', 'perf-substantial'):
+            outcomes[uid] = outcomes['correct'].copy()
+        technical = {'missing': [], 'excluded': {}, 'indeterminate': 0}
+        baseline['coverage'] = {'status': 'COMPLETE_WITH_DOCUMENTED_LIMITATIONS', 'categories': {
+            'instruction_following': dict(
+                technical, applicable=5, measured=5, scored=2, **{'pass': 1, 'fail': 1},
+                budget_limited=1, indeterminate=2,
+                unscored=['limited', 'unscorable-one', 'unscorable-two']),
+            'performance': dict(technical, applicable=2, measured=2),
+        }}
+        attempts = {}
+        for uid, score in outcomes.items():
+            path = self.work / uid
+            path.mkdir()
+            (path / 'generation-01-intent.json').touch()
+            attempts[uid] = [dict(score, finalized=True, path=str(path))]
+        baseline['units'] = publication._unit_rows({'unit_ids': list(outcomes)}, attempts, outcomes)
+        self.source.write_text(
+            'The indeterminate Core outcome was unscorable-one, with an unscorable answer.\n'
+            '- `unscorable-two`: `NOT_EVALUABLE / UNSCORABLE_ANSWER`\n')
+        receipt.update(basis='Accepted with both unscorable outcomes retained.',
+                       review_source_sha256=policy.file_sha(self.source))
+        return export, receipt, attempts, outcomes
+
+    def test_documented_limitations_preserve_exact_outcomes_and_denominators(self):
+        export, receipt, attempts, outcomes = self.documented_campaign()
+        result = publication._accepted_export(export, receipt, self.source, (attempts, outcomes))
+        self.assertEqual(result['disposition'], 'WEBSITE_READY')
+        self.assertEqual(result['welp_sections'][0], export['welp_sections'][1])
+        self.assertIn('5 applicable, 2 definitively scored; 1 PASS, 1 FAIL, 1 BUDGET_LIMITED, '
+                      '2 indeterminate (UNSCORABLE_ANSWER).',
+                      ' '.join(result['quality']['key_guardrails']))
+        with self.assertRaisesRegex(policy.CheckError, 'canonical baseline replay'):
+            publication.accepted_export(export, receipt, self.source)
+
+    def test_documented_limitations_reject_unreconciled_or_unqualified_execution(self):
+        export, receipt, attempts, outcomes = self.documented_campaign()
+
+        def accept(e=export, u=attempts, r=outcomes):
+            return publication._accepted_export(e, receipt, self.source, (u, r))
+
+        uid = 'unscorable-one'
+        with self.assertRaisesRegex(policy.CheckError, 'finalized measurement'):
+            accept(r={k: v for k, v in outcomes.items() if k != uid})
+        for history in ([], attempts[uid] + [{'finalized': False}],
+                        [dict(attempts[uid][0], path=str(self.work / 'undispatched'))]):
+            with self.subTest(history=history), self.assertRaisesRegex(policy.CheckError, 'dispatched attempt'):
+                accept(u=dict(attempts, **{uid: history}))
+        for delta in ({'reason': 'RUBRIC_INDETERMINATE'}, {'execution': 'INVALID'},
+                      {'limits': 'BUDGET'}, {'limits': 'HOST'}, {'scoring': 'SCORED_PASS'},
+                      {'reason': 'BUDGET_LIMITED', 'limits': 'BUDGET'}):
+            with self.subTest(delta=delta), self.assertRaises(policy.CheckError):
+                accept(r=dict(outcomes, **{uid: dict(outcomes[uid], **delta)}))
+        for delta in ({'missing': [uid]}, {'excluded': {uid: 'UNSUPPORTED'}},
+                      {'scored': 3}, {'indeterminate': 1}, {'indeterminate': 0}):
+            mutated = copy.deepcopy(export)
+            mutated['welp_sections'][1]['coverage']['categories']['instruction_following'].update(delta)
+            with self.subTest(delta=delta), self.assertRaises(policy.CheckError):
+                accept(e=mutated)
+        for state in ('INTERRUPTED', 'PARTIALLY_COMPLETE'):
+            mutated = copy.deepcopy(export)
+            mutated['welp_sections'][1]['coverage']['status'] = state
+            with self.subTest(state=state), self.assertRaises(policy.CheckError):
+                accept(e=mutated)
+        performance_missing = copy.deepcopy(export)
+        performance_missing['welp_sections'][1]['coverage']['categories']['performance']['measured'] = 1
+        with self.assertRaisesRegex(policy.CheckError, 'mandatory measurements'):
+            accept(e=performance_missing)
+        export['welp_sections'][1]['unresolved_scoring_errata'] = [uid]
+        with self.assertRaisesRegex(policy.CheckError, 'scoring discrepancy'):
+            accept()
+
+    def test_documented_limitations_require_bound_owner_acknowledgment_and_clear_visibility(self):
+        export, receipt, attempts, outcomes = self.documented_campaign()
+
+        def accept(e=export, r=receipt):
+            return publication._accepted_export(e, r, self.source, (attempts, outcomes))
+
+        for change in ({'basis': 'Generic decision only.'}, {'decision': 'PENDING_HUMAN_REVIEW'},
+                       {'campaign_id': 'other'}, {'review_source_sha256': '0' * 64},
+                       {'section_manifests': dict(receipt['section_manifests'], baseline='f' * 64)}):
+            with self.subTest(change=change), self.assertRaises(policy.CheckError):
+                accept(r=dict(receipt, **change))
+        for hold in ({'disposition': 'WEBSITE_BLOCKED'}, {'reason': 'Explicit licensing hold'}):
+            with self.subTest(hold=hold), self.assertRaises(policy.CheckError):
+                accept(e=dict(export, **hold))
+        for decision in ('Accepted, even with an unscorable answer.',
+                         'unscorable-one: UNSCORABLE_ANSWER\nunscorable-other: UNSCORABLE_ANSWER',
+                         'unscorable-one: UNSCORABLE_ANSWER\nunscorable-two: not UNSCORABLE_ANSWER'):
+            self.source.write_text(decision)
+            with self.subTest(decision=decision), self.assertRaisesRegex(policy.CheckError, 'original owner decision'):
+                accept(r=dict(receipt, review_source_sha256=policy.file_sha(self.source)))
+
     def partial_campaign(self):
         export = copy.deepcopy(self.export)
         export['welp_sections'][0].update(section='advanced-reasoning',
