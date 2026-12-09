@@ -22,8 +22,11 @@ def parser():
         sub = commands.add_parser(name)
         sub.add_argument('--json', action='store_true', help='compact machine-readable JSON')
         if name == 'validate':
-            sub.add_argument('--campaign', required=True, action='append', type=Path,
-                             help='finalized campaign directory; repeat for release aggregation')
+            target = sub.add_mutually_exclusive_group(required=True)
+            target.add_argument('--campaign', action='append', type=Path,
+                                help='finalized campaign directory; repeat for historical release aggregation')
+            target.add_argument('--qualification', type=Path,
+                                help='operator-reviewed Core release qualification record (offline)')
         if name in ('plan', 'run'):
             sub.add_argument('--profile', required=True, type=Path)
             # Default is profile-specific: M1 -> reliability, M2 -> baseline.
@@ -106,6 +109,11 @@ def main(argv=None):
             return 0
         if args.command == 'validate':
             from . import release_validation
+            if args.qualification is not None:
+                value = release_validation.core_release_readiness(args.qualification)
+                print(json.dumps(value, ensure_ascii=False, sort_keys=True,
+                                 indent=None if args.json else 2))
+                return 0 if value['ready'] else 2
             value = release_validation.release_readiness(
                 args.campaign) if len(args.campaign) > 1 else \
                 release_validation.validate_campaign(args.campaign[0])
@@ -166,15 +174,18 @@ def main(argv=None):
                 raise policy.CheckError(f'{scope}: no offline, calibration, advancement or review inputs')
             selection = ({'methodology': args.methodology}
                          if getattr(args, 'methodology', None) else None)
+            core_advanced = args.section in policy.ADVANCED_GATE_SECTIONS.values()
             if args.command == 'plan':
-                value = section.plan(preflight.load_profile(args.profile), selection)
+                value = section.plan(preflight.load_profile(
+                    args.profile, core_baseline=core_advanced, section=args.section), selection)
             elif args.command == 'run':
-                value = section.run(preflight.load_profile(args.profile), selection)
+                value = section.run(preflight.load_profile(
+                    args.profile, core_baseline=core_advanced, section=args.section), selection)
             elif args.command == 'status':
                 value = section.status(args.campaign)
             elif args.command == 'resume':
-                profile = (preflight.load_profile(args.profile)
-                           if args.profile else None)
+                profile = (preflight.load_profile(args.profile, core_baseline=core_advanced,
+                                                  section=args.section) if args.profile else None)
                 if args.section in ('helicopterbench', 'coding'):
                     value = section.resume(args.campaign, profile, selection)
                 else:
@@ -220,7 +231,8 @@ def main(argv=None):
             else:
                 value = diagnostic.report(args.campaign)
         elif args.command in ('plan', 'run'):
-            profile = preflight.load_profile(args.profile)
+            profile = preflight.load_profile(args.profile, core_baseline=True) \
+                if args.section not in m3.SECTIONS else preflight.load_profile(args.profile)
             if args.section in m3.SECTIONS:
                 if args.agentic_config is None or args.part is not None:
                     raise policy.CheckError('agentic.config: --agentic-config required; --part is Model-only')
@@ -254,7 +266,7 @@ def main(argv=None):
             if args.section in m3.SECTIONS:
                 value = m3.resume(args.campaign, args.section, preflight.load_profile(args.profile) if args.profile else None)
             else:
-                profile = (preflight.load_profile(args.profile) if args.profile else
+                profile = (preflight.load_profile(args.profile, core_baseline=True) if args.profile else
                            store.read_json(store.section_path(args.campaign) / 'profile.json'))
                 if Path(profile['campaign_root']).resolve() != args.campaign.resolve():
                     raise policy.CheckError('recovery.campaign_root: wrong campaign')

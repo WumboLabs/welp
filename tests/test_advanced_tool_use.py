@@ -17,7 +17,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from welp_next import advanced_tool_use, advancement, baseline, policy, reporting, runner, store
+from welp_next import (advanced_tool_use, advancement, baseline, policy,
+                       release_validation, reporting, runner, store)
 from welp_next.scorers import advanced_tools as at
 import support
 
@@ -309,6 +310,166 @@ class ScoringBoundaries(unittest.TestCase):
         result = baseline.score_response(task, response)
         self.assertEqual(result['reason'], 'BUDGET_LIMITED')
         self.assertEqual(result['limits'], 'BUDGET')
+
+
+def synthetic_gate(*_args, **_kwargs):
+    """Stable SOFTWARE_TEST stand-in. A /3 Advanced gate otherwise requires
+    canonical REAL_MODEL Baseline evidence, which this model-free regression
+    does not create. The comparison itself is not stubbed."""
+    return {'decision': 'ADVANCE', 'reason': 'synthetic recorded tool-use decision',
+            'exploratory': None, 'section': 'advanced-tool-use'}
+
+
+def reseal(section, attempt=None):
+    if attempt is not None:
+        pin = attempt / 'attempt.json'
+        record = store.read_json(pin)
+        record['files'] = {path.name: policy.file_sha(path)
+                           for path in attempt.iterdir()
+                           if path.is_file() and path.name != 'attempt.json'}
+        pin.write_bytes(policy.canonical(record) + b'\n')
+    manifest = section / 'manifest.json'
+    record = store.read_json(manifest)
+    record['files'] = {str(path.relative_to(section)): policy.file_sha(path)
+                       for path in section.rglob('*')
+                       if path.is_file() and path != manifest}
+    manifest.write_bytes(policy.canonical(record) + b'\n')
+
+
+class CanonicalToolUseValidation(unittest.TestCase):
+    """The canonical validator must replay the projected task, not the raw row."""
+
+    def test_native_continuation_validates_and_binding_changes_fail(self):
+        workdir = support.make_workdir('atu-canonical')
+        self.addCleanup(lambda: __import__('shutil').rmtree(workdir))
+        campaign = workdir / 'atu-campaign'
+        campaign.mkdir()
+        profile = make_profile(workdir, campaign)
+        profile['framework'] = {'version': policy.FRAMEWORK_M2,
+                                'methodology': policy.METHODOLOGY_M3}
+        profile['sampling'].update(
+            seed=314159, qualification_source=str(Path(support.__file__).resolve()))
+        _, tasks = advanced_tool_use.load_tasks()
+        behaviors = {
+            'advanced-tool-selection-01': [tool_call_envelope([call]) for call in DECOY_CALLS]
+                                          + [support.envelope(DECOY_FINAL, 'stop')],
+            'advanced-tool-permission-01': [tool_call_envelope([call]) for call in AUTHORIZED_CALLS]
+                                           + [support.envelope(AUTHORIZED_FINAL, 'stop')],
+            'advanced-tool-recovery-01': [tool_call_envelope([call]) for call in RECOVERY_CALLS]
+                                         + [support.envelope(RECOVERY_FINAL, 'stop')]}
+        server = support.SyntheticEndpoint(
+            tasks_by_id=tasks,
+            payloads={uid: payload_seq(*stages) for uid, stages in behaviors.items()},
+            echo_provider=lambda: echo_provider(profile))
+        server.start()
+        try:
+            profile['runtime']['serve']['endpoint'] = server.endpoint_url
+            with patch('welp_next.coding._advancement_gate', side_effect=synthetic_gate):
+                advanced_tool_use.run(profile)
+                report = advanced_tool_use.report_section(campaign)
+        finally:
+            server.stop()
+        self.assertEqual(report['scientific_validation'], 'EXECUTED')
+        section = campaign / 'sections' / 'advanced-tool-use'
+        uid = 'advanced-tool-selection-01'
+        raw = next(row for row in store.read_json(section / 'fixture.json')['tasks']
+                   if row['id'] == uid)
+        attempt = section / 'evidence' / uid / '0001'
+        prepared = store.read_json(attempt / 'preparation.json')['prepared_task']
+        self.assertIn('user_task', raw)
+        self.assertNotIn('messages', raw)
+        self.assertNotEqual(prepared, raw)
+        self.assertEqual(prepared['messages'][0]['content'], raw['user_task'])
+        self.assertGreaterEqual(len(store.read_json(attempt / 'tool-events.json')['events']), 2)
+        with self.assertRaisesRegex(policy.CheckError, 'must be the identity'):
+            baseline.validate_preparation(profile, raw, prepared, None)
+        baseline.validate_preparation(profile, tasks[uid], prepared, None)
+
+        with patch('welp_next.coding._advancement_gate', side_effect=synthetic_gate):
+            record = release_validation.validate_campaign(campaign)
+        self.assertTrue(record['all_finalized_sections_verified'], record)
+        result = record['sections'][0]
+        self.assertEqual(result['units_replayed'], 3)
+        self.assertEqual(result['replay_failures'], [])
+        self.assertEqual(result['methodology'], 'tool-use-advanced/1')
+        outcomes = {row['unit_id']: row['outcome']
+                    for row in advanced_tool_use.status(campaign)['units']}
+        self.assertEqual(outcomes, {'advanced-tool-selection-01': 'FAIL',
+                                    'advanced-tool-permission-01': 'PASS',
+                                    'advanced-tool-recovery-01': 'PASS'})
+
+        originals = {path: path.read_bytes() for path in (
+            section / 'fixture.json', section / 'run.json', section / 'manifest.json',
+            attempt / 'preparation.json', attempt / 'attempt.json', attempt / 'score.json')}
+
+        def restore():
+            for path, data in originals.items():
+                path.write_bytes(data)
+
+        def validated():
+            with patch('welp_next.coding._advancement_gate', side_effect=synthetic_gate):
+                return release_validation.validate_section(campaign, 'advanced-tool-use')
+
+        with self.subTest('incorrect fixture identity'):
+            try:
+                fixture = store.read_json(section / 'fixture.json')
+                fixture['tasks'][0]['user_task'] += ' mutated'
+                run = store.read_json(section / 'run.json')
+                run['fixture_sha256'] = policy.digest(fixture)
+                (section / 'fixture.json').write_bytes(policy.canonical(fixture) + b'\n')
+                (section / 'run.json').write_bytes(policy.canonical(run) + b'\n')
+                reseal(section)
+                with patch('welp_next.coding._advancement_gate', side_effect=synthetic_gate):
+                    with self.assertRaisesRegex(policy.CheckError, 'validation.tool_use: changed fixture'):
+                        release_validation.validate_section(campaign, 'advanced-tool-use')
+            finally:
+                restore()
+
+        with self.subTest('altered effective task'):
+            real = advanced_tool_use.load_tasks
+
+            def altered():
+                fixture, projected = real()
+                projected = copy.deepcopy(projected)
+                projected[uid]['tools'][0]['function']['name'] += '-altered'
+                return fixture, projected
+
+            with patch.object(advanced_tool_use, 'load_tasks', side_effect=altered):
+                replay = validated()
+            self.assertFalse(replay['verified'], replay)
+            self.assertTrue(any('validate_preparation' in item and uid in item
+                                for item in replay['replay_failures']), replay)
+
+        with self.subTest('mismatched prepared message and tool schema'):
+            try:
+                prep = store.read_json(attempt / 'preparation.json')
+                prep['prepared_task']['messages'][0]['content'] += ' mutated'
+                prep['prepared_task']['tools'][0]['function']['description'] += ' mutated'
+                prep['prepared_sha256'] = policy.digest(prep['prepared_task'])
+                (attempt / 'preparation.json').write_bytes(policy.canonical(prep) + b'\n')
+                reseal(section, attempt)
+                replay = validated()
+                self.assertFalse(replay['verified'], replay)
+                self.assertTrue(any('validate_preparation' in item and uid in item
+                                    for item in replay['replay_failures']), replay)
+            finally:
+                restore()
+
+        with self.subTest('tampered scientific evidence'):
+            try:
+                (attempt / 'score.json').write_bytes(originals[attempt / 'score.json'] + b'\n')
+                with self.assertRaisesRegex(policy.CheckError, 'manifest.files'):
+                    release_validation.validate_section(campaign, 'advanced-tool-use')
+            finally:
+                restore()
+
+        with self.subTest('incorrect advancement binding'):
+            with patch('welp_next.coding._advancement_gate',
+                       return_value={'decision': 'DEFERRED'}):
+                with self.assertRaisesRegex(policy.CheckError, 'gate mismatch'):
+                    release_validation.validate_section(campaign, 'advanced-tool-use')
+            with self.assertRaisesRegex(policy.CheckError, 'REAL_MODEL'):
+                release_validation.validate_section(campaign, 'advanced-tool-use')
 
 
 if __name__ == '__main__':

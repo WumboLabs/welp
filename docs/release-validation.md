@@ -117,6 +117,23 @@ unchanged. This amendment changes publication eligibility, not scientific
 methodology or prior execution provenance. v1.3.1 correctly enforced its
 original publication restriction.
 
+## v1.5.0 source release scope
+
+New ordinary Core profiles default to `model-baseline/3`; historical `/2`
+methods, evidence and SCI-01 handling stay available. The Core revision binds
+an exact scientific fixture and uses ordinary campaign authorization with a
+scoped record and durable intents. Qualified campaign evidence remains
+private. Eligible ordinary `/3` results use the existing scientific acceptance
+and privacy controls; public release is not permission to publish a result.
+
+The offline `welp validate --qualification <reviewed-record.json>` gate
+separates canonical Baselines, capability decisions, authentic Advanced
+execution and explicitly accepted scientific limitations (SPEC §11.1).
+A verified negative result is not a defect in framework execution. The
+operational release check and exact portable CPU regression are recorded
+separately from the package's immutable byte/mode manifest. Private historical
+compatibility controls use external evidence and are not shipped.
+
 ## Software verification
 
 From a prepared source tree (standard library only):

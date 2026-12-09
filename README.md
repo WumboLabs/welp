@@ -1,4 +1,4 @@
-# WELP — Modular model evaluation
+# WELP — Deployment-scoped diagnostic evaluation
 
 WELP is an eight-section, model/runtime/backend/GPU/host-independent framework
 for evidence-backed evaluation of language models. It produces one
@@ -10,13 +10,12 @@ appear only where a section explicitly compares configurations for one model.
 
 WELP v1.0 was HUMAN_ACCEPTED on 2026-11-11 after end-to-end validation with three
 diverse real-model families and is published as `WumboLabs/welp` tag `v1.0.0`.
-This tree is the **v1.4.0 source release**. It adds a publication-policy path
-for valid, finalized unscorable mandatory Model/Core outcomes that are
-canonically reconstructed, manifest-bound and explicitly acknowledged in the
-owner acceptance. Applicable and definitively scored denominators remain
-separate: an unscorable outcome is neither capability credit nor a failure.
-Missing, invalid or unresolved evidence still blocks publication. Scientific
-methodology, scoring and historical outcomes are unchanged. See
+This is the **v1.5.0 source package**. It defaults new Core campaigns to
+`model-baseline/3`; `/2` remains explicitly selectable and historical
+campaigns retain their pinned method. WELP produces reproducible findings
+for a tested deployment, not comprehensive measures or rankings of general
+model capability. Software versions, scientific methodology versions and
+exact fixtures are distinct. See [scientific scope and roadmap](SPEC.md#121-scientific-development-roadmap-after-v150),
 [publication policy](docs/publication.md) and [release validation](docs/release-validation.md).
 
 Admission depends on the qualified deployment's actual tokenizer, template
@@ -159,6 +158,51 @@ python3 -m welp_next validate --campaign CAMPAIGN [--campaign ...]
 `tests/support.py` builds valid SOFTWARE_TEST profiles and a counting
 synthetic OpenAI-compatible endpoint, so the whole workflow can be exercised
 without any model: see the test suite for complete worked examples.
+
+### Ordinary `model-baseline/3`
+
+WELP v1.5.0 defaults to `model-baseline/3` for new Core campaigns whose
+profile omits `framework.methodology`. Explicit `model-baseline/2` and `/3`
+profiles remain supported. `plan` reports the resolved methodology, fixture
+and profile revision. `run` and `resume` retain an existing campaign's pin;
+an explicit conflicting profile is rejected, never migrated. Software release,
+methodology version and exact scientific fixture are separate identities.
+
+Obtain ordinary operator authorization before any `REAL_MODEL` dispatch.
+For new `/3` work, record the scope **in the existing**
+`campaign-provenance.json`: `declared_utc` is the inclusive authorization
+start and `core_authorization.expires_utc` is the exclusive expiry. Both
+are timezone-aware ISO-8601 values. For example, the added record member is:
+
+```json
+{
+  "core_authorization": {
+    "expires_utc": "2026-12-10T12:00:00+00:00",
+    "sections": {
+      "baseline": {"profile_revision": "<exact digest from plan>"}
+    }
+  }
+}
+```
+
+Authorize an eligible Advanced section by its exact section key, profile
+revision and `gate_sha256` (the canonical SHA-256 of the plan's `gate`).
+This is the same campaign authorization, not another file or automatic
+permission. Current scope is checked before admission and before sending
+each durable intent. Remove or revise the authorization to revoke it;
+an already sent request is not cancelled. Renew and resume with fresh
+admission. Previously initialized qualification runs use their original
+`core-baseline-opt-in/1` or `core-advanced-opt-in/1` path; retired grants do
+not become active, and retained receipts remain replayable without a grant.
+
+`capability-witness/2`, technical admission and scored Agentic restrictions
+are unchanged. Cross-campaign Advanced profiles identify the source Baseline
+and manifest with `deployment.reuse_baseline`; for an older Baseline build
+use its exact trusted `WELP_BASELINE_REPLAY_ROOT`. `validate --qualification`
+qualifies the framework offline without granting model-result publication.
+Ordinary `/3` publication has the existing review and exact manifest gates;
+the qualification cohort remains private.
+
 
 ## Qualified evaluation
 

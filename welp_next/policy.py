@@ -46,7 +46,7 @@ import math
 import shlex
 from urllib.parse import urlsplit
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -57,6 +57,13 @@ FRAMEWORK = "welp/1.0.0-alpha-m1"
 METHODOLOGY = "baseline-reliability-slice/1"
 FRAMEWORK_M2 = "welp/1.0.0-alpha-m2"
 METHODOLOGY_M2 = "model-baseline/2"
+METHODOLOGY_M3 = "model-baseline/3"
+CORE_BASELINE_FIXTURE_SHA256 = "97c88fdd2bafff2f0fec31a149ca1649c8048f925f2eff0fb916bab06e32b69b"
+CORE_BASELINE_ACTIVATION_FILENAME = "core-baseline-activation.json"
+CORE_BASELINE_ACTIVATION = "core-baseline-opt-in/1"
+CORE_ADVANCED_ACTIVATION = "core-advanced-opt-in/1"
+ADVANCED_GATE_SECTIONS = {"coding": "coding", "reasoning": "advanced-reasoning",
+                          "long-context": "advanced-long-context", "tool-use": "advanced-tool-use"}
 METHODOLOGY_AGENTIC = "agentic-offline/1"
 METHODOLOGY_AGENTIC_PRELIVE = "agentic-offline/2"
 METHODOLOGY_AGENTIC_PROPOSED = "agentic-offline/3"
@@ -209,6 +216,29 @@ def is_m2(profile: dict) -> bool:
     return profile.get("framework", {}).get("methodology") == METHODOLOGY_M2
 
 
+def is_core_qualification(profile: dict) -> bool:
+    return profile.get("framework", {}).get("methodology") == METHODOLOGY_M3
+
+
+def is_full_baseline(profile: dict) -> bool:
+    """Shared execution and evidence protocol, not a scientific equivalence."""
+    return is_m2(profile) or is_core_qualification(profile)
+
+
+def is_core_real_baseline(profile: dict) -> bool:
+    return is_core_qualification(profile) and profile.get("evidence_kind") == "REAL_MODEL"
+
+
+def require_core_qualification(profile: dict, *, core_baseline=False) -> None:
+    """Structural recognition for scoped /3 routes; dispatch grants are separate."""
+    if is_core_qualification(profile):
+        if profile["framework"].get("version") != FRAMEWORK_M2:
+            _fail("framework.version", "unknown framework/methodology pair")
+        if profile.get("evidence_kind") != "SOFTWARE_TEST" and not (
+                core_baseline and is_core_real_baseline(profile)):
+            _fail("evidence_kind", f"{METHODOLOGY_M3} is SOFTWARE_TEST only outside baseline opt-in")
+
+
 def is_diagnostic(profile: dict) -> bool:
     return profile.get("framework", {}).get("methodology") == METHODOLOGY_DIAGNOSTIC
 
@@ -218,16 +248,11 @@ def is_calibration(profile: dict) -> bool:
 
 
 def forward_argv(deployment: dict) -> list[str]:
-    """One private transport, no configurable SSH options or remote command.
-
-    The SSH alias targets the operator's qualified inference host configured
-    in the local SSH configuration; it is deployment identity, not a public
-    endpoint.
-    """
+    """One private transport, no configurable SSH options or remote command."""
     return ["/usr/bin/ssh", "-N", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
             "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=3", "-L",
-            "127.0.0.1:18974:127.0.0.1:8088", "welp-inference-host"]
+            "127.0.0.1:18974:127.0.0.1:8088", "wumboserver"]
 
 
 
@@ -806,9 +831,9 @@ def _validate_sampling(profile: dict) -> None:
     seed = _need(profile, "sampling.seed")
     if not _is_int(seed):
         _fail("sampling.seed", "must be an integer")
-    if not is_m2(profile) and not is_diagnostic(profile) and not is_calibration(profile) and seed != M1_SEED:
+    if not is_full_baseline(profile) and not is_diagnostic(profile) and not is_calibration(profile) and seed != M1_SEED:
         _fail("sampling.seed", f"M1 methodology pins seed {M1_SEED}")
-    if is_m2(profile) or is_diagnostic(profile) or is_calibration(profile) or float(temperature) != DEFAULT_TEMPERATURE or float(top_p) != DEFAULT_TOP_P:
+    if is_full_baseline(profile) or is_diagnostic(profile) or is_calibration(profile) or float(temperature) != DEFAULT_TEMPERATURE or float(top_p) != DEFAULT_TOP_P:
         # Deviations from methodology defaults require recorded qualification
         # support: an explicit source path inside the sampling record.
         source = sampling.get("qualification_source")
@@ -848,7 +873,7 @@ def _validate_budgets(profile: dict) -> None:
     note = budgets.get("note")
     _nonempty_str(note, "budgets.note")
     overrides = budgets.get("by_category", {})
-    if not isinstance(overrides, dict) or (overrides and not is_m2(profile)):
+    if not isinstance(overrides, dict) or (overrides and not is_full_baseline(profile)):
         _fail("budgets.by_category", "M2 category budget object required")
     for category, values in overrides.items():
         if not isinstance(category, str) or not isinstance(values, dict):
@@ -903,7 +928,7 @@ def _validate_local_endpoint(endpoint: str) -> None:
         _fail("runtime.serve.endpoint", "query/fragment not allowed in the endpoint")
 
 
-def validate_profile(profile: dict) -> None:
+def validate_profile(profile: dict, *, core_baseline=False) -> None:
     """Full structural + internal-consistency validation. Raises CheckError
     naming the offending field on the first defect; returns None when valid.
 
@@ -922,6 +947,7 @@ def validate_profile(profile: dict) -> None:
     methodology = _nonempty_str(framework.get("methodology"), "framework.methodology")
     if (version, methodology) not in (
         (FRAMEWORK, METHODOLOGY), (FRAMEWORK_M2, METHODOLOGY_M2),
+        (FRAMEWORK_M2, METHODOLOGY_M3),
         (FRAMEWORK_M2, METHODOLOGY_DIAGNOSTIC), (FRAMEWORK_M2, METHODOLOGY_CALIBRATION)
     ):
         _fail("framework.version", "unknown framework/methodology pair")
@@ -929,6 +955,7 @@ def validate_profile(profile: dict) -> None:
     evidence_kind = _nonempty_str(_need(profile, "evidence_kind"), "evidence_kind")
     if evidence_kind not in EVIDENCE_KINDS:
         _fail("evidence_kind", f"must be one of {EVIDENCE_KINDS}")
+    require_core_qualification(profile, core_baseline=core_baseline)
     real = evidence_kind == "REAL_MODEL"
     if (is_diagnostic(profile) != (evidence_kind == "TECHNICAL_DIAGNOSTIC")):
         _fail("evidence_kind", "technical diagnostics require their disjoint methodology/evidence kind")
@@ -1063,7 +1090,7 @@ ECHO_FIELDS = (
 
 def sampling_settings(profile: dict) -> dict:
     """Actual sampler parameters; qualification provenance is not an API parameter."""
-    validate_profile(profile)
+    validate_profile(profile, core_baseline=True)  # pure projection, not dispatch admission
     return {key: value for key, value in profile["sampling"].items()
             if key != "qualification_source"}
 
@@ -1072,7 +1099,7 @@ def expected_echo(profile: dict) -> dict:
     """The canonical expected admission echo for ``profile``: exact values
     the serving stack must return. Fields the profile does not carry
     (hardware.device on a SOFTWARE_TEST profile) are omitted."""
-    validate_profile(profile)
+    validate_profile(profile, core_baseline=True)  # pure projection, not dispatch admission
     expected: dict = {
         "artifact_sha256": profile["model"]["artifact"]["sha256"],
         "serve_sha256": profile["runtime"]["serve"].get("sha256"),
@@ -1142,6 +1169,14 @@ def recorded_profile(config: dict, conditions: dict) -> dict:
     if (conditions.get("profile_revision") != digest(profile)
             or not compatible_profiles(profile, config["profile"])):
         raise CheckError("evidence.profile_revision: incompatible or changed attempt conditions")
+    if is_core_real_baseline(profile):
+        admission = conditions['preflight']
+        receipt = admission.get(core_activation_key(config.get('section', 'baseline'))) or {}
+        ordinary = ordinary_core_run(config)
+        if ordinary_core_receipt(receipt) != ordinary or (
+                ordinary and any(profile[key] != config['profile'][key]
+                                 for key in ('campaign_id', 'campaign_root', 'profile_id'))):
+            raise CheckError("evidence.authorization: changed Core campaign or authorization route")
     return profile
 
 
@@ -1818,7 +1853,53 @@ def evidence_complete(attempt_dir: Path) -> bool:
     if any(not isinstance(name, str) or Path(name).name != name or name in (".", "..")
            for name in files):
         return False
-    extended = preflight_cond.get("methodology") == METHODOLOGY_M2 or set(files) != set(HASHED_EVIDENCE_FILES)
+    methodology = attempt.get("methodology")
+    preflight_method = preflight_cond.get("methodology")
+    profile = conditions.get("profile")
+    framework = profile.get("framework") if isinstance(profile, dict) else None
+    qualification = isinstance(framework, dict) and framework.get("methodology") == METHODOLOGY_M3
+    core_real = qualification and is_core_real_baseline(profile)
+    if METHODOLOGY_M3 in (methodology, preflight_method) or qualification:
+        if (not qualification or methodology != METHODOLOGY_M3
+                or preflight_method != methodology
+                or framework.get("version") != FRAMEWORK_M2
+                or profile.get("evidence_kind") not in MODEL_EVIDENCE_KINDS
+                or conditions["evidence_kind"] != profile["evidence_kind"]
+                or score.get("evidence_kind") != profile["evidence_kind"]
+                or digest(profile) != profile_revision
+                or not profile.get("profile_id")
+                or conditions.get("profile_id") != profile["profile_id"]
+                or score.get("profile_id") != profile["profile_id"]):
+            return False
+    if core_real:
+        try:
+            scope = d.parents[2].name
+            gate_sha256 = core_gate_sha256(profile, d.parents[2])
+            activation_key = core_activation_key(scope)
+        except (CheckError, IndexError):
+            return False
+        receipt = preflight_cond.get(activation_key)
+        if (not valid_core_baseline_receipt(profile, receipt, section=scope, gate_sha256=gate_sha256)
+                or preflight_cond.get("ok") is not True
+                or preflight_cond.get("stage") != "online"
+                or preflight_cond.get("framework") != FRAMEWORK_M2
+                or preflight_cond.get("campaign_id") != profile.get("campaign_id")
+                or preflight_cond.get("profile_id") != profile["profile_id"]
+                or preflight_cond.get("profile_revision") != profile_revision
+                or preflight_cond.get("evidence_kind") != "REAL_MODEL"
+                or score.get("methodology") != methodology
+                or score.get(activation_key + "_sha256") != receipt["sha256"]):
+            return False
+        try:
+            intents = sorted(d.glob("generation-*-intent.json"))
+            if not intents or any(not valid_core_baseline_intent(
+                    profile, receipt, json.loads(intent.read_bytes()),
+                    section=scope, gate_sha256=gate_sha256) for intent in intents):
+                return False
+        except (OSError, ValueError):
+            return False
+    extended = (preflight_method in (METHODOLOGY_M2, METHODOLOGY_M3)
+                or set(files) != set(HASHED_EVIDENCE_FILES))
     if extended and set(files) != {p.name for p in d.iterdir()
                                    if p.is_file() and p.name != "attempt.json"}:
         return False
@@ -1831,13 +1912,12 @@ def evidence_complete(attempt_dir: Path) -> bool:
                 return False
         except CheckError:
             return False
-    methodology = attempt.get("methodology")
-    if methodology not in (None, METHODOLOGY, METHODOLOGY_M2,
+    if methodology not in (None, METHODOLOGY, METHODOLOGY_M2, METHODOLOGY_M3,
                            METHODOLOGY_AGENTIC, METHODOLOGY_AGENTIC_PRELIVE,
                            METHODOLOGY_AGENTIC_PROPOSED, METHODOLOGY_DIAGNOSTIC,
                            METHODOLOGY_CALIBRATION, SCORED_METHODOLOGY):
         return False
-    if methodology == METHODOLOGY_M2:
+    if methodology in (METHODOLOGY_M2, METHODOLOGY_M3):
         if "preparation.json" not in files:
             return False
         try:
@@ -1849,6 +1929,8 @@ def evidence_complete(attempt_dir: Path) -> bool:
                     or prepared["prepared_sha256"] != digest(prepared["prepared_task"])):
                 return False
         except (OSError, ValueError, KeyError, TypeError):
+            return False
+        if core_real and prepared.get(activation_key + "_sha256") != receipt["sha256"]:
             return False
     # score.json binding + re-derivation
     if (
@@ -1953,7 +2035,7 @@ def fatal_device_error(text: str) -> bool:
 ACTIVATION_FILENAME = "campaign-activation.json"
 
 
-def campaign_activation(campaign_root, expected_campaign, expected_methodology):
+def campaign_activation(campaign_root, expected_campaign, expected_methodology, *, filename=ACTIVATION_FILENAME):
     """Verified campaign-activation record, or None (fail-closed inactive).
 
     The record must bind exactly one campaign and one gated methodology,
@@ -1961,7 +2043,7 @@ def campaign_activation(campaign_root, expected_campaign, expected_methodology):
     ``{"activation": <gate id>, "campaign": <id>, "methodology": <pin>,
     "sections": [<str>...], "operator": <str>, "authorized_utc": <str>}``.
     """
-    path = Path(campaign_root or "") / ACTIVATION_FILENAME
+    path = Path(campaign_root or "") / filename
     try:
         record = json.loads(path.read_bytes())
     except (OSError, ValueError):
@@ -1982,6 +2064,180 @@ def campaign_activation(campaign_root, expected_campaign, expected_methodology):
     return record
 
 
+class CoreBaselineAuthorizationError(CheckError):
+    """Not a model failure or a failed native admission probe."""
+
+
+def core_activation_key(section):
+    if section == "baseline":
+        return "core_baseline_activation"
+    if section in ADVANCED_GATE_SECTIONS.values():
+        return "core_advanced_activation"
+    _fail("core_advanced.authorization", "unsupported execution section")
+
+
+def core_gate_sha256(profile, target):
+    section = target.name
+    if section == "baseline":
+        return None
+    core_activation_key(section)
+    try:
+        config = json.loads((target / "run.json").read_bytes())
+        gate = config["gate"]
+        if (config["section"] != section or gate["section"] != section
+                or gate["decision"] != "ADVANCE" or gate["campaign_id"] != profile["campaign_id"]
+                or gate["profile_revision"] != digest(profile)):
+            raise ValueError("wrong gate scope")
+        return digest(gate)
+    except (OSError, KeyError, TypeError, ValueError):
+        _fail("core_advanced.authorization", "missing or mismatched recorded Advanced gate")
+
+
+def _core_grant_valid(profile, grant, observed_at, *, section="baseline", gate_sha256=None):
+    if not is_core_real_baseline(profile) or not isinstance(grant, dict):
+        return False
+    expected = {
+        "activation": CORE_BASELINE_ACTIVATION, "campaign": profile.get("campaign_id"),
+        "framework": FRAMEWORK_M2, "methodology": METHODOLOGY_M3,
+        "fixture_sha256": CORE_BASELINE_FIXTURE_SHA256, "profile_id": profile.get("profile_id"),
+        "profile_revision": digest(profile), "sections": ["baseline"],
+    }
+    if section != "baseline":
+        if section not in ADVANCED_GATE_SECTIONS.values() or not _HEX64.fullmatch(gate_sha256 or ""):
+            return False
+        expected.update(activation=CORE_ADVANCED_ACTIVATION, sections=[section], gate_sha256=gate_sha256)
+    if (profile["framework"].get("version") != FRAMEWORK_M2
+            or not all(grant.get(k) == v for k, v in expected.items())
+            or not isinstance(grant.get("operator"), str) or not grant["operator"].strip()):
+        return False
+    try:
+        start = datetime.fromisoformat(grant["authorized_utc"])
+        stop = datetime.fromisoformat(grant["expires_utc"])
+        return start <= observed_at < stop
+    except (KeyError, ValueError, TypeError):
+        return False
+
+def _ordinary_core_record(record):
+    return isinstance(record, dict) and "core_authorization" in record and "activation" not in record
+
+
+def _ordinary_core_valid(profile, record, observed_at, section, gate_sha256):
+    if not (is_core_real_baseline(profile) and _ordinary_core_record(record)
+            and valid_campaign_execution_provenance(record, profile["campaign_id"])
+            and record["operator"].strip() and record["authorization"].strip()):
+        return False
+    expected = {"profile_revision": digest(profile)}
+    if section != "baseline":
+        if not _HEX64.fullmatch(gate_sha256 or "") or section not in ADVANCED_GATE_SECTIONS.values():
+            return False
+        expected["gate_sha256"] = gate_sha256
+    try:
+        scopes = record["core_authorization"]
+        start = datetime.fromisoformat(record["declared_utc"])
+        stop = datetime.fromisoformat(scopes["expires_utc"])
+        return scopes["sections"][section] == expected and start <= observed_at < stop
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def ordinary_core_run(config):
+    """The mode is sealed in the original run capture, not the live record."""
+    return (is_core_real_baseline(config.get("profile") or {})
+            and _ordinary_core_record((config.get("execution_provenance") or {}).get("campaign_record")))
+
+
+def ordinary_core_receipt(receipt):
+    return isinstance(receipt, dict) and _ordinary_core_record(receipt.get("grant"))
+
+
+def _core_campaign_mode(root):
+    # All initialized Core sections in a campaign keep their original route.
+    # This also prevents adding an ordinary section to a historical Baseline.
+    modes = set()
+    for section in ("baseline", *ADVANCED_GATE_SECTIONS.values()):
+        path = root / "sections" / section / "run.json"
+        try:
+            config = json.loads(path.read_bytes())
+            if not isinstance(config, dict) or not isinstance(config.get("profile"), dict):
+                raise ValueError("missing recorded profile")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError) as exc:
+            raise CoreBaselineAuthorizationError(f"core.authorization: unreadable run identity: {path}") from exc
+        if is_core_real_baseline(config["profile"]):
+            modes.add(ordinary_core_run(config))
+    if len(modes) > 1:
+        raise CoreBaselineAuthorizationError("core.authorization: mixed recorded authorization routes")
+    return modes.pop() if modes else None
+
+
+def _valid_core_authorization(profile, record, observed_at, section, gate_sha256):
+    if _ordinary_core_record(record):
+        return _ordinary_core_valid(profile, record, observed_at, section, gate_sha256)
+    return _core_grant_valid(profile, record, observed_at, section=section, gate_sha256=gate_sha256)
+
+
+def valid_core_baseline_receipt(profile, receipt, *, section="baseline", gate_sha256=None):
+    """Verify recorded authorization at capture time, without reading a live grant."""
+    if not isinstance(receipt, dict):
+        return False
+    try:
+        observed_at = datetime.fromisoformat(receipt["checked_utc"])
+        grant = receipt["grant"]
+        return (observed_at.utcoffset() is not None
+                and _valid_core_authorization(profile, grant, observed_at, section, gate_sha256)
+                and digest(grant) == receipt.get("sha256"))
+    except (KeyError, ValueError, TypeError):
+        return False
+
+
+def valid_core_baseline_intent(profile, admission, intent, *, section="baseline", gate_sha256=None):
+    if not isinstance(intent, dict) or intent.get("accounting") != ATTEMPT_ACCOUNTING:
+        return False
+    checked = intent.get(core_activation_key(section))
+    return (isinstance(checked, dict) and checked.get("sha256") == admission["sha256"]
+            and valid_core_baseline_receipt(profile, {**checked, "grant": admission["grant"]},
+                                           section=section, gate_sha256=gate_sha256))
+
+
+def require_core_baseline_activation(profile, *, expected=None):
+    """Read the active ordinary authorization or preserved qualification grant."""
+    return _require_core_activation(profile, "baseline", None, CORE_BASELINE_ACTIVATION_FILENAME, expected)
+
+
+def require_core_advanced_activation(profile, section, gate_sha256, *, expected=None):
+    if section not in ADVANCED_GATE_SECTIONS.values():
+        _fail("core_advanced.authorization", "unsupported execution section")
+    return _require_core_activation(profile, section, gate_sha256, ACTIVATION_FILENAME, expected)
+
+
+def _require_core_activation(profile, section, gate_sha256, filename, expected):
+    field = core_activation_key(section).removesuffix("_activation") + ".authorization"
+    root = Path(profile["campaign_root"])
+    record = campaign_execution_provenance(root, profile["campaign_id"])
+    if expected is not None:
+        # Already admitted: only the identical receipt remains usable.
+        ordinary = _ordinary_core_record(record) and digest(record) == expected
+    else:
+        ordinary = _core_campaign_mode(root)
+        if ordinary is None:
+            # Retired qualification grants are never a new ordinary route.
+            legacy = any(root.glob(CORE_BASELINE_ACTIVATION_FILENAME.removesuffix(".json") + "*.json")) \
+                or any(root.glob(ACTIVATION_FILENAME.removesuffix(".json") + "*.json"))
+            ordinary = _ordinary_core_record(record) and not legacy
+    grant = record if ordinary else campaign_activation(
+        root, profile["campaign_id"], METHODOLOGY_M3, filename=filename)
+    checked = datetime.now(timezone.utc)
+    if (_ordinary_core_record(grant) != ordinary
+            or not _valid_core_authorization(profile, grant, checked, section, gate_sha256)):
+        source = EXECUTION_PROVENANCE_FILENAME if ordinary else filename
+        raise CoreBaselineAuthorizationError(f"{field}: missing, expired, or mismatched {source}")
+    sha = digest(grant)
+    if expected is not None and sha != expected:
+        raise CoreBaselineAuthorizationError(f"{field}: authorization changed; resume with fresh admission")
+    return {"grant": grant, "sha256": sha, "checked_utc": checked.isoformat()}
+
+
 #: Campaign-scoped execution provenance record (fail-closed prospective
 #: dispatch provenance). Unlike activation it gates no scientific route: it
 #: binds a fresh campaign's declared operator authorization and source
@@ -2000,33 +2256,38 @@ def campaign_execution_provenance(campaign_root, expected_campaign):
     from another campaign never verifies. The source inventory is SUPPLIED
     evidence declared by the author; it is never equality-checked against
     measurement — the run capture separately records the directly measured
-    local on-disk snapshot (runner.observed_inventory). The record is
-    campaign attribution evidence only: it grants no operating permission
-    and replaces no section activation or advancement contract.
+    local on-disk snapshot (runner.observed_inventory). This is attribution
+    unless it contains the scoped ``core_authorization`` used by new ordinary
+    Core runs. Historical records replace no section activation.
     """
     path = Path(campaign_root or "") / EXECUTION_PROVENANCE_FILENAME
     try:
         record = json.loads(path.read_bytes())
     except (OSError, ValueError):
         return None
+    return record if valid_campaign_execution_provenance(record, expected_campaign) else None
+
+
+def valid_campaign_execution_provenance(record, expected_campaign):
+    """Validate the same recorded provenance shape during offline replay."""
     if not isinstance(record, dict) or record.get("schema_version") != 1:
-        return None
+        return False
     if record.get("campaign") != expected_campaign:
-        return None
+        return False
     for key in ("operator", "authorization", "reason", "declared_utc"):
         if not isinstance(record.get(key), str) or not record[key]:
-            return None
+            return False
     try:
         datetime.fromisoformat(record["declared_utc"])
     except ValueError:
-        return None
+        return False
     if "source_inventory" not in record:
-        return None
+        return False
     inventory = record["source_inventory"]
     if inventory is not None:
         if (not isinstance(inventory, dict)
                 or not isinstance(inventory.get("path"), str)
                 or not inventory["path"]
                 or not _HEX64.fullmatch(str(inventory.get("sha256", "")))):
-            return None
-    return record
+            return False
+    return True

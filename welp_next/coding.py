@@ -24,8 +24,11 @@ are FAIL, boundary unavailability is INVALID, transport deadline is
 BUDGET-limited, device events are fatal safety stops.
 """
 import json
+import os
 from pathlib import Path
 import signal
+import subprocess
+import sys
 
 from . import m3, policy, preflight, reporting, runner, store
 
@@ -76,7 +79,99 @@ def load_tasks(methodology=None):
     return fixture, tasks
 
 
-def _advancement_gate(profile, section='coding'):
+def _core_source_evidence(source, recorded, *, replay_root=None):
+    """Offline verification with the implementation recorded by the Baseline."""
+    replay = replay_root if replay_root is not None else os.environ.get('WELP_BASELINE_REPLAY_ROOT')
+    if not replay:
+        return m3.baseline_evidence(source)
+    # Only an operator-selected trusted local extraction, never a path from a
+    # profile or evidence file. Verify its inventory before importing anything.
+    root = Path(replay).resolve()
+    observed = runner.observed_inventory(root / 'welp_next', root / 'fixtures')
+    saved = (recorded.get('execution_provenance') or {}).get('observed_inventory') or {}
+    runner.verify_core_inventory(saved, observed)
+    try:
+        return json.loads(subprocess.check_output([
+            sys.executable, '-I', '-S', '-B', '-c',
+            'import json, sys; sys.path.insert(0, sys.argv[1]); '
+            'from welp_next import m3; print(json.dumps(m3.baseline_evidence(sys.argv[2])))',
+            str(root), str(source)], timeout=120))
+    except (subprocess.SubprocessError, ValueError) as exc:
+        _fail('coding.baseline.replay', f'pinned verifier failed: {exc}')
+
+
+def _core_advancement_gate(profile, section, source, reference, *, replay_root=None):
+    if not policy.is_core_real_baseline(profile):
+        _fail('coding.baseline', '/3 Advanced requires canonical REAL_MODEL evidence')
+    policy.validate_profile(profile, core_baseline=True)
+    baseline = store.section_path(source)
+    manifest = policy.file_sha(baseline / 'manifest.json')
+    if reference is not None and manifest != reference['section_manifest_sha256']:
+        _fail('coding.baseline', 'recorded manifest identity mismatch')
+    config = store.read_json(baseline / 'run.json')
+    recorded = config['profile']
+    if not policy.compatible_profiles(recorded, profile):
+        _fail('coding.baseline', 'incompatible scientific configuration')
+    revision = policy.digest(profile)
+    if source.resolve() == Path(profile['campaign_root']).resolve() and revision != config['profile_revision']:
+        _fail('coding.baseline', 'same-campaign /3 profile revision mismatch')
+    evidence = _core_source_evidence(source, config, replay_root=replay_root)
+    if (evidence['profile_revision'] != policy.digest(recorded)
+            or evidence['manifest_sha256'] != manifest):
+        _fail('coding.baseline', 'verified Baseline binding mismatch')
+    value = m3._decision_record(evidence, {})
+    decisions = value['decisions']
+    decision = decisions['result']['decisions'][section]['standard_eligibility']
+    if decision['decision'] != 'ADVANCE':
+        _fail(f'{section}.advancement', f'{decision["decision"]}; requires a canonical ADVANCE decision')
+    return {'decision': 'ADVANCE', 'reason': decision['reason'], 'exploratory': None,
+            'section': policy.ADVANCED_GATE_SECTIONS[section], 'campaign_id': profile['campaign_id'],
+            'profile_id': profile['profile_id'], 'profile_revision': revision,
+            'baseline': {key: evidence[key] for key in (
+                'campaign_id', 'campaign_root', 'manifest_sha256', 'framework', 'methodology',
+                'fixture_id', 'fixture_version', 'fixture_sha256', 'profile_id', 'profile_revision',
+                'evidence_kind')},
+            'witness_methodology': value['methodology'],
+            'witness_definition_sha256': decisions['definition_sha256'],
+            'witness_decision_sha256': value['decision_sha256']}
+
+
+def _verify_saved_gate(config, gate):
+    if policy.is_core_qualification(config['profile']) and config.get('gate') != gate:
+        _fail('coding.advancement', 'recorded /3 Advanced gate mismatch')
+    if policy.ordinary_core_run(config):
+        verify_ordinary_advanced(config)
+
+
+def verify_ordinary_advanced(config):
+    capture = config['execution_provenance']
+    record = capture['campaign_record']
+    gate = policy.digest(config['gate'])
+    receipt = {'grant': record, 'sha256': policy.digest(record), 'checked_utc': capture['captured_at']}
+    if not policy.valid_core_baseline_receipt(config['profile'], receipt,
+                                              section=config['section'], gate_sha256=gate):
+        _fail('validation.authorization', 'invalid recorded ordinary Advanced authorization')
+    runner.verify_core_inventory(capture['observed_inventory'], runner.observed_inventory())
+
+
+def _require_advanced_execution(profile, section, gate):
+    if policy.is_core_real_baseline(profile):
+        policy.require_core_advanced_activation(profile, section, policy.digest(gate))
+
+
+def _advanced_online(profile, section, gate):
+    if policy.is_core_real_baseline(profile):
+        return preflight.online(profile, advanced_section=section, gate_sha256=policy.digest(gate))
+    return preflight.online(profile)
+
+
+def _advanced_offline(profile):
+    if policy.is_core_qualification(profile):
+        return preflight.offline(profile, core_baseline=True)
+    return preflight.offline(profile)
+
+
+def _advancement_gate(profile, section='coding', *, replay_root=None):
     """Recorded advancement decision for a Model-side advanced section:
     ADVANCE, or EXPLORATORY with its operator attribution. The decision is
     computed from the campaign's finalized baseline — held in the campaign
@@ -86,6 +181,13 @@ def _advancement_gate(profile, section='coding'):
     Everything else blocks before any dispatch."""
     campaign = Path(profile['campaign_root'])
     reference = (profile.get('deployment') or {}).get('reuse_baseline')
+    if reference is not None and (not isinstance(reference, dict)
+                                  or not reference.get('campaign_root')
+                                  or not reference.get('section_manifest_sha256')):
+        _fail('coding.baseline', 'recorded reuse attribution requires campaign_root and section_manifest_sha256')
+    if policy.is_core_qualification(profile):
+        source = campaign if reference is None else Path(reference['campaign_root'])
+        return _core_advancement_gate(profile, section, source, reference, replay_root=replay_root)
     # Recorded HUMAN_DIRECTED/EXPLORATORY authorization for this section
     # (operator attribution from the authorizing handoff). It never fabricates
     # an ADVANCE: the standard eligibility decision is computed unchanged and
@@ -94,10 +196,6 @@ def _advancement_gate(profile, section='coding'):
     exploratory_inputs = ({section: dict(recorded_exploratory)}
                           if isinstance(recorded_exploratory, dict) else None)
     if reference is not None:
-        missing = [key for key in ('campaign_root', 'section_manifest_sha256')
-                   if not reference.get(key)]
-        if missing:
-            _fail('coding.baseline', 'recorded reuse attribution requires ' + str(missing))
         baseline_section = Path(reference['campaign_root']) / 'sections' / 'baseline'
         if policy.file_sha(baseline_section / 'manifest.json') != reference['section_manifest_sha256']:
             _fail('coding.baseline', 'recorded manifest identity mismatch')
@@ -122,7 +220,8 @@ def _advancement_gate(profile, section='coding'):
         authorization = decision.get('exploratory_authorization')
         standard_eligibility = decision.get('standard_eligibility')
     else:
-        value = m3.decisions(campaign, {'exploratory': exploratory_inputs} if exploratory_inputs else None)
+        value = m3.decisions(campaign, {'exploratory': exploratory_inputs} if exploratory_inputs else None,
+                             for_advanced=True)
         decision = value['decisions']['result']['decisions'][section]
         standard = decision['decision']
         reason = decision['reason']
@@ -156,7 +255,6 @@ def _config(config):
 
 
 def plan(profile, config=None):
-    policy.validate_profile(profile)
     config = _config(config)
     methodology = config['methodology']
     if methodology not in METHODOLOGIES:
@@ -168,7 +266,7 @@ def plan(profile, config=None):
               f'{DEFAULT_METHODOLOGY} instead. Finalized {methodology} '
               'sections still verify and report offline.')
     fixture, tasks = load_tasks(methodology)
-    checks = preflight.offline(profile)
+    checks = _advanced_offline(profile)
     gate = _advancement_gate(profile)
     if 'sandbox' in {requirement for task in tasks.values()
                      for requirement in task.get('requires', [])} \
@@ -221,6 +319,7 @@ def run(profile, config=None):
         return status(campaign)
     planned = plan(profile, config)
     identity = _identity(profile, fixture, tasks, planned)
+    _require_advanced_execution(profile, SECTION, planned['gate'])
     with store.locked(campaign):
         if (target / 'run.json').exists():
             saved = store.read_json(target / 'run.json')
@@ -228,6 +327,7 @@ def run(profile, config=None):
                     or saved['fixture_sha256'] != identity['fixture_sha256']
                     or saved.get('methodology') != identity['methodology']):
                 raise policy.CheckError('recovery.coding: changed scientific configuration')
+            _verify_saved_gate(saved, identity['gate'])
         else:
             # Fail-closed prospective execution provenance: a NEW dispatch
             # declares its own campaign provenance; inherited historical
@@ -242,7 +342,7 @@ def run(profile, config=None):
             return status(campaign)
         store.check_preparation(target)
         try:
-            admission = preflight.online(profile)
+            admission = _advanced_online(profile, SECTION, identity['gate'])
         except policy.CheckError as exc:
             failure = dict(getattr(exc, 'evidence', {}))
             failure.update(ok=False, error=str(exc),
@@ -342,7 +442,7 @@ def report_section(campaign):
         config, units = store.inventory(target)
         fixture, tasks = load_tasks(config['methodology'])
         profile = config['profile']
-        plan(profile, {'methodology': config['methodology']})
+        _verify_saved_gate(config, plan(profile, {'methodology': config['methodology']})['gate'])
         summary = status(campaign)
         if summary['remaining_units']:
             raise policy.CheckError('finalization.coding: pending work; resume first')

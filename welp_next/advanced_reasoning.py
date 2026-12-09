@@ -58,10 +58,9 @@ def load_tasks():
 
 
 def plan(profile, config=None):
-    policy.validate_profile(profile)
     config = coding._config(config)
     fixture, tasks = load_tasks()
-    checks = preflight.offline(profile)
+    checks = coding._advanced_offline(profile)
     gate = _advancement_gate(profile)
     return {'section': SECTION, 'methodology': METHODOLOGY,
             'evidence_kind': profile['evidence_kind'],
@@ -108,12 +107,14 @@ def run(profile, config=None):
         return status(campaign)
     planned = plan(profile, config)
     identity = _identity(profile, fixture, tasks, planned)
+    coding._require_advanced_execution(profile, SECTION, planned['gate'])
     with store.locked(campaign):
         if (target / 'run.json').exists():
             saved = store.read_json(target / 'run.json')
             if (not policy.compatible_profiles(saved['profile'], profile)
                     or saved['fixture_sha256'] != identity['fixture_sha256']):
                 raise policy.CheckError('recovery.reasoning: changed scientific configuration')
+            coding._verify_saved_gate(saved, identity['gate'])
         else:
             # Fail-closed prospective execution provenance; see coding.run.
             identity['execution_provenance'] = runner.dispatch_provenance(profile)
@@ -126,7 +127,7 @@ def run(profile, config=None):
             return status(campaign)
         store.check_preparation(target)
         try:
-            admission = preflight.online(profile)
+            admission = coding._advanced_online(profile, SECTION, identity['gate'])
         except policy.CheckError as exc:
             failure = dict(getattr(exc, 'evidence', {}))
             failure.update(ok=False, error=str(exc),
@@ -216,7 +217,7 @@ def report_section(campaign):
         config, units = store.inventory(target)
         fixture, tasks = load_tasks()
         profile = config['profile']
-        plan(profile)
+        coding._verify_saved_gate(config, plan(profile)['gate'])
         summary = status(campaign)
         if summary['remaining_units']:
             raise policy.CheckError('finalization.reasoning: pending work; resume first')

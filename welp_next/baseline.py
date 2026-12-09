@@ -52,13 +52,14 @@ Scientific honesty rules implemented here:
   extractable code block is a deterministic decisive format FAIL.
 Stdlib only; no legacy imports.
 """
+import hashlib
 import json
 import re
 
 from . import context as context_prep
 from . import policy, sandbox, scoring
 from .scorers import (advanced_tools, context_family_a, context_multidocument, helicopterbench,
-                      quality_checks,
+                      quality_checks, quality_contracts,
                       realwork)
 
 FRAMEWORK = policy.FRAMEWORK_M2
@@ -84,6 +85,8 @@ PERFORMANCE_REPETITIONS = 3
 
 _RELIABILITY_RELPATH = "fixtures/reliability/welp-reliability-sample-20-v3.json"
 _QUALITY_RELPATH = "fixtures/quality/welp-quality-screen-12-v1.json"
+_CORE_CONTRACTS_RELPATH = "fixtures/quality/welp-quality-core-contracts-v2.json"
+_CORE_CONTRACTS_SHA256 = "f8f7025d5e3d495923d281f054ff7947822f57755e0e33b1fc37a3adeb5142c6"
 _FAMILY_A_RELPATH = "fixtures/useful_context/family-a.json"
 _MULTIDOC_RELPATH = "fixtures/useful_context/multidocument.json"
 _LINUX_RELPATH = "fixtures/real_work/linux-diagnosis.json"
@@ -265,6 +268,32 @@ def _quality_tasks(*, legacy_quality_order: bool = False) -> list[dict]:
             "quality", _messages("user", spec["prompt"]), check=check,
             answer_budget=spec.get("answer_budget")))
     return tasks
+
+
+def _core_contract_tasks(quality_tasks: list[dict]) -> list[dict]:
+    """Replace the three approved slots using the exact frozen source bytes."""
+    with open(policy.PROJECT_ROOT / _CORE_CONTRACTS_RELPATH, "rb") as handle:
+        data = handle.read()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != _CORE_CONTRACTS_SHA256:
+        raise policy.CheckError("core contracts fixture: source digest mismatch")
+    fixture = json.loads(data)
+    if (fixture.get("fixture_id") != "welp-quality-core-contracts"
+            or fixture.get("version") != "2.0.0"
+            or fixture.get("contract") != "welp-quality-contracts/2"
+            or [spec["id"] for spec in fixture["tasks"]] != ["Q02", "Q04", "Q06"]):
+        raise policy.CheckError("core contracts fixture: source identity mismatch")
+    source = {"kind": "extracted", "path": _CORE_CONTRACTS_RELPATH,
+              "sha256": digest, "fixture_id": fixture["fixture_id"],
+              "version": fixture["version"]}
+    replacements = {
+        spec["id"]: _task(spec["id"], "instruction_following", spec["surface"],
+                          source, "quality_contract_v2",
+                          _messages("user", spec["prompt"]), check=spec["check"],
+                          answer_budget=spec["answer_budget"])
+        for spec in fixture["tasks"]
+    }
+    return [replacements.get(task["id"], task) for task in quality_tasks]
 
 
 def ordered_quality_source(task: dict) -> dict:
@@ -688,28 +717,36 @@ def _performance_tasks() -> list[dict]:
 
 
 def load_fixture(profile: dict, *, legacy_quality_order: bool = False) -> dict:
-    """The complete pinned M2 inventory. Deterministic and profile-independent.
+    """The complete pinned baseline inventory, deterministic and profile-independent.
 
-    Only retained finalized snapshots use the legacy quality representation.
+    Only retained finalized /2 snapshots use the legacy quality representation.
     """
-    if not policy.is_m2(profile):
+    if not policy.is_full_baseline(profile):
         raise policy.CheckError(
-            f"load_fixture: the model-baseline inventory requires the {METHODOLOGY} "
-            "methodology pin, got "
-            f"{(profile.get('framework') or {}).get('methodology')!r}")
+            "load_fixture: the model-baseline inventory requires a supported methodology "
+            f"pin, got {(profile.get('framework') or {}).get('methodology')!r}")
+    policy.require_core_qualification(profile, core_baseline=True)
+    methodology = profile["framework"]["methodology"]
+    is_m3 = methodology == policy.METHODOLOGY_M3
+    if is_m3 and legacy_quality_order:
+        raise policy.CheckError("load_fixture: legacy quality order is only available for /2")
+    quality_tasks = _quality_tasks(legacy_quality_order=legacy_quality_order)
+    if is_m3:
+        quality_tasks = _core_contract_tasks(quality_tasks)
     sections = (
-        _quality_tasks(legacy_quality_order=legacy_quality_order)
+        quality_tasks
         + _authored_instruction_tasks() + [_multi_turn_task()]
         + _reasoning_tasks() + _coding_tasks() + _structured_output_tasks()
         + _reliability_tasks() + _context_tasks() + _tool_tasks()
         + _performance_tasks())
     _validate_inventory(sections)
     return {
-        "fixture_id": FIXTURE_ID,
-        "version": FIXTURE_VERSION,
+        "fixture_id": "welp-model-baseline-3" if is_m3 else FIXTURE_ID,
+        "version": "3.0.0" if is_m3 else FIXTURE_VERSION,
         "framework": FRAMEWORK,
-        "methodology": METHODOLOGY,
-        "status": f"FROZEN BEFORE OUTPUTS {FROZEN_BEFORE_OUTPUTS}",
+        "methodology": methodology,
+        "status": ("FROZEN BEFORE SOFTWARE_TEST QUALIFICATION" if is_m3
+                   else f"FROZEN BEFORE OUTPUTS {FROZEN_BEFORE_OUTPUTS}"),
         "totals": {"tasks": TOTAL_TASKS, "measurements": TOTAL_MEASUREMENTS},
         "categories": {name: sum(1 for t in sections if t["category"] == name)
                        for name in CATEGORIES},
@@ -933,6 +970,18 @@ def _score_quality(task, content, response):
     check_pass = quality_checks.evaluate_check(task["check"], content)
     return {"_facets": _facets_for("PASS" if check_pass else "FAIL"),
             "semantic": "PASS" if check_pass else "FAIL", "check_pass": check_pass}
+
+
+@_scorer("quality_contract_v2")
+def _score_quality_contract_v2(task, content, response):
+    check = task["check"]
+    if {"ordered_json_object": "Q02", "source_quantity": "Q04",
+            "gas_name": "Q06"}.get(check.get("method")) != task["id"]:
+        raise ValueError("quality_contract_v2: check does not match task identity")
+    check_pass, diagnostics = quality_contracts.evaluate(check, content)
+    return {"_facets": _facets_for("PASS" if check_pass else "FAIL"),
+            "semantic": "PASS" if check_pass else "FAIL", "check_pass": check_pass,
+            "diagnostics": diagnostics}
 
 
 @_scorer("probe")

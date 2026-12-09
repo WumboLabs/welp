@@ -330,6 +330,31 @@ games, manifests, human reviews and gameplay videos are preserved verbatim.
 Publication-side acceptance-subset semantics are documented in §9.3 and
 `docs/publication.md`; the future Build/Play direction is §12 item 6.
 
+**Core revision (`model-baseline/3`).** WELP v1.5.0 defaults new ordinary
+Core profiles to `model-baseline/3` when no methodology is supplied. The
+software release, framework protocol (`welp/1.0.0-alpha-m2`), methodology,
+and assembled `welp-model-baseline-3` fixture version `3.0.0` are distinct.
+The [three-row source fixture](fixtures/quality/welp-quality-core-contracts-v2.json)
+replaces Q02, Q04 and Q06 under `welp-quality-contracts/2`; the other 58
+task objects, admission, budgets and repetitions are unchanged. This is a
+reproducible, deployment-scoped diagnostic, not a comprehensive measure of
+general model capability. Explicit `/2` is supported, including its original
+SCI-01 attribution. Existing campaigns retain the recorded methodology,
+fixture and implementation; they are never migrated by a default.
+
+Offline planning needs no endpoint or operating authority. Ordinary `/3`
+dispatch adds a time-bounded scope to the existing `campaign-provenance.json`
+operator record. The scope binds the exact campaign, profile revision and
+section; `/3` admission still binds its accepted scientific fixture. Advanced
+requires the verified standard `ADVANCE` witness and exact gate digest.
+The same authority is checked before native admission and around each durable
+generation intent. This does not replace native geometry, host safeguards,
+or operating permission. Qualification-era runs retain their separate stored
+authorization route, and offline replay needs no live grant. See
+[ordinary Core](README.md#ordinary-model-baseline3) and [publication](docs/publication.md).
+No change to `capability-witness/2`, scored Agentic eligibility, separate
+Runtime Performance or HelicopterBench.
+
 ### 4.2 Advancement decisions
 
 **WELP tooling applies the predefined scientific eligibility rules; the
@@ -2023,6 +2048,44 @@ and Advanced Coding corrections (§3.4, §4.7), ordered-check errata (§6.3,
 definition-bound review (§5.1). It does not recalculate or republish any
 historical evaluation.
 
+### 11.1 Consolidated Core (`model-baseline/3`) source-release qualification
+
+The historical rule above remains the rule for the previously accepted `/2`
+release records. For consolidated Core, qualify the framework independently of
+whether the evaluated models perform well:
+
+- **Baseline:** independently reconstruct finalized, canonical REAL_MODEL
+  `/3` Baselines from at least three distinct deployments under their recorded
+  framework, fixture, implementation and evidence bindings. Repeated campaigns
+  of the same model artifact do not count twice; scientific diversity is
+  reviewed by the owner. Keep `COMPLETED_PARTIAL` distinct from `COMPLETED`.
+- **Witness:** reproduce each deployment's recorded `capability-witness/2`
+  decision from its unmodified canonical evidence. `ADVANCE`, `NOT_ELIGIBLE`,
+  `DEFERRED` and `NOT_APPLICABLE` qualify decision behavior, not section
+  execution. No favorable model outcome is a release prerequisite.
+- **Representative Advanced execution:** replay definitive finalized Advanced
+  work on at least two distinct eligible deployments and two distinct routes.
+  Bind the recorded standard `ADVANCE` gate to its verified cohort Baseline and
+  witness. A valid FAIL counts as execution; a plan, advisory decision,
+  exploratory substitution or technical non-dispatch does not. This is not
+  blanket qualification of all Advanced methodologies.
+- **Limitations:** reject unaccounted technical gaps. For this qualification
+  only, the owner reviewed the specific canonical coding sandbox pre-launch
+  failures and the sealed supplemental results from the same retained
+  outputs. The operator record binds each accepted receipt to its Baseline
+  manifest, exact selected original attempt and profile. The six canonical
+  `INVALID / EXECUTION_FAILURE` outcomes remain invalid; supplemental outcomes
+  neither enter canonical totals nor feed witness reconstruction.
+
+Use `welp validate --qualification <operator-reviewed-record.json>` for this
+offline gate; `validate --campaign` retains campaign validation and historical
+aggregation. The operational acceptance matrix and final-source CPU regression
+remain separate release controls. Source qualification does not authorize
+execution, certify construct validity, waive individual result acceptance,
+or remove a private hold. Stable promotion and publication require their
+own authorization.
+
+
 ## 12. Open calibration items (bounded future work — no values invented here)
 
 1. **Advanced-section eligibility:** §10's diagnostic `capability-witness/2`
@@ -2057,6 +2120,39 @@ historical evaluation.
    credited as build skill. No universal Build+Play total is authorized.
    Future scoring methods require prospective scientific approval;
    existing historical results retain their original methodology pins.
+
+### 12.1 Scientific development roadmap (after v1.5.0)
+
+The independent pre-release research review supported evidence integrity,
+historical reconstruction, deployment attribution and the distinction
+between scientific negatives, limits and technical failures. It did not
+inspect the complete local Development implementation. Its findings do not
+establish construct or practical predictive validity. The qualified runner
+and historically preserved evidence are separate from these scientific
+questions.
+
+**Measurement validity**
+
+1. Align each measured construct with the actual public claim.
+2. Test targeted prompt and format robustness against within-condition variation.
+3. Calibrate subjective reviewers against independently attributed human judgments.
+4. Document contamination risk and qualify fresh shadow evaluations.
+5. Design and qualify Text Core separately from the existing fixed inventory.
+
+**Practical validity**
+
+6. Test predictive validity against independent practical work.
+7. Characterize factuality, abstention and behavioral uncertainty.
+8. Measure deployment stability and drift under controlled changes.
+9. Improve ecological Coding, stateful Tool Use and practical context utilization.
+
+**Advanced expansion**
+
+10. Calibrate full Advanced coverage before subsequent specialist qualification.
+
+Retained external construct pilots, paired robustness observations, and
+deferred calibration/design materials are starting evidence, not completed
+validation of the roadmap. None of these items is implemented by the release.
 
 ---
 

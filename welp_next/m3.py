@@ -69,43 +69,84 @@ def section_path(campaign, section):
     return Path(campaign) / 'sections' / section
 
 
+def _core_witness_source(campaign, section, config, fixture):
+    """Verify the source of already reconstructed /3 evidence, without a live grant."""
+    profile = config['profile']
+    framework = profile['framework']
+    if (profile['evidence_kind'] != 'REAL_MODEL'
+            or framework['version'] != policy.FRAMEWORK_M2
+            or config.get('methodology') != policy.METHODOLOGY_M3
+            or (fixture['fixture_id'], fixture['version']) != ('welp-model-baseline-3', '3.0.0')
+            or config['fixture_sha256'] != policy.CORE_BASELINE_FIXTURE_SHA256):
+        raise policy.CheckError('progression.baseline: /3 witnesses require exact finalized REAL_MODEL Baseline evidence')
+    source = Path(campaign).resolve()
+    campaign_id = profile['campaign_id']
+    if (source != Path(profile['campaign_root']).resolve()
+            or source.parts[-5:] != ('research', 'model-evaluations', profile['model']['model_key'],
+                                     'campaign-groups', campaign_id)
+            or section.resolve() != source / 'sections' / 'baseline'):
+        raise policy.CheckError('progression.campaign: /3 baseline is not at its recorded canonical source')
+    # Replay already verified each attempt's configuration and revision. The
+    # witness source must also own the attempts, not just match their settings.
+    for attempt in store.read_json(section / 'validation.json')['checked_attempts']:
+        measured = store.read_json(section / 'evidence' / attempt / 'conditions.json')['profile']
+        if (measured['campaign_id'] != campaign_id
+                or Path(measured['campaign_root']).resolve() != source
+                or measured['profile_id'] != profile['profile_id']):
+            raise policy.CheckError('progression.campaign: /3 attempt belongs to a different campaign or profile')
+    return {'campaign_id': campaign_id, 'campaign_root': str(source), 'framework': framework['version'],
+            'fixture_id': fixture['fixture_id'], 'fixture_version': fixture['version']}
+
+
 def baseline_evidence(campaign, profile=None):
     section = store.section_path(campaign)
     config, model = reporting.finalized_model_evidence(section)
-    if profile is not None and not policy.compatible_profiles(config['profile'], profile):
+    recorded = config['profile']
+    fixture = store.read_json(section / 'fixture.json')
+    core = policy.is_core_qualification(recorded)
+    source = _core_witness_source(campaign, section, config, fixture) if core else {}
+    if profile is not None and (
+            policy.digest(profile) != config['profile_revision'] if core
+            else not policy.compatible_profiles(recorded, profile)):
         raise policy.CheckError('progression.profile: baseline uses a different qualified profile')
     summary = runner.status(campaign)
     if summary['state'] not in ('COMPLETED', 'COMPLETED_PARTIAL'):
         raise policy.CheckError('progression.baseline: baseline is not finalized')
-    return {'profile_id': config['profile']['profile_id'],
+    return {**source, 'profile_id': recorded['profile_id'],
             'profile_revision': config['profile_revision'],
-            'evidence_kind': config['profile']['evidence_kind'],
+            'evidence_kind': recorded['evidence_kind'],
             'manifest_sha256': policy.file_sha(section / 'manifest.json'),
-            'methodology': config['profile']['framework']['methodology'],
+            'methodology': recorded['framework']['methodology'],
             'fixture_sha256': config['fixture_sha256'],
-            'task_categories': {task['id']: task['category'] for task in
-                store.read_json(section / 'fixture.json')['tasks']},
+            'task_categories': {task['id']: task['category'] for task in fixture['tasks']},
             'effective_scores': model['effective_scores'],
             'coverage': model['coverage']}
 
 
-def decisions(campaign, inputs=None, *, persist=False):
-    from . import advancement
+def decisions(campaign, inputs=None, *, persist=False, for_advanced=False):
     if inputs is None:
         inputs = {}
     allowed = {'rule_version', 'priorities', 'remaining_budget', 'exploratory'}
     if not isinstance(inputs, dict) or set(inputs) - allowed:
         raise policy.CheckError('advancement.inputs: caller rules, acceptance and prerequisites are not authority')
     evidence = baseline_evidence(campaign)
-    value = {'methodology': advancement.WITNESS_VERSION, 'baseline': evidence,
-             'inputs': inputs,
-             'decisions': advancement.bound_decisions(evidence, **inputs)}
-    value['decision_sha256'] = policy.digest(value)
+    if for_advanced and evidence['methodology'] == policy.METHODOLOGY_M3:
+        raise policy.CheckError('coding.baseline: /3 witness decisions do not authorize Advanced dispatch')
+    value = _decision_record(evidence, inputs)
     if persist:
         with store.locked(campaign):
             path = Path(campaign) / 'decisions' / (value['decision_sha256'] + '.json')
             reporting.ensure_json(path, value)
         value = dict(value, evidence_path=str(path))
+    return value
+
+
+def _decision_record(evidence, inputs):
+    from . import advancement
+    value = {'methodology': advancement.WITNESS_VERSION, 'baseline': evidence,
+             'inputs': inputs,
+             'decisions': advancement.bound_decisions(evidence, **inputs)}
+    value['decision_sha256'] = policy.digest(value)
     return value
 
 
@@ -143,6 +184,8 @@ def _config(config, section, *, version=None):
 
 
 def _progression(campaign, profile, section, methodology=METHODOLOGY):
+    if policy.is_core_qualification(profile):
+        raise policy.CheckError('progression.baseline: /3 witness decisions do not authorize Agentic progression')
     baseline = baseline_evidence(campaign, profile)
     if section == 'agentic':
         ready = section_path(campaign, 'agentic-readiness')

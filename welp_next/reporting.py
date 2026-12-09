@@ -6,6 +6,149 @@ from . import policy, preflight, store
 from .runner import assess_response, request_body, software_identity, status
 
 
+def _exchange_projection(exchange, task):
+    """Describe retained wire evidence without inferring missing observations."""
+    from . import scoring
+    from .runner import reconstruct_response
+    conditions = exchange['conditions']
+    recon = reconstruct_response(exchange['raw'], bool(exchange['request'].get('stream')))
+    envelope = recon['envelope']
+    parts = scoring._envelope_parts(envelope, strict=True)
+    observable = (parts is not None
+                  and isinstance(conditions.get('http_status'), int)
+                  and 200 <= conditions['http_status'] < 300)
+    attributable = (observable and recon['complete']
+                    and not conditions.get('transport_error')
+                    and not conditions.get('client_deadline_exhausted'))
+    message = None
+    if parts is not None:
+        message = envelope['choices'][0]['message']
+    repeating = task.get('repetitions', 1) > 1
+    precursor = (not exchange['final']
+                 or (task.get('followups') and
+                     exchange['index'] <= len(task['followups']))
+                 or bool(message and message.get('tool_calls')))
+    role = 'repeat' if repeating else ('precursor' if precursor else 'final_answer')
+    content = message.get('content') if message is not None else None
+    if not observable:
+        visibility = 'UNOBSERVABLE'
+    elif content is None or (recon['streaming'] and not recon['has_content_delta']):
+        visibility = 'NO_VISIBLE_CONTENT'
+    elif not content:
+        visibility = 'EMPTY'
+    elif content.strip():
+        visibility = 'SUBSTANTIVE'
+    else:
+        visibility = 'WHITESPACE'
+    timings = conditions.get('timings') or {}
+    return {
+        'index': exchange['index'], 'role': role,
+        'response_evidence': exchange['prefix'] + 'response.raw',
+        'http_status': conditions.get('http_status'),
+        'transport_error': conditions.get('transport_error'),
+        'client_deadline_exhausted': conditions.get('client_deadline_exhausted'),
+        'attributable_return': attributable,
+        'return_completed': attributable and recon['finish_reason'] in ('stop', 'tool_calls', 'length'),
+        'finish_reason': recon['finish_reason'],
+        'visible_content': visibility,
+        'usage': timings.get('usage'), 'usage_source': timings.get('usage_source'),
+        'native_timings': timings.get('native_timings'),
+        'elapsed_seconds': conditions.get('elapsed_seconds'),
+        'first_byte_seconds': timings.get('first_byte_seconds'),
+        'ttft_seconds': timings.get('ttft_seconds'),
+        'timing_scope': 'client exchange',
+    }
+
+
+def _core_projection(section, config, fixture, units, effective, coverage):
+    """Prospective /3 projection over the independently verified attempt data."""
+    from .runner import attempt_exchanges
+    section = Path(section)
+    unit_rows = []
+    counts = {'planned': len(fixture['tasks']), 'applicable': 0, 'attempted': 0,
+              'valid': 0, 'definitive': 0, 'pass': 0, 'fail': 0,
+              'invalid': 0, 'budget_limited': 0}
+    exchanges = {'observed': 0, 'attributable_returns': 0, 'completed_returns': 0,
+                 'substantive': 0, 'empty': 0, 'whitespace': 0, 'no_visible_content': 0,
+                 'unobservable': 0, 'final_answer': 0, 'precursor': 0, 'repeat': 0}
+    planned_samples = sum(task.get('repetitions', 1) for task in fixture['tasks'])
+    applicable_samples = 0
+    for task in fixture['tasks']:
+        uid = task['id']
+        applicable, exclusion = policy.task_applicability(config['profile'], task)
+        rows = units.get(uid, [])
+        score = effective.get(uid)
+        resolved = policy.resolved_attempt(rows)
+        counts['applicable'] += int(applicable)
+        applicable_samples += task.get('repetitions', 1) if applicable else 0
+        # An uncertain send with a durable intent is attempted; preparation
+        # without dispatch is not a model attempt.
+        attempted = False
+        counts['valid'] += int(bool(resolved and resolved.get('execution') == 'VALID'))
+        outcome = score.get('outcome') if score else None
+        counts['definitive'] += int(outcome in ('PASS', 'FAIL'))
+        counts['pass'] += int(outcome == 'PASS')
+        counts['fail'] += int(outcome == 'FAIL')
+        counts['invalid'] += int(bool(resolved and resolved.get('execution') == 'INVALID'))
+        counts['budget_limited'] += int(bool(score and score.get('reason') in
+                                             ('BUDGET_LIMITED', 'CEILING_EXHAUSTED')))
+        attempts = []
+        for row in rows:
+            path = Path(row['path'])
+            if not row.get('finalized'):
+                attempted = attempted or any(path.glob('generation-*-intent.json'))
+                attempts.append({'attempt_id': row['attempt_id'], 'state': 'INTERRUPTED_OR_UNCERTAIN_SEND',
+                                 'exchanges': None})
+                continue
+            conditions = store.read_json(path / 'conditions.json')
+            if conditions.get('request_sent') is False:
+                attempts.append({'attempt_id': row['attempt_id'], 'state': 'PREPARATION_FAILURE',
+                                 'exchanges': []})
+                continue
+            attempted = True
+            repeating = task.get('repetitions', 1) > 1
+            samples = attempt_exchanges(path, 'repeat' if repeating else 'turn')
+            projected = []
+            for sample in samples:
+                item = _exchange_projection(sample, task)
+                projected.append(item)
+                exchanges['observed'] += 1
+                exchanges[item['role']] += 1
+                exchanges['attributable_returns'] += int(item['attributable_return'])
+                exchanges['completed_returns'] += int(item['return_completed'])
+                exchanges[item['visible_content'].lower()] += 1
+            attempts.append({'attempt_id': row['attempt_id'], 'state': 'FINALIZED',
+                             'evidence': f'evidence/{uid}/{row["attempt_id"]}/',
+                             'execution': row.get('execution'), 'completion': row.get('completion'),
+                             'scoring': row.get('scoring'), 'limits': row.get('limits'),
+                             'outcome': row.get('outcome'), 'reason': row.get('reason'),
+                             'exchanges': projected})
+        counts['attempted'] += int(attempted)
+        record = score.get('record') if score else None
+        unit_rows.append({'unit_id': uid, 'category': task['category'], 'applicable': applicable,
+                          'exclusion_reason': None if applicable else exclusion,
+                          'execution': score.get('execution') if score else None,
+                          'completion': score.get('completion') if score else None,
+                          'scoring': score.get('scoring') if score else None,
+                          'limits': score.get('limits') if score else None,
+                          'outcome': outcome, 'reason': score.get('reason') if score else None,
+                          'diagnostics': record.get('diagnostics') if isinstance(record, dict) else None,
+                          'attempts': attempts})
+    capability_categories = [row for name, row in coverage['categories'].items()
+                             if name != 'performance']
+    capabilities = {k: sum(row[k] for row in capability_categories)
+                    for k in ('applicable', 'scored', 'pass', 'fail')}
+    capabilities['pass_per_definitive'] = (capabilities['pass'] / capabilities['scored']
+                                          if capabilities['scored'] else None)
+    capabilities['pass_per_applicable'] = (capabilities['pass'] / capabilities['applicable']
+                                          if capabilities['applicable'] else None)
+    return {'methodology': policy.METHODOLOGY_M3, 'units': counts,
+            'capabilities': capabilities,
+            'declared_response_samples': {'planned': planned_samples, 'applicable': applicable_samples},
+            'exchanges': exchanges, 'preparation_failures': store.preparation_failures(section),
+            'unit_details': unit_rows}
+
+
 def model_summary(section):
     """Independently derived M2 coverage, with effective reviews separated."""
     from . import observation, review
@@ -49,12 +192,15 @@ def model_summary(section):
                                 'timings': observed.get('timings') or {},
                                 'memory_evidence': [str(path / name) for name in memory],
                                 'evidence': str(path / (sample['prefix'] + 'conditions.json'))})
-    return {'coverage': coverage, 'effective_scores': effective,
-            'performance': performance, 'classification': None,
-            'memory': {'sampled_vram_used_max_bytes': max(vram_samples) if vram_samples else 'UNKNOWN',
-                       'sampled_host_available_min_bytes': min(host_samples) if host_samples else 'UNKNOWN'},
-            'classification_reason': 'Readiness and advancement thresholds are not calibrated',
-            'technical_context_capacity': config['profile']['runtime']['context_capacity']}
+    result = {'coverage': coverage, 'effective_scores': effective,
+              'performance': performance, 'classification': None,
+              'memory': {'sampled_vram_used_max_bytes': max(vram_samples) if vram_samples else 'UNKNOWN',
+                         'sampled_host_available_min_bytes': min(host_samples) if host_samples else 'UNKNOWN'},
+              'classification_reason': 'Readiness and advancement thresholds are not calibrated',
+              'technical_context_capacity': config['profile']['runtime']['context_capacity']}
+    if policy.is_core_qualification(config['profile']):
+        result['operational_projection'] = _core_projection(section, config, fixture, units, effective, coverage)
+    return result
 
 
 def model_text(summary, config, model):
@@ -126,6 +272,31 @@ def model_text(summary, config, model):
               json.dumps(coverage, indent=2, sort_keys=True), '```', '',
               '## Qualified deployment', '', '```json',
               json.dumps(profile, indent=2, sort_keys=True), '```', '']
+    if policy.is_core_qualification(profile):
+        lines[lines.index('- Publication, runtime optimization, advanced sections and legacy cutover are outside M2.')] = \
+            '- Publication, runtime optimization and advanced sections are separate from this qualification.'
+    if policy.is_core_qualification(profile):
+        projection = model['operational_projection']
+        counts = projection['units']
+        capabilities = projection['capabilities']
+        lines += ['## Prospective Core operational projection', '',
+                  f"Methodology: `{projection['methodology']}`. Units: "
+                  f"planned {counts['planned']}, applicable {counts['applicable']}, "
+                  f"attempted {counts['attempted']}, valid {counts['valid']}, "
+                  f"definitive {counts['definitive']} (including performance sanity); "
+                  f"invalid {counts['invalid']}, budget/ceiling limited {counts['budget_limited']}.",
+                  f"Capability PASS/(PASS+FAIL): {capabilities['pass_per_definitive']}; "
+                  f"PASS/applicable: {capabilities['pass_per_applicable']}. "
+                  'The first is conditional on definitive capability scores; the second uses all '
+                  'applicable capability identities. Neither includes performance sanity.',
+                  'Declared response samples and observed exchanges have separate denominators; '
+                  'precursor exchanges, final answers and independent repeats are not interchangeable.',
+                  'Availability describes the retained wire evidence, not inferred or recovered text. '
+                  'Missing usage and timing are null or UNKNOWN, never zero. First-byte time is not TTFT; '
+                  'client TTFT may include reasoning or tool deltas, not necessarily usable answer text.',
+                  'Task-local diagnostics are not a second score; null means not determined.', '',
+                  '```json', json.dumps(projection, indent=2, sort_keys=True), '```', '']
+
     return '\n'.join(lines)
 
 def verify_manifest(section):
@@ -164,21 +335,19 @@ def validate(section):
 
 
 def finalized_model_evidence(section):
-    """Reuse finalized M2 science after additive framework changes.
+    """Reconstruct finalized complete-baseline evidence and its sealed receipts.
 
-    The sealed prior validation remains attribution to its recorded software.
-    Reconstruct original requests, responses, scores and reviews using the
-    unchanged M2 predicates; never trust the cached coverage or caller claims.
-    This does not authorize execution/resumption under different software.
+    Historical M2 retains its original scientific and serialization contract;
+    prospective Core qualification uses its own pinned fixture and records.
     """
     section = Path(section)
     verify_manifest(section)
     config = store.read_json(section / 'run.json')
     receipt = store.read_json(section / 'validation.json')
-    if (not policy.is_m2(config['profile'])
+    if (not policy.is_full_baseline(config['profile'])
             or receipt.get('disposition') != 'PASS'
             or receipt.get('evidence_kind') != config['profile']['evidence_kind']):
-        raise policy.CheckError('advancement.baseline: finalized validated M2 required')
+        raise policy.CheckError('advancement.baseline: finalized validated complete baseline required')
     reconstructed = _validate(section, recorded_finalized=True)
     if reconstructed != receipt:
         raise policy.CheckError('advancement.baseline: validation receipt does not reproduce')
@@ -193,18 +362,22 @@ def _validate(section, *, recorded_finalized):
     section = Path(section)
     config, units = store.inventory(section)
     profile = store.read_json(section / 'profile.json')
-    policy.validate_profile(profile)
+    policy.validate_profile(profile, core_baseline=True)
     fixture = store.read_json(section / 'fixture.json')
     if config['profile'] != profile or policy.digest(profile) != config['profile_revision']:
         raise policy.CheckError('validation.profile: snapshot/revision mismatch')
     if policy.digest(fixture) != config['fixture_sha256']:
         raise policy.CheckError('validation.fixture: changed')
     tasks = {t['id']: t for t in fixture['tasks']}
-    if policy.is_m2(profile):
-        from . import baseline
-        if fixture != baseline.load_fixture(profile) and not (
-                recorded_finalized and fixture == baseline.load_fixture(profile, legacy_quality_order=True)):
-            raise policy.CheckError('validation.fixture: differs from pinned M2 inventory')
+    if policy.is_full_baseline(profile):
+        if policy.is_core_qualification(profile):
+            from .runner import validate_core_run
+            validate_core_run(config, fixture)
+        else:
+            from . import baseline
+            if fixture != baseline.load_fixture(profile) and not (
+                    recorded_finalized and fixture == baseline.load_fixture(profile, legacy_quality_order=True)):
+                raise policy.CheckError('validation.fixture: differs from pinned M2 inventory')
         expected_ids = [uid for uid, task in tasks.items() if policy.task_applicability(profile, task)[0]]
         excluded = {uid: policy.task_applicability(profile, task)[1]
                     for uid, task in tasks.items() if uid not in expected_ids}
@@ -213,6 +386,8 @@ def _validate(section, *, recorded_finalized):
     elif list(tasks) != config['unit_ids'] or len(tasks) != 20:
         raise policy.CheckError('validation.plan: expected exact 20-unit fixture')
     checked = []
+    core_real = policy.is_core_real_baseline(profile)
+    admissions = {policy.digest(a) for a in store.admission_records(section)} if core_real else set()
     for uid, rows in units.items():
         valid_seen = False
         for row in rows:
@@ -223,8 +398,10 @@ def _validate(section, *, recorded_finalized):
             path = Path(row['path'])
             conditions = store.read_json(path / 'conditions.json')
             attempt_profile = policy.recorded_profile(config, conditions)
+            if core_real and policy.digest(conditions['preflight']) not in admissions:
+                raise policy.CheckError(f'validation.authorization: admission not retained {uid}')
             request = store.read_json(path / 'request.json')
-            if policy.is_m2(attempt_profile):
+            if policy.is_full_baseline(attempt_profile):
                 validate_prepared_request(attempt_profile, tasks[uid], path, request)
             elif request != request_body(attempt_profile, tasks[uid]):
                 raise policy.CheckError(f'validation.request: differs from pinned task/config {uid}')
@@ -237,7 +414,7 @@ def _validate(section, *, recorded_finalized):
                 raise policy.CheckError(f'validation.conditions: mismatched attribution {uid}')
             policy.validate_echo(attempt_profile, conditions['preflight']['echo'])
             raw = (path / 'response.raw').read_bytes()
-            if policy.is_m2(profile):
+            if policy.is_full_baseline(profile):
                 from .runner import replay_attempt
                 expected, fatal = replay_attempt(attempt_profile, tasks[uid], path)
             else:
@@ -246,9 +423,11 @@ def _validate(section, *, recorded_finalized):
                     timed_out=conditions.get('client_deadline_exhausted', False))
             if fatal != conditions.get('fatal_device_condition'):
                 raise policy.CheckError(f'validation.safety: false fatal-condition attribution {uid}')
-            scientific = {k: v for k, v in row.items() if k not in
-                          ('unit_id', 'attempt_id', 'profile_revision', 'profile_id',
-                           'evidence_kind', 'finalized', 'path')}
+            attribution = {'unit_id', 'attempt_id', 'profile_revision', 'profile_id',
+                           'evidence_kind', 'finalized', 'path'}
+            if core_real:
+                attribution.update(('methodology', 'core_baseline_activation_sha256'))
+            scientific = {k: v for k, v in row.items() if k not in attribution}
             if scientific != expected:
                 raise policy.CheckError(f'validation.scoring: does not reproduce {uid}/{path.name}')
             valid_seen = row['execution'] == 'VALID'
@@ -256,10 +435,14 @@ def _validate(section, *, recorded_finalized):
     summary = status(section.parents[1])
     if not summary['finalizable']:
         raise policy.CheckError('validation.section: INTERRUPTED; resume before finalization')
-    return {'disposition': 'PASS', 'basis': 'independent offline reconstruction',
-            'evidence_kind': profile['evidence_kind'], 'scope': config['scope'],
-            'checked_attempts': checked, 'state': summary['state'],
-            'resolved_attempts': {r['unit_id']: r['resolved_attempt'] for r in summary['units']}}
+    receipt = {'disposition': 'PASS', 'basis': 'independent offline reconstruction',
+               'evidence_kind': profile['evidence_kind'], 'scope': config['scope'],
+               'checked_attempts': checked, 'state': summary['state'],
+               'resolved_attempts': {r['unit_id']: r['resolved_attempt'] for r in summary['units']}}
+    if core_real:
+        receipt.update(methodology=config['methodology'], fixture_sha256=config['fixture_sha256'],
+                       core_baseline_activation_sha256=config['core_baseline_activation']['sha256'])
+    return receipt
 
 
 def section_text(summary, config):
@@ -320,7 +503,7 @@ def report_section(campaign, reviews=None):
         result = validate(section)
         config, _ = store.inventory(section)
         summary = status(campaign)
-        if policy.is_m2(config['profile']):
+        if policy.is_full_baseline(config['profile']):
             model = model_summary(section)
             ensure_json(section / 'model-summary.json', model)
             text = model_text(summary, config, model).encode()
@@ -393,7 +576,7 @@ def report_campaign(campaign):
                 'Agentic: NOT_TESTED (independent; not a negative Model input).\n\n'
                 f"Finalized section: [SECTION-REPORT.md](sections/baseline/SECTION-REPORT.md)\n\n"
                 f"State: {summary['state']}; validation PASS.\n")
-        m2 = policy.is_m2(config['profile'])
+        m2 = policy.is_full_baseline(config['profile'])
         if m2:
             text = (section / 'SECTION-REPORT.md').read_text().replace(
                 '](evidence/', '](sections/baseline/evidence/')

@@ -27,13 +27,43 @@ def _now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def load_profile(path):
+def load_profile(path, *, core_baseline=False, section="baseline"):
     try:
         profile = json.loads(Path(path).read_bytes())
     except (OSError, ValueError, UnicodeDecodeError) as exc:
         raise CheckError(f"profile: cannot read JSON {path}: {exc}") from exc
-    validate_profile(profile)
+    if core_baseline:
+        profile = core_profile(profile, section)
+    validate_profile(profile, core_baseline=core_baseline)
     return profile
+
+
+def core_profile(profile, section="baseline"):
+    """Resolve an omitted methodology at an ordinary Core entry point only."""
+    if not isinstance(profile, dict):
+        return profile
+    framework = profile.get("framework", {})
+    if not isinstance(framework, dict) or "methodology" in framework:
+        return profile
+    version, method = policy.FRAMEWORK_M2, policy.METHODOLOGY_M3
+    root = profile.get("campaign_root")
+    if isinstance(root, str) and Path(root).is_absolute():
+        target = Path(root) / "sections" / section
+        snapshots = (target / "run.json", target / "profile.json")
+        if section != "baseline":
+            snapshots += (Path(root) / "sections/baseline/run.json",)
+        for path in snapshots:
+            try:
+                saved = json.loads(path.read_bytes())
+                saved_framework = saved.get("profile", saved)["framework"]
+                version, method = saved_framework["version"], saved_framework["methodology"]
+                break
+            except FileNotFoundError:
+                continue
+            except (OSError, AttributeError, KeyError, TypeError, ValueError) as exc:
+                raise CheckError(f"recovery.profile: unreadable methodology pin: {path}") from exc
+    return {**profile, "framework": {
+        "version": version, **framework, "methodology": method}}
 
 
 def _check(name, status, detail):
@@ -48,8 +78,8 @@ def _fail_closed(evidence):
     raise exc
 
 
-def offline(profile):
-    validate_profile(profile)
+def offline(profile, *, core_baseline=False):
+    validate_profile(profile, core_baseline=core_baseline)
     meter_defects = policy.meter_evidence_defects(profile)
     root = Path(profile["campaign_root"]).resolve()
     if profile["evidence_kind"] == "REAL_MODEL":
@@ -123,13 +153,23 @@ def _http_get_json(url, data=None):
     return status, parsed, hashlib.sha256(raw).hexdigest(), len(raw)
 
 
-def online(profile):
-    evidence = offline(profile)
+def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=None):
+    evidence = offline(profile, core_baseline=core_baseline or advanced_section is not None)
+    activation = None
+    if policy.is_core_real_baseline(profile):
+        def check_grant(**kwargs):
+            if advanced_section is None:
+                return policy.require_core_baseline_activation(profile, **kwargs)
+            return policy.require_core_advanced_activation(profile, advanced_section, gate_sha256, **kwargs)
+        activation = check_grant()
+        evidence[policy.core_activation_key(advanced_section or "baseline")] = activation
     evidence["stage"] = "online"
     evidence["contact"]["endpoint"] = True
     base = profile["runtime"]["serve"]["endpoint"].rstrip("/")
     observed = {}
     def metadata(path, payload=None):
+        if activation is not None:
+            check_grant(expected=activation["sha256"])
         status, body, sha, size = _http_get_json(base + path, None if payload is None else policy.canonical(payload))
         observed[path] = {"status": status, "body": body, "raw_sha256": sha, "raw_bytes": size}
         return body

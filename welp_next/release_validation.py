@@ -36,7 +36,25 @@ def _read(path):
     return json.loads(Path(path).read_bytes())
 
 
-def validate_section(campaign_root, section):
+def _advanced_tool_tasks(config, fixture):
+    """Project the recorded fixture through the section's existing task loader.
+
+    Authored rows carry ``user_task`` and tool descriptions. Execution and
+    section finalization use ``advanced_tool_use.load_tasks()``, which renders
+    the messages and native tool schemas actually prepared. The saved fixture
+    must match that pinned fixture and its recorded digest before projection.
+    """
+    from . import advanced_tool_use
+    if config.get('methodology') != advanced_tool_use.METHODOLOGY:
+        raise policy.CheckError('validation.tool_use: methodology binding mismatch')
+    pinned, tasks = advanced_tool_use.load_tasks()
+    if (policy.digest(fixture) != policy.digest(pinned)
+            or config.get('fixture_sha256') != policy.digest(fixture)):
+        raise policy.CheckError('validation.tool_use: changed fixture')
+    return tasks
+
+
+def validate_section(campaign_root, section, *, baseline_replay_root=None):
     target = Path(campaign_root) / 'sections' / section
     if not target.exists():
         return {'section': section, 'present': False, 'verified': False,
@@ -56,15 +74,43 @@ def validate_section(campaign_root, section):
         if 'gate' in config:
             result['advancement_gate'] = config['gate']
         reference = (config.get('profile') or {}).get('deployment', {}).get('reuse_baseline')
-        if reference and section in ('coding', 'advanced-reasoning',
-                                      'advanced-long-context', 'advanced-tool-use'):
+        advanced = section in policy.ADVANCED_GATE_SECTIONS.values()
+        profile = config.get('profile') or {}
+        if advanced and policy.is_core_qualification(profile) and (
+                config.get('section') != section or config.get('profile_revision') != policy.digest(profile)
+                or Path(profile['campaign_root']).resolve() != Path(campaign_root).resolve()):
+            raise policy.CheckError('validation: /3 Advanced campaign, section or profile binding mismatch')
+        if advanced and (reference or policy.is_core_qualification(profile)):
             from .coding import _advancement_gate
             gate_name = {'advanced-reasoning': 'reasoning',
                          'advanced-long-context': 'long-context',
                          'advanced-tool-use': 'tool-use'}.get(section, section)
-            if _advancement_gate(config['profile'], gate_name) != config.get('gate'):
-                raise policy.CheckError('validation: reused-baseline gate mismatch')
-            result['baseline_reference'] = reference
+            replay = {} if baseline_replay_root is None else {'replay_root': baseline_replay_root}
+            if _advancement_gate(profile, gate_name, **replay) != config.get('gate'):
+                raise policy.CheckError('validation: Advanced/reused-baseline gate mismatch')
+            if policy.ordinary_core_run(config):
+                from .coding import verify_ordinary_advanced
+                verify_ordinary_advanced(config)
+            if reference:
+                result['baseline_reference'] = reference
+    fixture_path = target / 'fixture.json'
+    core_fixture = (section == 'baseline' and fixture_path.exists()
+                    and _read(fixture_path).get('fixture_id') == 'welp-model-baseline-3')
+    if section == 'baseline' and run_json.exists() and (
+            config.get('methodology') == policy.METHODOLOGY_M3
+            or policy.is_core_qualification(config.get('profile') or {})
+            or core_fixture):
+        # The shared verifier reconstructs every full scientific record and
+        # checks the sealed receipt and summary; never replay it a second time.
+        reporting.finalized_model_evidence(target)
+        receipt = store.read_json(target / 'validation.json')
+        result.update(inventory_identities=len(receipt['resolved_attempts']),
+                      evidence_kind=config['profile']['evidence_kind'],
+                      units_replayed=sum(value is not None for value in
+                                         receipt['resolved_attempts'].values()),
+                      technical_not_run_verified=[], replay_failures=[],
+                      state=receipt['state'])
+        return result
     if section in RUNNER_BACKED:
         _, units = store.inventory(target)
         config = _read(run_json)
@@ -80,6 +126,12 @@ def validate_section(campaign_root, section):
                 replay_failures.append(str(exc))
             if terminal_geometry:
                 result['state'] = 'COMPLETED_PARTIAL'
+        tool_tasks = None
+        if section == 'advanced-tool-use':
+            fixture_file = target / 'fixture.json'
+            if not fixture_file.exists():
+                raise policy.CheckError('validation.tool_use: fixture missing')
+            tool_tasks = _advanced_tool_tasks(config, _read(fixture_file))
         replayed = 0
         for uid, rows in units.items():
             resolved = policy.resolved_attempt(rows)
@@ -115,6 +167,8 @@ def validate_section(campaign_root, section):
                 for candidate in fixture.get('tasks', []):
                     if candidate.get('id') == uid:
                         task = candidate
+            if section == 'advanced-tool-use':
+                task = tool_tasks.get(uid)
             if task is None:
                 replay_failures.append(f'{uid}: pinned task missing from fixture')
                 continue
@@ -127,6 +181,9 @@ def validate_section(campaign_root, section):
                     replay_failures.append(f'{uid}: false fatal attribution')
                 elif score['outcome'] != resolved['outcome']:
                     replay_failures.append(f'{uid}: outcome reconstruction mismatch')
+                elif advanced and policy.is_core_qualification(recorded) and any(
+                        resolved.get(key) != value for key, value in score.items() if key != 'replay'):
+                    replay_failures.append(f'{uid}: scientific record reconstruction mismatch')
                 else:
                     if section == 'baseline':
                         finding = scoring_errata.reconstruct(
@@ -229,6 +286,8 @@ def _evaluation_from_record(record):
              if r['section'] in ADVANCEMENT_SECTIONS and r.get('advancement_gate')]
     if not (baseline and baseline.get('verified')):
         return None
+    if baseline.get('methodology') == policy.METHODOLOGY_M3:
+        return None
     return {
         'campaign': record['campaign'],
         'profile_ids': sorted({r.get('profile_id') for r in record['sections']
@@ -240,7 +299,7 @@ def _evaluation_from_record(record):
 
 
 def release_readiness(campaign_roots):
-    """Aggregate §11 readiness over finalized campaigns (no inference)."""
+    """Historical §11 aggregation; /3 uses the separate qualification record."""
     campaigns = [validate_campaign(root) for root in campaign_roots]
     evaluations = []
     for record in campaigns:
@@ -273,3 +332,195 @@ def release_readiness(campaign_roots):
         'distinct_profile_ids': distinct_profiles,
         'rule': ('fail-closed aggregation over the shared predicates only; no new '
                  'scientific rules are defined here (single-authority, SPEC §8.1)')}
+
+
+def _require_qualification(condition, message):
+    if not condition:
+        raise policy.CheckError('release.qualification: ' + message)
+
+
+def _qualification_path(value):
+    _require_qualification(isinstance(value, str) and Path(value).is_absolute(),
+                           'operator record requires absolute local paths')
+    return Path(value).resolve()
+
+
+def _qualified_run(target, accepted):
+    _require_qualification(policy.file_sha(target / 'manifest.json') == accepted['manifest_sha256'],
+                           f'{target}: accepted manifest mismatch')
+    config = _read(target / 'run.json')
+    profile = config['profile']
+    _require_qualification(policy.is_core_real_baseline(profile)
+                           and config['profile_revision'] == accepted['profile_revision']
+                           == policy.digest(profile),
+                           f'{target}: accepted REAL_MODEL profile mismatch')
+    return config
+
+
+def _definitive(score):
+    return (score is not None and score['execution'] == 'VALID'
+            and score['completion'] == 'COMPLETE' and score['outcome'] in ('PASS', 'FAIL'))
+
+
+def _coding_limitation(target, evidence, scores, binding):
+    """Bind one previously reviewed supplemental result, never replace a score."""
+    path = _qualification_path(binding['path'])
+    _require_qualification(policy.file_sha(path) == binding['sha256'],
+                           'supplemental coding receipt digest mismatch')
+    receipt = _read(path)
+    uid = receipt['unit']
+    score = scores.get(uid)
+    _require_qualification(evidence['task_categories'].get(uid) == 'coding'
+                           and score is not None and score['outcome'] == 'INVALID'
+                           and score['reason'] == 'EXECUTION_FAILURE'
+                           and score['execution'] == 'INVALID',
+                           'supplemental coding does not match a canonical execution failure')
+    attempt = score['attempt_id']
+    original = target / 'evidence' / uid / attempt
+    boundary = _read(original / 'sandbox-execution.json')['record']
+    _require_qualification(
+        receipt['scope'] == 'PRIVATE_SUPPLEMENTAL_ONLY'
+        and receipt['campaign'] == evidence['campaign_id']
+        and all(receipt[key] == evidence[key] for key in (
+            'manifest_sha256', 'profile_revision', 'fixture_sha256', 'methodology'))
+        and receipt['attempt'] == attempt and receipt['source']['attempt'] == attempt
+        and receipt['source']['attempt_manifest_sha256'] == policy.file_sha(original / 'attempt.json')
+        and receipt['source']['original_boundary'] == boundary
+        and boundary == {'available': False, 'executed': False,
+                         'reason': 'sandbox execution failed: Exception occurred in preexec_fn.'}
+        and receipt['execution']['executed'] is True and receipt['fatal'] is False
+        and _definitive(receipt['score']),
+        'supplemental coding receipt belongs to different evidence or is not definitive')
+    return {'unit_id': uid, 'attempt_id': attempt, 'canonical_outcome': 'INVALID',
+            'reason': 'EXECUTION_FAILURE', 'supplemental_outcome': receipt['score']['outcome'],
+            'receipt_sha256': binding['sha256']}
+
+
+def _qualified_baseline(root, accepted):
+    from . import coding, m3
+    target = store.section_path(root)
+    config = _qualified_run(target, accepted)
+    evidence = coding._core_source_evidence(
+        root, config, replay_root=_qualification_path(accepted['replay_root']))
+    _require_qualification(evidence['campaign_root'] == str(root)
+                           and evidence['manifest_sha256'] == accepted['manifest_sha256']
+                           and evidence['profile_revision'] == accepted['profile_revision']
+                           and evidence['methodology'] == policy.METHODOLOGY_M3
+                           and evidence['fixture_sha256'] == policy.CORE_BASELINE_FIXTURE_SHA256,
+                           f'{root}: canonical Baseline binding mismatch')
+    decision = m3._decision_record(evidence, {})
+    witness = decision['decision_sha256']
+    _require_qualification(witness == accepted['witness_sha256']
+                           and _read(root / 'decisions' / (witness + '.json')) == decision,
+                           f'{root}: canonical witness decision mismatch')
+    decisions = decision['decisions']['result']['decisions']
+    scores = evidence['effective_scores']
+    categories = evidence['task_categories']
+    _require_qualification(scores.keys() == categories.keys(), f'{root}: incomplete Baseline inventory')
+    limitations = [_coding_limitation(target, evidence, scores, row)
+                   for row in accepted['supplemental_coding']]
+    limited = {row['unit_id'] for row in limitations}
+    gaps = {uid for uid, score in scores.items() if not _definitive(score)}
+    coverage = evidence['coverage']['categories'].values()
+    _require_qualification(len(limited) == len(limitations) and gaps == limited
+                           and {uid for row in coverage for uid in row['missing']} == limited
+                           and not any(row['excluded'] or row['indeterminate']
+                                       or row.get('measurement_gaps') for row in coverage),
+                           f'{root}: duplicate limitations or unaccepted technical coverage gaps')
+    outcomes = {'PASS': 0, 'FAIL': 0, 'INVALID': 0}
+    performance = {}
+    for uid, category in categories.items():
+        score = scores[uid]
+        if category == 'performance':
+            performance[uid] = {key: score[key] for key in ('outcome', 'attempt_id', 'reason')}
+        else:
+            outcomes[score['outcome']] += 1
+    return {**{key: evidence[key] for key in (
+                'campaign_id', 'campaign_root', 'manifest_sha256', 'profile_revision',
+                'methodology', 'fixture_sha256')},
+            'artifact_sha256': config['profile']['model']['artifact']['sha256'],
+            'state': _read(target / 'validation.json')['state'], 'verified': True,
+            'planned': len(categories), 'capability_outcomes': outcomes, 'performance': performance,
+            'witness_sha256': witness, 'witness_definition_sha256': decision['decisions']['definition_sha256'],
+            'witness_decisions': {key: value['decision'] for key, value in decisions.items()},
+            'supplemental_coding': limitations}
+
+
+def _qualified_advanced(root, section, accepted, baselines):
+    target = root / 'sections' / section
+    config = _qualified_run(target, accepted)
+    gate = config['gate']
+    origin = _qualification_path(gate['baseline']['campaign_root'])
+    _require_qualification(origin in baselines, f'{root}: Advanced source is outside the cohort')
+    baseline, replay_root = baselines[origin]
+    kind = next(key for key, name in policy.ADVANCED_GATE_SECTIONS.items() if name == section)
+    _require_qualification(
+        gate['decision'] == baseline['witness_decisions'][kind] == 'ADVANCE'
+        and policy.digest(gate) == accepted['gate_sha256']
+        and gate['baseline']['manifest_sha256'] == baseline['manifest_sha256']
+        and gate['witness_decision_sha256'] == baseline['witness_sha256'],
+        f'{root}: Advanced witness binding mismatch')
+    inventory = config['execution_provenance']['observed_inventory']
+    implementation = {}
+    for tree in ('source', 'fixtures'):
+        saved = inventory[tree]
+        digest = saved['snapshot_sha256']
+        _require_qualification(saved['complete'] is True and policy.digest(saved['entries']) == digest
+                               == accepted['implementation'][tree],
+                               f'{root}: original Advanced {tree} identity mismatch')
+        implementation[tree] = digest
+    result = validate_section(root, section, baseline_replay_root=replay_root)
+    _require_qualification(result['verified'] and result['units_replayed'] == len(config['unit_ids']) > 0,
+                           f'{root}/{section}: missing or invalid Advanced execution')
+    summary = _read(target / 'summary.json')
+    _require_qualification(summary['state'] == 'COMPLETED', f'{root}/{section}: Advanced section is partial')
+    outcomes = {}
+    for uid in config['unit_ids']:
+        row = policy.resolved_attempt(store.attempts(target, uid))
+        _require_qualification(_definitive(row) and row['profile_revision'] == config['profile_revision'],
+                               f'{root}/{section}/{uid}: no definitive Advanced outcome at the accepted revision')
+        outcomes[uid] = row['outcome']
+    return {'campaign_root': str(root), 'section': section, 'methodology': config['methodology'],
+            'manifest_sha256': accepted['manifest_sha256'], 'fixture_sha256': config['fixture_sha256'],
+            'profile_revision': config['profile_revision'], 'implementation': implementation,
+            'baseline_manifest_sha256': baseline['manifest_sha256'], 'gate_sha256': accepted['gate_sha256'],
+            'state': summary['state'], 'verified': True, 'outcomes': outcomes}
+
+
+def core_release_readiness(record_path):
+    """Evaluate an explicit, trusted operator record; never grant publication or dispatch."""
+    try:
+        record = _read(record_path)
+        _require_qualification(record['schema'] == 'welp-core-release-qualification/1'
+                               and record['decision'] == 'HUMAN_ACCEPTED',
+                               'recognized owner-reviewed Core qualification record required')
+        baselines = {}
+        artifacts = set()
+        for row in record['baselines']:
+            root = _qualification_path(row['campaign_root'])
+            _require_qualification(root not in baselines, 'duplicate Baseline campaign')
+            baseline = _qualified_baseline(root, row)
+            artifact = baseline['artifact_sha256']
+            _require_qualification(artifact not in artifacts, 'duplicate Baseline model artifact')
+            artifacts.add(artifact)
+            baselines[root] = (baseline, _qualification_path(row['replay_root']))
+        advanced = {}
+        for row in record['advanced']:
+            root = _qualification_path(row['campaign_root'])
+            section = row['section']
+            _require_qualification(section in policy.ADVANCED_GATE_SECTIONS.values()
+                                   and (root, section) not in advanced, 'unknown or duplicate Advanced section')
+            advanced[root, section] = _qualified_advanced(root, section, row, baselines)
+    except policy.CheckError:
+        raise
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        raise policy.CheckError(f'release.qualification: invalid record or missing evidence: {exc}') from exc
+    sources = {row['baseline_manifest_sha256'] for row in advanced.values()}
+    routes = {row['section'] for row in advanced.values()}
+    return {'qualification_sha256': policy.file_sha(record_path),
+            'ready': len(baselines) >= 3 and len(sources) >= 2 and len(routes) >= 2,
+            'baseline_coverage': {'required': 3, 'verified': len(baselines)},
+            'witness_coverage': {'required': 3, 'verified': len(baselines)},
+            'advanced_coverage': {'required_deployments': 2, 'verified_deployments': len(sources),
+                                  'required_routes': 2, 'verified_routes': sorted(routes)},
+            'baselines': [row for row, _ in baselines.values()], 'advanced': list(advanced.values())}

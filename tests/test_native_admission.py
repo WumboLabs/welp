@@ -256,6 +256,7 @@ class MeterEndpoint:
         self.profile = profile
         self.template = template
         self.render_fn = render
+        self.completion = None
         self.capacity = capacity if capacity is not None else \
             profile['runtime']['context_capacity']
         self.broken_routes = set(broken_routes)
@@ -328,6 +329,8 @@ class MeterEndpoint:
                     return outer._send(self, 200, outer.tokenize(body))
                 if self.path == '/v1/chat/completions':
                     outer._count('chat/completions')
+                    if outer.completion is not None:
+                        return outer._send(self, *outer.completion(body))
                     if body.get('stream'):
                         frames = [
                             {'choices': [{'delta': {'role': 'assistant'}, 'index': 0}]},

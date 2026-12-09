@@ -202,6 +202,23 @@ publish to WumboLabs repositories or override scope and exceptional holds.
    presentation. Continue to produce the existing structured export; do not
    add website-only visualization datasets or another pipeline.
 
+### Ordinary Core `/3`
+
+Evaluate ordinary `/3` results with the same independent replay and exact
+manifest-bound scientific acceptance workflow. Use the original campaign
+path and its pinned implementation for acceptance, not a detached export.
+An ordinary authorization capture must verify against the section's retained
+evidence; the released exporter does not read a live grant to decide scope.
+Qualification-era `/3` evidence remains private, including Advanced evidence
+reusing a qualification-only Baseline. A source-release qualification record
+does not establish individual scientific acceptance or grant publication.
+
+Mandatory capability exclusions, missing evidence and technical INVALID
+remain publication blockers. Keep the existing explicitly documented
+unscorable and partial-performance controls; supplemental coding findings
+cannot satisfy canonical coverage. Separate owner authorization is required
+for actual `/3` publication even when a public-safe export is ready.
+
 ### LocalMaxxing for routine model testing
 
 For its routine model testing, WumboLabs tracks a dedicated LocalMaxxing

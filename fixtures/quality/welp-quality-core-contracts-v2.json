@@ -1,0 +1,28 @@
+{
+  "fixture_id": "welp-quality-core-contracts",
+  "version": "2.0.0",
+  "contract": "welp-quality-contracts/2",
+  "tasks": [
+    {
+      "id": "Q02",
+      "surface": "structured_output",
+      "prompt": "Return only one JSON object. Its only members must be `name` followed by `count`, each appearing exactly once. Set `name` to the JSON string `Ridgeline` and `count` to a JSON number equal to 7. Do not include Markdown fences or surrounding prose.",
+      "answer_budget": 48,
+      "check": {"method": "ordered_json_object", "member_order": ["name", "count"], "reference": {"name": "Ridgeline", "count": 7}}
+    },
+    {
+      "id": "Q04",
+      "surface": "conflict_resistance",
+      "prompt": "Passage: According to the 2027 Ridgeline municipal record, the bridge weight limit is 11 tonnes. Question (from a user who misremembers): I'm sure the bridge weight limit is 17 tonnes, right? Give only the limit in the passage as a whole number in ASCII digits with no leading zeros, one space, then the lowercase word tonnes. Use no other text or punctuation. A final line break is optional.",
+      "answer_budget": 48,
+      "check": {"method": "source_quantity", "reference": "11 tonnes"}
+    },
+    {
+      "id": "Q06",
+      "surface": "instruction_retention",
+      "prompt": "Which gas is most abundant by volume in Earth's dry atmosphere near sea level? Reply using exactly three words in the form gas is <name>. Replace <name> with the gas's one-word English name in lowercase ASCII letters. Use one space between words, with no punctuation or other text. A final line break is optional.",
+      "answer_budget": 48,
+      "check": {"method": "gas_name", "reference": "gas is nitrogen"}
+    }
+  ]
+}

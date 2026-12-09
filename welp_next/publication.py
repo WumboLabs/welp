@@ -187,10 +187,27 @@ def export_campaign(campaign, *, acceptance=None, review_source=None):
     sections = []
     profiles = {}
     baseline_evidence = None
+    qualification = False
+    ordinary_core = False
     for record in validated['sections']:
         section = campaign / 'sections' / record['section']
         config, units = store.inventory(section)
         profile = config['profile']
+        if policy.is_core_qualification(profile):
+            ordinary = policy.ordinary_core_run(config)
+            if ordinary and section.name in policy.ADVANCED_GATE_SECTIONS.values():
+                # The validator has reconstructed and bound this source before
+                # we inspect its sealed authorization route. A private
+                # qualifying Baseline must not be made public via a successor.
+                source = config['gate']['baseline']['campaign_root']
+                ordinary = policy.ordinary_core_run(store.read_json(store.section_path(source) / 'run.json'))
+            if ordinary:
+                ordinary_core = True
+            else:
+                if disposition != 'NOT_FOR_PUBLICATION' or acceptance is not None:
+                    raise policy.CheckError(
+                        'publication.disposition: /3 qualification only permits unpublished exports without acceptance')
+                qualification = True
         profiles[profile['profile_id']] = profile
         model = None
         if section.name == 'baseline':
@@ -206,6 +223,12 @@ def export_campaign(campaign, *, acceptance=None, review_source=None):
                 'evidence_kind': profile['evidence_kind'], 'units': rows,
                 'manifest_sha256': policy.file_sha(section / 'manifest.json'),
                 'report_sha256': policy.file_sha(section / 'SECTION-REPORT.md')}
+        if policy.is_core_qualification(profile):
+            item['fixture_sha256'] = config['fixture_sha256']
+            if ordinary:
+                inventories = config['execution_provenance']['observed_inventory']
+                item['implementation_sha256'] = {name: inventories[name]['snapshot_sha256']
+                                                 for name in ('source', 'fixtures')}
         if config.get('gate'):
             item['advancement'] = {k: config['gate'].get(k) for k in ('decision',)}
         if model is not None:
@@ -258,6 +281,8 @@ def export_campaign(campaign, *, acceptance=None, review_source=None):
         'state': 'PENDING_HUMAN_GATE', 'proposed_repo': 'WumboLabs/evaluations'}
     evidence = {k: v for k, v in evidence.items()
                 if k in ('state', 'repo', 'proposed_repo', 'commit', 'path', 'url')}
+    if qualification and evidence.get('state') != 'PENDING_HUMAN_GATE':
+        raise policy.CheckError('publication.citation: /3 qualification cannot have public evidence')
     if disposition == 'WEBSITE_PUBLISHED' and evidence.get('state') != 'PUBLISHED':
         raise policy.CheckError('publication.citation: published disposition lacks immutable evidence')
     if evidence.get('state') == 'PUBLISHED':
@@ -345,7 +370,8 @@ def export_campaign(campaign, *, acceptance=None, review_source=None):
         result['capability_advancement'] = decisions
     public_safe(result)
     if acceptance is not None:
-        return _accepted_export(result, acceptance, review_source, baseline_evidence)
+        return _accepted_export(result, acceptance, review_source, baseline_evidence,
+                                verified_ordinary_core=ordinary_core and not qualification)
     return result
 
 
@@ -421,7 +447,7 @@ def accepted_export(export, acceptance, review_source):
     return _accepted_export(export, acceptance, review_source)
 
 
-def _accepted_export(export, acceptance, review_source, baseline_evidence=None):
+def _accepted_export(export, acceptance, review_source, baseline_evidence=None, *, verified_ordinary_core=False):
     def require(condition, message):
         if not condition:
             raise policy.CheckError('publication.acceptance: ' + message)
@@ -440,6 +466,11 @@ def _accepted_export(export, acceptance, review_source, baseline_evidence=None):
     require(acceptance.get('review_source_sha256') == hashlib.sha256(source).hexdigest(),
             'original human decision source mismatch')
     original_sections = export.get('welp_sections') or []
+    core = (any(s.get('methodology') == policy.METHODOLOGY_M3 for s in original_sections)
+            or (export.get('welp') or {}).get('snapshot') == policy.METHODOLOGY_M3
+            or any(policy.is_core_qualification(p) for p in export.get('profile_conditions', ())))
+    require(not core or verified_ordinary_core,
+            '/3 acceptance needs original replay-verified ordinary campaign evidence')
     manifests = acceptance.get('section_manifests')
     require(isinstance(manifests, dict) and manifests,
             'review must identify the accepted finalized sections')
@@ -485,6 +516,9 @@ def _accepted_export(export, acceptance, review_source, baseline_evidence=None):
                   section.get('scoring_errata', {}).items()}
         coverage = section.get('coverage') or {}
         categories = coverage.get('categories') or {}
+        if section.get('methodology') == policy.METHODOLOGY_M3:
+            require(all(not row.get('excluded') for name, row in categories.items()
+                        if name != 'performance'), 'incomplete mandatory /3 capability coverage')
         has_unscorable = any(row.get('reason') == 'UNSCORABLE_ANSWER' for row in section['units'])
         if coverage.get('status') == 'PARTIALLY_COMPLETE':
             require(not has_unscorable, 'partial performance cannot waive unscorable capability outcomes')
@@ -573,6 +607,8 @@ def _accepted_export(export, acceptance, review_source, baseline_evidence=None):
     result = dict(export, disposition='WEBSITE_READY',
                   scientific_acceptance=receipt,
                   reason='HUMAN_ACCEPTED scientific review; routine public-safe publication is standing-authorized.')
+    if verified_ordinary_core:
+        result['reason'] = 'HUMAN_ACCEPTED scientific review; publication requires separate owner authorization.'
     if exclusions:
         result['welp_sections'] = sections
         result['excluded_sections'] = excluded_sections
