@@ -19,6 +19,7 @@ Extended 2026-11-11 for user-authorized generic context-meter admission
 import copy
 import hashlib
 import json
+import subprocess
 import sys
 import threading
 import time
@@ -738,8 +739,9 @@ class GenericMeterRejections(GenericMeterBase):
         self.endpoint.broken_routes.add('tokenize')
         with self.assertRaises(policy.CheckError) as caught:
             preflight.online(self.profile)
-        names = [c['name'] for c in caught.exception.evidence['checks']]
-        self.assertIn('endpoint.http', names)
+        failure = next(c for c in caught.exception.evidence['checks']
+                       if c['name'] == 'endpoint.http')
+        self.assertEqual(failure['detail']['status'], 500)
 
     def test_geometry_gates_and_identity_are_verified_not_asserted(self):
         geometry_path = Path(self.geometry_ref['path'])
@@ -963,7 +965,12 @@ class CompatibleProfileUpdateResumesFullBaseline(CoverageRequirementBase):
             self.assertGreaterEqual(meter1.counts.get('chat/completions', 0), 3)
         finally:
             proc.send_signal(signal_module.SIGINT)
-            proc.wait(timeout=180)
+            try:
+                proc.communicate(timeout=180)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                raise
         section = self.section()
         interrupted = runner.status(self.campaign)
         self.assertEqual(interrupted['state'], 'INTERRUPTED')

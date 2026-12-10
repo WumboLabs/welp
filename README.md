@@ -10,8 +10,8 @@ appear only where a section explicitly compares configurations for one model.
 
 WELP v1.0 was HUMAN_ACCEPTED on 2026-11-11 after end-to-end validation with three
 diverse real-model families and is published as `WumboLabs/welp` tag `v1.0.0`.
-This is the **v1.5.0 source package**. It defaults new Core campaigns to
-`model-baseline/3`; `/2` remains explicitly selectable and historical
+This is the **v1.6.0 source package**. It defaults new Core campaigns to
+`model-baseline/4`; `/2` and `/3` remain explicitly selectable and historical
 campaigns retain their pinned method. WELP produces reproducible findings
 for a tested deployment, not comprehensive measures or rankings of general
 model capability. Software versions, scientific methodology versions and
@@ -159,9 +159,9 @@ python3 -m welp_next validate --campaign CAMPAIGN [--campaign ...]
 synthetic OpenAI-compatible endpoint, so the whole workflow can be exercised
 without any model: see the test suite for complete worked examples.
 
-### Ordinary `model-baseline/3`
+### Ordinary Core methodology
 
-WELP v1.5.0 defaults to `model-baseline/3` for new Core campaigns whose
+WELP v1.6.0 defaults to `model-baseline/4` for new Core campaigns whose
 profile omits `framework.methodology`. Explicit `model-baseline/2` and `/3`
 profiles remain supported. `plan` reports the resolved methodology, fixture
 and profile revision. `run` and `resume` retain an existing campaign's pin;
@@ -169,7 +169,7 @@ an explicit conflicting profile is rejected, never migrated. Software release,
 methodology version and exact scientific fixture are separate identities.
 
 Obtain ordinary operator authorization before any `REAL_MODEL` dispatch.
-For new `/3` work, record the scope **in the existing**
+For new `/3` or `/4` work, record the scope **in the existing**
 `campaign-provenance.json`: `declared_utc` is the inclusive authorization
 start and `core_authorization.expires_utc` is the exclusive expiry. Both
 are timezone-aware ISO-8601 values. For example, the added record member is:
@@ -184,6 +184,11 @@ are timezone-aware ISO-8601 values. For example, the added record member is:
   }
 }
 ```
+
+For `/4`, the ordinary authorization additionally binds `core_authorization.implementation`
+with exact `source` and `fixtures` inventory digests and `fixture_sha256`
+for the assembled scientific fixture. Derive these from the final package;
+do not transplant a historical campaign pin.
 
 Authorize an eligible Advanced section by its exact section key, profile
 revision and `gate_sha256` (the canonical SHA-256 of the plan's `gate`).
@@ -200,7 +205,7 @@ are unchanged. Cross-campaign Advanced profiles identify the source Baseline
 and manifest with `deployment.reuse_baseline`; for an older Baseline build
 use its exact trusted `WELP_BASELINE_REPLAY_ROOT`. `validate --qualification`
 qualifies the framework offline without granting model-result publication.
-Ordinary `/3` publication has the existing review and exact manifest gates;
+Ordinary `/3` and `/4` publication has the existing review and exact manifest gates;
 the qualification cohort remains private.
 
 

@@ -171,6 +171,52 @@ def _check_partial_review(binding, review):
             'publication.acceptance: partial review requires each unavailability basis '
             'and explicit supported and unsupported conclusions')
 
+def _complete_baseline_coverage(section):
+    """Apply the ordinary complete-baseline coverage rules to replayed evidence."""
+    coverage = section.get('coverage') or {}
+    categories = coverage.get('categories') or {}
+    if section.get('methodology') in policy.VERSIONED_CORE_METHODS and any(
+            row.get('excluded') for name, row in categories.items() if name != 'performance'):
+        raise policy.CheckError('publication.acceptance: incomplete mandatory Core capability coverage')
+    if (coverage.get('status') not in ('COMPLETE', 'COMPLETE_WITH_DOCUMENTED_LIMITATIONS')
+            or not categories or any(row.get('missing') for row in categories.values())):
+        raise policy.CheckError('publication.acceptance: incomplete or unresolved mandatory baseline evidence')
+    if section.get('coverage_requirement') == 'full' and any(
+            row.get('excluded') for row in categories.values()):
+        raise policy.CheckError('publication.acceptance: required full baseline coverage is incomplete')
+    return categories
+
+
+def _require_reused_v4_baseline(source, config):
+    """Permit public Advanced credit only from an independently eligible /4 source.
+
+    Its gate has already replayed the source, including its saved model summary.
+    A partial performance observation may support capability credit, but an
+    unscorable capability requires a source-specific owner decision, which this
+    export does not have; target review cannot silently supply that authority.
+    """
+    visibility = store.read_json(Path(source) / 'summaries/website-publication.json')
+    if visibility.get('disposition') not in ('WEBSITE_READY', 'WEBSITE_PUBLISHED'):
+        raise policy.CheckError('publication.source: reused /4 Baseline has a nonpublication hold')
+    _, units = store.inventory(store.section_path(source))
+    model = store.read_json(store.section_path(source) / 'model-summary.json')
+    section = {'methodology': policy.METHODOLOGY_M4, 'coverage': model['coverage'],
+               'coverage_requirement': policy.coverage_requirement(config['profile']),
+               'profile_id': config['profile']['profile_id'],
+               'profile_revision': config['profile_revision'],
+               'units': _unit_rows(config, units, model['effective_scores'])}
+    if any(any(row.get(key) == 'INVALID' for key in ('outcome', 'execution'))
+           for row in section['units']):
+        raise policy.CheckError('publication.source: reused /4 Baseline has INVALID coverage')
+    if section['coverage'].get('status') == 'PARTIALLY_COMPLETE':
+        _partial_baseline_binding(section)
+    else:
+        categories = _complete_baseline_coverage(section)
+        if (any(row.get('indeterminate') for row in categories.values())
+                or any(row.get('reason') == 'UNSCORABLE_ANSWER' for row in section['units'])):
+            raise policy.CheckError(
+                'publication.source: reused /4 unscorable outcomes need an independently bound source review')
+
 
 def export_campaign(campaign, *, acceptance=None, review_source=None):
     """Replay original evidence before exporting it or applying owner acceptance."""
@@ -193,20 +239,28 @@ def export_campaign(campaign, *, acceptance=None, review_source=None):
         section = campaign / 'sections' / record['section']
         config, units = store.inventory(section)
         profile = config['profile']
-        if policy.is_core_qualification(profile):
+        prospective = profile['framework']['methodology'] == policy.METHODOLOGY_M4
+        if policy.is_versioned_core(profile):
             ordinary = policy.ordinary_core_run(config)
             if ordinary and section.name in policy.ADVANCED_GATE_SECTIONS.values():
                 # The validator has reconstructed and bound this source before
                 # we inspect its sealed authorization route. A private
                 # qualifying Baseline must not be made public via a successor.
                 source = config['gate']['baseline']['campaign_root']
-                ordinary = policy.ordinary_core_run(store.read_json(store.section_path(source) / 'run.json'))
+                source_config = store.read_json(store.section_path(source) / 'run.json')
+                ordinary = policy.ordinary_core_run(source_config)
+                if (ordinary and source_config['profile']['framework']['methodology'] == policy.METHODOLOGY_M4
+                        and Path(source).resolve() != campaign.resolve()
+                        and (disposition != 'NOT_FOR_PUBLICATION' or acceptance is not None)):
+                    _require_reused_v4_baseline(source, source_config)
             if ordinary:
                 ordinary_core = True
             else:
                 if disposition != 'NOT_FOR_PUBLICATION' or acceptance is not None:
-                    raise policy.CheckError(
-                        'publication.disposition: /3 qualification only permits unpublished exports without acceptance')
+                    message = ('model-baseline/4 is not eligible for publication: qualification only'
+                               if prospective else
+                               '/3 qualification only permits unpublished exports without acceptance')
+                    raise policy.CheckError('publication.disposition: ' + message)
                 qualification = True
         profiles[profile['profile_id']] = profile
         model = None
@@ -223,7 +277,7 @@ def export_campaign(campaign, *, acceptance=None, review_source=None):
                 'evidence_kind': profile['evidence_kind'], 'units': rows,
                 'manifest_sha256': policy.file_sha(section / 'manifest.json'),
                 'report_sha256': policy.file_sha(section / 'SECTION-REPORT.md')}
-        if policy.is_core_qualification(profile):
+        if policy.is_versioned_core(profile):
             item['fixture_sha256'] = config['fixture_sha256']
             if ordinary:
                 inventories = config['execution_provenance']['observed_inventory']
@@ -282,7 +336,7 @@ def export_campaign(campaign, *, acceptance=None, review_source=None):
     evidence = {k: v for k, v in evidence.items()
                 if k in ('state', 'repo', 'proposed_repo', 'commit', 'path', 'url')}
     if qualification and evidence.get('state') != 'PENDING_HUMAN_GATE':
-        raise policy.CheckError('publication.citation: /3 qualification cannot have public evidence')
+        raise policy.CheckError('publication.citation: qualification cannot have public evidence')
     if disposition == 'WEBSITE_PUBLISHED' and evidence.get('state') != 'PUBLISHED':
         raise policy.CheckError('publication.citation: published disposition lacks immutable evidence')
     if evidence.get('state') == 'PUBLISHED':
@@ -466,11 +520,11 @@ def _accepted_export(export, acceptance, review_source, baseline_evidence=None, 
     require(acceptance.get('review_source_sha256') == hashlib.sha256(source).hexdigest(),
             'original human decision source mismatch')
     original_sections = export.get('welp_sections') or []
-    core = (any(s.get('methodology') == policy.METHODOLOGY_M3 for s in original_sections)
-            or (export.get('welp') or {}).get('snapshot') == policy.METHODOLOGY_M3
-            or any(policy.is_core_qualification(p) for p in export.get('profile_conditions', ())))
+    core = (any(s.get('methodology') in policy.VERSIONED_CORE_METHODS for s in original_sections)
+            or (export.get('welp') or {}).get('snapshot') in policy.VERSIONED_CORE_METHODS
+            or any(policy.is_versioned_core(p) for p in export.get('profile_conditions', ())))
     require(not core or verified_ordinary_core,
-            '/3 acceptance needs original replay-verified ordinary campaign evidence')
+            'Core acceptance needs original replay-verified ordinary campaign evidence')
     manifests = acceptance.get('section_manifests')
     require(isinstance(manifests, dict) and manifests,
             'review must identify the accepted finalized sections')
@@ -515,23 +569,12 @@ def _accepted_export(export, acceptance, review_source, baseline_evidence=None, 
         errata = {uid: item['erratum_sha256'] for uid, item in
                   section.get('scoring_errata', {}).items()}
         coverage = section.get('coverage') or {}
-        categories = coverage.get('categories') or {}
-        if section.get('methodology') == policy.METHODOLOGY_M3:
-            require(all(not row.get('excluded') for name, row in categories.items()
-                        if name != 'performance'), 'incomplete mandatory /3 capability coverage')
         has_unscorable = any(row.get('reason') == 'UNSCORABLE_ANSWER' for row in section['units'])
         if coverage.get('status') == 'PARTIALLY_COMPLETE':
             require(not has_unscorable, 'partial performance cannot waive unscorable capability outcomes')
             partial_binding = _partial_baseline_binding(section)
             continue
-        require(coverage.get('status') in (
-                    'COMPLETE', 'COMPLETE_WITH_DOCUMENTED_LIMITATIONS')
-                and categories
-                and all(not row.get('missing') for row in categories.values()),
-                'incomplete or unresolved mandatory baseline evidence')
-        require(section.get('coverage_requirement') != 'full'
-                or all(not row.get('excluded') for row in categories.values()),
-                'required full baseline coverage is incomplete')
+        categories = _complete_baseline_coverage(section)
         if any(row.get('indeterminate') for row in categories.values()):
             documented_limitations = _documented_limitations(
                 section, baseline_evidence, source, acceptance['basis'])

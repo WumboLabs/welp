@@ -300,8 +300,12 @@ def load_inventory(profile):
     if _full_baseline(profile):
         from . import baseline
         fixture = baseline.load_fixture(profile)
-        if policy.is_core_real_baseline(profile) and policy.digest(fixture) != policy.CORE_BASELINE_FIXTURE_SHA256:
+        if policy.is_core_qualification(profile) and policy.is_core_real_baseline(profile) and (
+                policy.digest(fixture) != policy.CORE_BASELINE_FIXTURE_SHA256):
             raise policy.CheckError('core_baseline.fixture: differs from the accepted /3 fixture')
+        if (profile['framework']['methodology'] == policy.METHODOLOGY_M4
+                and policy.digest(fixture) != policy.PROSPECTIVE_CORE_FIXTURE_SHA256):
+            raise policy.CheckError('qualification.fixture: differs from the pinned /4 inventory')
         return fixture, True
     return scoring.load_fixture(), False
 
@@ -337,7 +341,7 @@ def plan(profile, part=None):
                   'scope': M2_SCOPE if m2 else M1_SCOPE,
                   'unit_ids': [t['id'] for t in fixture['tasks']],
                   'sampling': profile['sampling'], 'budgets': profile['budgets'], 'preflight': checks}
-    if policy.is_core_qualification(profile):
+    if policy.is_versioned_core(profile):
         plan_value['fixture_sha256'] = policy.digest(fixture)
     if m2:
         applicable, excluded = m2_split(fixture, profile)
@@ -392,24 +396,28 @@ def _require_full_coverage(profile, fixture, excluded):
         raise policy.CheckError('coverage.full: ' + '; '.join(defects))
 
 def validate_core_run(config, fixture):
-    """Bind /3 evidence to its exact implementation and recorded configuration."""
+    """Bind versioned Core evidence to its exact implementation and configuration."""
     from . import baseline
     profile = config['profile']
     policy.require_core_qualification(profile, core_baseline=True)
-    if (not policy.is_core_qualification(profile)
-            or config.get('methodology') != policy.METHODOLOGY_M3
+    methodology = profile['framework']['methodology']
+    if (not policy.is_versioned_core(profile)
+            or config.get('methodology') != methodology
             or config.get('framework') != profile['framework']
             or config.get('profile_revision') != policy.digest(profile)
             or config.get('software') != software_identity()
             or config.get('part') != M2_PART or config.get('scope') != M2_SCOPE
             or config.get('admission_version') != policy.ADMISSION_VERSION):
         raise policy.CheckError('qualification.run: methodology, profile or software binding mismatch')
-    if fixture != baseline.load_fixture(profile) or policy.digest(fixture) != config.get('fixture_sha256'):
-        raise policy.CheckError('qualification.fixture: differs from pinned /3 inventory')
+    fixture_sha = config.get('fixture_sha256')
+    if (policy.digest(fixture) != fixture_sha or fixture != baseline.load_fixture(profile)
+            or (methodology == policy.METHODOLOGY_M4
+                and fixture_sha != policy.PROSPECTIVE_CORE_FIXTURE_SHA256)):
+        raise policy.CheckError(f'qualification.fixture: differs from pinned {methodology} inventory')
 
     capture = config.get('execution_provenance') or {}
     if policy.is_core_real_baseline(profile) and (
-            config['fixture_sha256'] != policy.CORE_BASELINE_FIXTURE_SHA256
+            (methodology == policy.METHODOLOGY_M3 and fixture_sha != policy.CORE_BASELINE_FIXTURE_SHA256)
             or not policy.valid_core_baseline_receipt(profile, config.get('core_baseline_activation'))
             or not policy.valid_campaign_execution_provenance(capture.get('campaign_record'),
                                                               profile['campaign_id'])):
@@ -419,7 +427,24 @@ def validate_core_run(config, fixture):
             or (policy.ordinary_core_run(config)
                 and config['core_baseline_activation']['grant'] != capture['campaign_record'])):
         raise policy.CheckError('qualification.run: authorization route does not match captured provenance')
+    if methodology == policy.METHODOLOGY_M4 and policy.is_core_real_baseline(profile):
+        verify_prospective_grant(config['core_baseline_activation'], capture)
     verify_core_inventory(capture.get('observed_inventory') or {}, observed_inventory())
+
+
+def verify_prospective_grant(activation, capture):
+    """Bind a /4 authorization to the measured implementation and campaign."""
+    grant = activation['grant']
+    observed = capture.get('observed_inventory') or {}
+    ordinary = policy.ordinary_core_receipt(activation)
+    implementation = grant['core_authorization']['implementation'] if ordinary else grant['implementation']
+    if (any(not observed.get(tree, {}).get('complete')
+            or observed[tree]['snapshot_sha256'] != implementation[tree]
+            for tree in ('source', 'fixtures'))
+            or (grant != capture.get('campaign_record') if ordinary
+                else policy.digest(capture.get('campaign_record')) != grant['campaign_record_sha256'])):
+        raise policy.CoreBaselineAuthorizationError(
+            'core_baseline.authorization: /4 implementation or campaign provenance mismatch')
 
 
 def verify_core_inventory(saved, current):
@@ -459,9 +484,9 @@ def initialize(profile, section, part=None):
     config['admission_version'] = policy.ADMISSION_VERSION
     if m2:
         config['excluded_units'] = excluded
-    qualification = policy.is_core_qualification(profile)
+    qualification = policy.is_versioned_core(profile)
     if qualification:
-        config['methodology'] = policy.METHODOLOGY_M3
+        config['methodology'] = profile['framework']['methodology']
     section.mkdir(parents=True, exist_ok=True)
     config_path = section / 'run.json'
     if config_path.exists():
@@ -477,6 +502,17 @@ def initialize(profile, section, part=None):
             raise policy.CheckError('recovery.part: changed; use a new authorized campaign, not resume')
         if qualification:
             validate_core_run(saved, store.read_json(section / 'fixture.json'))
+            if activation is not None and config['methodology'] == policy.METHODOLOGY_M4:
+                if config['profile_revision'] != saved['profile_revision']:
+                    raise policy.CheckError('recovery.profile: /4 profile revision changed')
+                original = saved['execution_provenance']
+                if policy.ordinary_core_receipt(activation):
+                    if (activation['grant']['core_authorization']['implementation'] !=
+                            original['campaign_record']['core_authorization']['implementation']):
+                        raise policy.CoreBaselineAuthorizationError(
+                            'core_baseline.authorization: changed /4 resume implementation')
+                else:
+                    verify_prospective_grant(activation, original)
             if store.read_json(section / 'profile.json') != saved['profile']:
                 raise policy.CheckError('recovery.profile: qualification snapshot mismatch')
         return saved
@@ -500,6 +536,8 @@ def initialize(profile, section, part=None):
                 or (policy.ordinary_core_run(config)
                     and activation['grant'] != config['execution_provenance']['campaign_record'])):
             raise policy.CoreBaselineAuthorizationError('core_baseline.authorization: changed during initialization')
+        if config['methodology'] == policy.METHODOLOGY_M4:
+            verify_prospective_grant(activation, config['execution_provenance'])
     if qualification and not all(config['execution_provenance']['observed_inventory'][tree]['complete']
                                  for tree in ('source', 'fixtures')):
         raise policy.CheckError('qualification.implementation: incomplete observed inventory')
@@ -1069,10 +1107,12 @@ def _prepare_failure(profile, task, path, revision, admission, budget, exc):
 def execute(profile, task, path, revision, admission, preprepared=None):
     core_real = policy.is_core_real_baseline(profile)
     core_route = False
-    if core_real:
+    if core_real or profile['framework']['methodology'] == policy.METHODOLOGY_M4:
         target = path.parents[2]
         scope = target.name
-        core_route = (scope in ('baseline', *policy.ADVANCED_GATE_SECTIONS.values())
+        scopes = (('baseline', *policy.ADVANCED_GATE_SECTIONS.values())
+                  if core_real else ('baseline',))
+        core_route = (scope in scopes
                       and path.parent.name == task['id'] and path.parent.parent.name == 'evidence'
                       and target.resolve() == (Path(profile['campaign_root']) / 'sections' / scope).resolve())
     policy.require_core_qualification(profile, core_baseline=core_route)
@@ -1081,11 +1121,17 @@ def execute(profile, task, path, revision, admission, preprepared=None):
         activation_key = policy.core_activation_key(scope)
         gate_sha256 = policy.core_gate_sha256(profile, target)
         activation = admission.get(activation_key)
+        config = store.read_json(target / 'run.json')
+        v4 = profile['framework']['methodology'] == policy.METHODOLOGY_M4
         if (not policy.valid_core_baseline_receipt(profile, activation, section=scope, gate_sha256=gate_sha256)
-                or policy.ordinary_core_receipt(activation) != policy.ordinary_core_run(
-                    store.read_json(target / 'run.json'))
+                or policy.ordinary_core_receipt(activation) != policy.ordinary_core_run(config)
+                or (not v4 and policy.ordinary_core_receipt(activation)
+                    and activation['grant'] != (config.get('execution_provenance') or {}).get('campaign_record'))
                 or revision != policy.digest(profile)):
             raise policy.CoreBaselineAuthorizationError(f'{scope}.authorization: missing bound admission')
+        if v4:
+            policy.recorded_profile(config, {'profile': profile, 'profile_revision': revision,
+                                             'preflight': admission})
         binding = {activation_key + '_sha256': activation['sha256']}
         expected = activation['sha256']
 
@@ -1095,6 +1141,8 @@ def execute(profile, task, path, revision, admission, preprepared=None):
             return policy.require_core_advanced_activation(profile, scope, gate_sha256, expected=expected)
 
         check_grant()
+        if profile['framework']['methodology'] == policy.METHODOLOGY_M4:
+            verify_prospective_grant(activation, dispatch_provenance(profile))
     m2 = policy.is_full_baseline(profile)
     started = now()
     budget = policy.task_budget(profile, task)
@@ -1324,7 +1372,7 @@ def execute(profile, task, path, revision, admission, preprepared=None):
     score.update(unit_id=task['id'], attempt_id=path.name, profile_revision=revision,
                  profile_id=profile['profile_id'], evidence_kind=profile['evidence_kind'])
     if core_real:
-        score.update(methodology=policy.METHODOLOGY_M3, **binding)
+        score.update(methodology=profile['framework']['methodology'], **binding)
     store.finalize_attempt(path, score, methodology=profile['framework']['methodology'] if m2 else None)
     return fatal
 
@@ -1560,10 +1608,11 @@ def replay_attempt(profile, task, path):
     validation."""
     path = Path(path)
     policy.require_core_qualification(profile, core_baseline=True)
-    qualification = policy.is_core_qualification(profile)
-    if qualification and (store.read_json(path / 'attempt.json').get('methodology')
-                          != policy.METHODOLOGY_M3):
-        raise policy.CheckError('replay.methodology: /3 attempt pin required')
+    methodology = profile['framework']['methodology']
+    qualification = policy.is_versioned_core(profile)
+    if qualification and (
+            store.read_json(path / 'attempt.json').get('methodology') != methodology):
+        raise policy.CheckError(f'replay.methodology: {methodology} attempt pin required')
     m2 = policy.is_full_baseline(profile)
     revision = policy.digest(profile)
     if m2:
@@ -1836,7 +1885,7 @@ def run(profile, part=None):
             saved = store.read_json(section / 'run.json')
             if not policy.compatible_profiles(saved['profile'], profile):
                 raise policy.CheckError('recovery.profile_revision: finalized run uses another profile')
-            if policy.is_core_qualification(profile):
+            if policy.is_versioned_core(profile):
                 validate_core_run(saved, store.read_json(section / 'fixture.json'))
             return status(campaign)
         config = initialize(profile, section, resolved)
@@ -1847,11 +1896,14 @@ def run(profile, part=None):
         if not pending:
             return status(campaign)
         fixture = store.read_json(section / 'fixture.json')
-        if core_real and policy.digest(fixture) != policy.CORE_BASELINE_FIXTURE_SHA256:
+        if core_real and policy.is_core_qualification(profile) and (
+                policy.digest(fixture) != policy.CORE_BASELINE_FIXTURE_SHA256):
             raise policy.CheckError('core_baseline.fixture: differs from the accepted /3 fixture')
         store.check_preparation(section)
         try:
-            admission = preflight.online(profile, core_baseline=True) if core_real else preflight.online(profile)
+            admission = (preflight.online(profile, core_baseline=True)
+                         if core_real or profile['framework']['methodology'] == policy.METHODOLOGY_M4
+                         else preflight.online(profile))
         except policy.CoreBaselineAuthorizationError:
             raise  # revocation/expiry is not a failed native admission probe
         except policy.CheckError as exc:

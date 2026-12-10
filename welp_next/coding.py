@@ -102,9 +102,12 @@ def _core_source_evidence(source, recorded, *, replay_root=None):
 
 def _core_advancement_gate(profile, section, source, reference, *, replay_root=None):
     if not policy.is_core_real_baseline(profile):
-        _fail('coding.baseline', '/3 Advanced requires canonical REAL_MODEL evidence')
+        _fail('coding.baseline', 'Core Advanced requires canonical REAL_MODEL evidence')
+    prospective = profile['framework']['methodology'] == policy.METHODOLOGY_M4
     policy.validate_profile(profile, core_baseline=True)
     baseline = store.section_path(source)
+    if prospective and not (baseline / 'manifest.json').is_file():
+        _fail('coding.baseline', '/4 requires a finalized source Baseline')
     manifest = policy.file_sha(baseline / 'manifest.json')
     if reference is not None and manifest != reference['section_manifest_sha256']:
         _fail('coding.baseline', 'recorded manifest identity mismatch')
@@ -114,17 +117,23 @@ def _core_advancement_gate(profile, section, source, reference, *, replay_root=N
         _fail('coding.baseline', 'incompatible scientific configuration')
     revision = policy.digest(profile)
     if source.resolve() == Path(profile['campaign_root']).resolve() and revision != config['profile_revision']:
-        _fail('coding.baseline', 'same-campaign /3 profile revision mismatch')
+        _fail('coding.baseline', 'same-campaign Core profile revision mismatch')
     evidence = _core_source_evidence(source, config, replay_root=replay_root)
     if (evidence['profile_revision'] != policy.digest(recorded)
             or evidence['manifest_sha256'] != manifest):
         _fail('coding.baseline', 'verified Baseline binding mismatch')
     value = m3._decision_record(evidence, {})
+    ordinary_source = prospective and policy.ordinary_core_run(config)
+    if prospective:
+        witness = source / 'decisions' / (value['decision_sha256'] + '.json')
+        if ((not ordinary_source or witness.is_file()) and
+                (not witness.is_file() or store.read_json(witness) != value)):
+            _fail('coding.baseline.witness', 'missing or altered canonical /4 witness decision')
     decisions = value['decisions']
     decision = decisions['result']['decisions'][section]['standard_eligibility']
     if decision['decision'] != 'ADVANCE':
         _fail(f'{section}.advancement', f'{decision["decision"]}; requires a canonical ADVANCE decision')
-    return {'decision': 'ADVANCE', 'reason': decision['reason'], 'exploratory': None,
+    gate = {'decision': 'ADVANCE', 'reason': decision['reason'], 'exploratory': None,
             'section': policy.ADVANCED_GATE_SECTIONS[section], 'campaign_id': profile['campaign_id'],
             'profile_id': profile['profile_id'], 'profile_revision': revision,
             'baseline': {key: evidence[key] for key in (
@@ -134,11 +143,38 @@ def _core_advancement_gate(profile, section, source, reference, *, replay_root=N
             'witness_methodology': value['methodology'],
             'witness_definition_sha256': decisions['definition_sha256'],
             'witness_decision_sha256': value['decision_sha256']}
+    if prospective:
+        inventory = config['execution_provenance']['observed_inventory']
+        gate['baseline']['implementation'] = {
+            tree: inventory[tree]['snapshot_sha256'] for tree in ('source', 'fixtures')}
+        gate['offline_only'] = not ordinary_source
+    return gate
+
+
+def _bind_planned_gate(gate, methodology, fixture_sha256):
+    if 'offline_only' in gate:
+        return {**gate, 'target_methodology': methodology,
+                'target_fixture_sha256': fixture_sha256}
+    return gate
+
+
+def _require_live_advanced_method(profile, gate):
+    if (profile['framework']['methodology'] == policy.METHODOLOGY_M4
+            and gate.get('offline_only') is not False):
+        _fail('methodology.scope', 'model-baseline/4 qualification source is offline planning only')
 
 
 def _verify_saved_gate(config, gate):
-    if policy.is_core_qualification(config['profile']) and config.get('gate') != gate:
-        _fail('coding.advancement', 'recorded /3 Advanced gate mismatch')
+    _require_live_advanced_method(config['profile'], gate)
+    if policy.is_versioned_core(config['profile']) and config.get('gate') != gate:
+        _fail('coding.advancement', 'recorded Core Advanced gate mismatch')
+    if config['profile']['framework']['methodology'] == policy.METHODOLOGY_M4 and (
+            not policy.ordinary_core_run(config)
+            or config['profile_revision'] != gate['profile_revision']
+            or config['section'] != gate['section']
+            or config['methodology'] != gate['target_methodology']
+            or config['fixture_sha256'] != gate['target_fixture_sha256']):
+        _fail('coding.advancement', 'ordinary /4 Advanced target binding mismatch')
     if policy.ordinary_core_run(config):
         verify_ordinary_advanced(config)
 
@@ -151,12 +187,23 @@ def verify_ordinary_advanced(config):
     if not policy.valid_core_baseline_receipt(config['profile'], receipt,
                                               section=config['section'], gate_sha256=gate):
         _fail('validation.authorization', 'invalid recorded ordinary Advanced authorization')
+    if config['profile']['framework']['methodology'] == policy.METHODOLOGY_M4:
+        runner.verify_prospective_grant(receipt, capture)
     runner.verify_core_inventory(capture['observed_inventory'], runner.observed_inventory())
 
 
 def _require_advanced_execution(profile, section, gate):
+    _require_live_advanced_method(profile, gate)
     if policy.is_core_real_baseline(profile):
-        policy.require_core_advanced_activation(profile, section, policy.digest(gate))
+        return policy.require_core_advanced_activation(profile, section, policy.digest(gate))
+    return None
+
+
+def _advanced_provenance(profile, activation):
+    capture = runner.dispatch_provenance(profile)
+    if profile['framework']['methodology'] == policy.METHODOLOGY_M4:
+        runner.verify_prospective_grant(activation, capture)
+    return capture
 
 
 def _advanced_online(profile, section, gate):
@@ -166,7 +213,7 @@ def _advanced_online(profile, section, gate):
 
 
 def _advanced_offline(profile):
-    if policy.is_core_qualification(profile):
+    if policy.is_versioned_core(profile):
         return preflight.offline(profile, core_baseline=True)
     return preflight.offline(profile)
 
@@ -179,13 +226,16 @@ def _advancement_gate(profile, section='coding', *, replay_root=None):
     referenced campaign by manifest-bound attribution (verified in place,
     never copied; same guarantees as the scored route's baseline reuse).
     Everything else blocks before any dispatch."""
+    if (profile['framework']['methodology'] == policy.METHODOLOGY_M4
+            and not policy.is_core_real_baseline(profile)):
+        _fail('coding.baseline', 'model-baseline/4 requires canonical REAL_MODEL evidence for Advanced planning')
     campaign = Path(profile['campaign_root'])
     reference = (profile.get('deployment') or {}).get('reuse_baseline')
     if reference is not None and (not isinstance(reference, dict)
                                   or not reference.get('campaign_root')
                                   or not reference.get('section_manifest_sha256')):
         _fail('coding.baseline', 'recorded reuse attribution requires campaign_root and section_manifest_sha256')
-    if policy.is_core_qualification(profile):
+    if policy.is_versioned_core(profile):
         source = campaign if reference is None else Path(reference['campaign_root'])
         return _core_advancement_gate(profile, section, source, reference, replay_root=replay_root)
     # Recorded HUMAN_DIRECTED/EXPLORATORY authorization for this section
@@ -267,7 +317,8 @@ def plan(profile, config=None):
               'sections still verify and report offline.')
     fixture, tasks = load_tasks(methodology)
     checks = _advanced_offline(profile)
-    gate = _advancement_gate(profile)
+    fixture_sha256 = policy.digest(fixture)
+    gate = _bind_planned_gate(_advancement_gate(profile), methodology, fixture_sha256)
     if 'sandbox' in {requirement for task in tasks.values()
                      for requirement in task.get('requires', [])} \
             and profile.get('capabilities', {}).get('sandbox') is not True:
@@ -275,7 +326,7 @@ def plan(profile, config=None):
     return {'section': SECTION, 'methodology': methodology,
             'evidence_kind': profile['evidence_kind'],
             'profile_revision': policy.digest(profile),
-            'unit_ids': list(tasks), 'fixture_sha256': policy.digest(fixture),
+            'unit_ids': list(tasks), 'fixture_sha256': fixture_sha256,
             'gate': gate, 'preflight': checks, 'config': config}
 
 
@@ -319,7 +370,7 @@ def run(profile, config=None):
         return status(campaign)
     planned = plan(profile, config)
     identity = _identity(profile, fixture, tasks, planned)
-    _require_advanced_execution(profile, SECTION, planned['gate'])
+    activation = _require_advanced_execution(profile, SECTION, planned['gate'])
     with store.locked(campaign):
         if (target / 'run.json').exists():
             saved = store.read_json(target / 'run.json')
@@ -332,7 +383,7 @@ def run(profile, config=None):
             # Fail-closed prospective execution provenance: a NEW dispatch
             # declares its own campaign provenance; inherited historical
             # metadata cannot pass. Resume/replay never re-evaluates the gate.
-            identity['execution_provenance'] = runner.dispatch_provenance(profile)
+            identity['execution_provenance'] = _advanced_provenance(profile, activation)
             for name, value in (('profile.json', profile),
                                 ('fixture.json', fixture),
                                 ('run.json', identity)):

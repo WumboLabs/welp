@@ -1,7 +1,6 @@
 {
   "schema": "welp-public-source-manifest/1",
-  "release": "WELP v1.5.0",
-  "scientific_acceptance_date": "2026-11-11",
+  "release": "WELP v1.6.0",
   "legacy_reference_commit": "228dfe6cd0785470d7e4f778f0e3f08ca413bbc7",
   "license": "Apache-2.0",
   "files": [
@@ -25,27 +24,27 @@
     },
     {
       "path": "README.md",
-      "bytes": 20027,
+      "bytes": 20337,
       "mode": 420,
-      "sha256": "02ae5c229a21b0e8439da7871989ce7dc083e92382ceb6f9feeb5c31f8091793"
+      "sha256": "dcc91cea7619d00effaff2d80286da6478290e605a8743bf379b052f602e5ae8"
     },
     {
       "path": "SPEC.md",
-      "bytes": 144411,
+      "bytes": 148030,
       "mode": 420,
-      "sha256": "7c335948fdec232b714db344800a667d3e3e5b655614b1c6b6c21ca9c49a1012"
+      "sha256": "e7a657085ce33bf550ff84c2f8d866d639550b73cb5b350c1e40a21bebb180ba"
     },
     {
       "path": "docs/publication.md",
-      "bytes": 22167,
+      "bytes": 22318,
       "mode": 420,
-      "sha256": "5b7f6ebdebf29afc3dd64dff898d9bee7d60cde9b6d181cf5b1a4693f87f187f"
+      "sha256": "118675b32328380604b8f54f665eae8a5eafcb3e5be6a357648d53c9aa0aaac1"
     },
     {
       "path": "docs/release-validation.md",
-      "bytes": 9547,
+      "bytes": 10346,
       "mode": 420,
-      "sha256": "15029d57bb384efcc1fce9d844384aaa11e65622213f6331e5b0ac165366dbc1"
+      "sha256": "d7bd60d9decbb64fde917991f4ed98bd673c4b3c186e368369923741fc847226"
     },
     {
       "path": "fixtures/agentic/calibration/manifest.json",
@@ -546,6 +545,12 @@
       "sha256": "f8f7025d5e3d495923d281f054ff7947822f57755e0e33b1fc37a3adeb5142c6"
     },
     {
+      "path": "fixtures/quality/welp-quality-core-contracts-v4.json",
+      "bytes": 5315,
+      "mode": 420,
+      "sha256": "d28f1dc5b0fab8735c451e5794db241a4ecced5e541137ba55f91efa611ea7f4"
+    },
+    {
       "path": "fixtures/quality/welp-quality-screen-12-v1.json",
       "bytes": 7136,
       "mode": 420,
@@ -628,6 +633,24 @@
       "bytes": 21451,
       "mode": 420,
       "sha256": "406e3040bceac42a63607c8926ffe4246547790fd7336cd4faaf92b22264cd7f"
+    },
+    {
+      "path": "tests/artifacts/core-v4-reference/REFERENCE-ANCHORS.md",
+      "bytes": 7453,
+      "mode": 420,
+      "sha256": "33ab2ffc79033ce1de5bcd990c2c63c28f3cdaa5a504dd422ac94f138ead318e"
+    },
+    {
+      "path": "tests/artifacts/core-v4-reference/controls.jsonl",
+      "bytes": 11628,
+      "mode": 420,
+      "sha256": "0ad496ab06d2bc3891021a0acb9562bb24801385e23fc350dcf7b789e2a46833"
+    },
+    {
+      "path": "tests/artifacts/core-v4-reference/oracle-results.json",
+      "bytes": 42722,
+      "mode": 420,
+      "sha256": "926ee28edcb7b3f525ac25105f3111d2f5392179bc960676da3434e799b5ab8b"
     },
     {
       "path": "tests/artifacts/heli-alt-gameover-wording.html",
@@ -763,15 +786,33 @@
     },
     {
       "path": "tests/test_core_opt_in.py",
-      "bytes": 39117,
+      "bytes": 39181,
       "mode": 420,
-      "sha256": "3ac83d31adeb5185bde1c70de50df631f162abce517d05af0a6bf4a2441eec8b"
+      "sha256": "837e11daffd14ad3fa825e06e06b433348461b38d50f7cebc751d5a92f5584f4"
     },
     {
       "path": "tests/test_core_revision.py",
       "bytes": 17266,
       "mode": 420,
       "sha256": "f61aeef36bcce11717048dab09cc740e4c8b9a5fd9cc1ad4849c209be7052e9c"
+    },
+    {
+      "path": "tests/test_core_v4.py",
+      "bytes": 21395,
+      "mode": 420,
+      "sha256": "16868872e29f0818493faa1f45cb18eb4afdcb2ed54bb908053d9435374fd5a6"
+    },
+    {
+      "path": "tests/test_core_v4_advanced.py",
+      "bytes": 20883,
+      "mode": 420,
+      "sha256": "697787067bcd9577309c775d8c1e1e40020074a13bfd70d12140ab57677a2e0b"
+    },
+    {
+      "path": "tests/test_core_v4_live.py",
+      "bytes": 24122,
+      "mode": 420,
+      "sha256": "3e7d1e02500b7b69997f7beee182622f0c31f20d7597dec2e439d2a67a38af03"
     },
     {
       "path": "tests/test_echo_preflight.py",
@@ -829,9 +870,9 @@
     },
     {
       "path": "tests/test_native_admission.py",
-      "bytes": 59543,
+      "bytes": 59786,
       "mode": 420,
-      "sha256": "436475830889815aa4da7757dfe07f8581979ea5491747874a71facb28654fde"
+      "sha256": "e4d3c11e972307933e03b765d51eb1d31e63ed4f67a1c99be74d2b7ea39cc8a5"
     },
     {
       "path": "tests/test_observation.py",
@@ -865,9 +906,15 @@
     },
     {
       "path": "tests/test_publication_acceptance.py",
-      "bytes": 31658,
+      "bytes": 33580,
       "mode": 420,
-      "sha256": "a84f9a1a39469bdf3da4d8d2746e61d2f731630715ec8e45cfbb36f77bcb1f5e"
+      "sha256": "02d015f39133510ae9678b05d68580f313fe4627c2e1db8b3c6382f4a8912ef5"
+    },
+    {
+      "path": "tests/test_publication_core_v4.py",
+      "bytes": 12064,
+      "mode": 420,
+      "sha256": "6a93cf791f65e06c9778226536db3615e8cf1161791ec9d0de0dedb8a60a9a66"
     },
     {
       "path": "tests/test_publication_exclusions.py",
@@ -877,9 +924,9 @@
     },
     {
       "path": "tests/test_release_validation.py",
-      "bytes": 17863,
+      "bytes": 28847,
       "mode": 420,
-      "sha256": "7cc406c4814b673f5812b4c885127817a5f500f9010a83199f95ca35454c9676"
+      "sha256": "f16a38111deb84d5715ac7bafeaeed27f732474435d97f99e55dfc50ad7b32dc"
     },
     {
       "path": "tests/test_remote_diagnostic.py",
@@ -937,15 +984,15 @@
     },
     {
       "path": "welp_next/advanced_reasoning.py",
-      "bytes": 12550,
+      "bytes": 12668,
       "mode": 420,
-      "sha256": "deb071a7162ef8f3e2de211301a6bc799d110d832be717924f7244902219dba8"
+      "sha256": "883a2652a77b7ca12de24c0835259e1f75f7b301529755308098a88d2f6277ba"
     },
     {
       "path": "welp_next/advanced_tool_use.py",
-      "bytes": 14313,
+      "bytes": 14431,
       "mode": 420,
-      "sha256": "3b19196f28f2bb61608f9239168530fb4a54caabba3ef633bc9a3b4f571fc84f"
+      "sha256": "e6bf447926d3bbecc87f5490200a3605e076ccc60c1b662a1a935dc008758965"
     },
     {
       "path": "welp_next/advancement.py",
@@ -979,9 +1026,9 @@
     },
     {
       "path": "welp_next/baseline.py",
-      "bytes": 62743,
+      "bytes": 65536,
       "mode": 420,
-      "sha256": "1dd7f6bb3d6cdc3083bf0bcd79a1974ebca6d597f92e6ca154e8b7ab24c6bc83"
+      "sha256": "915114d4c30414af58d43e678a2361e27cda50280df528861ffc256a02526109"
     },
     {
       "path": "welp_next/browser_harness.py",
@@ -1009,9 +1056,9 @@
     },
     {
       "path": "welp_next/coding.py",
-      "bytes": 25683,
+      "bytes": 28445,
       "mode": 420,
-      "sha256": "e6aab07c15a3fc10fbf8cc65ebde1f59b5321ec562e15bce33fbaed166263dc1"
+      "sha256": "610749c386b69e086d8520db7f04e907bdc5076caae315d2fecc4d1e6874beb5"
     },
     {
       "path": "welp_next/context.py",
@@ -1051,15 +1098,15 @@
     },
     {
       "path": "welp_next/long_context.py",
-      "bytes": 22756,
+      "bytes": 22874,
       "mode": 420,
-      "sha256": "38a6288e22d52cd4957bcf81883807bf4da38df5a63138aa10097f3431e465b4"
+      "sha256": "0722ce3978398c315943fd9a3d5107af32d13a767f31a9b3d18c1cebdc2201a1"
     },
     {
       "path": "welp_next/m3.py",
-      "bytes": 27817,
+      "bytes": 29041,
       "mode": 420,
-      "sha256": "44de319f98859f5ce8583b1aa50dccffd86661d70728cf5f4da5f64ff8d8f56c"
+      "sha256": "a9045997947a22d49015000a62a4c0f1169008705e20e37aa5e8f0a81e7c0dcd"
     },
     {
       "path": "welp_next/observation.py",
@@ -1081,27 +1128,33 @@
     },
     {
       "path": "welp_next/policy.py",
-      "bytes": 107906,
+      "bytes": 111123,
       "mode": 420,
-      "sha256": "73d023f4cfb0298f59beaf40cde3b5eb561c24a020e3cdc1bfef20cc975bbc6f"
+      "sha256": "15c46048ceb5d5d8215bf8c7e501337764163b1d1209c8bf72f53a62b672b4cd"
     },
     {
       "path": "welp_next/preflight.py",
-      "bytes": 13892,
+      "bytes": 14402,
       "mode": 420,
-      "sha256": "b4b1a0aa5399712ba73f4164f331432ab9b905a07ce280790aa1fba52f4c3690"
+      "sha256": "326459319142c26cc4a51f05917b16adeadff59267f8375c033dd6327f7dc1f7"
     },
     {
       "path": "welp_next/publication.py",
-      "bytes": 41844,
+      "bytes": 44745,
       "mode": 420,
-      "sha256": "73441454c848e20a8b78e711105aa0639246417eca8674abff619b6e1d81b37a"
+      "sha256": "d18dfa70cd8aec5ae1c06f1c6f45cc9247eef07354f0d10672280348919b78e8"
+    },
+    {
+      "path": "welp_next/release_continuity.py",
+      "bytes": 15696,
+      "mode": 420,
+      "sha256": "d39a3a8c720564ecec2fbce3ec39455334bb9e87bd7326f9afe47258a94ad5cc"
     },
     {
       "path": "welp_next/release_validation.py",
-      "bytes": 29713,
+      "bytes": 33914,
       "mode": 420,
-      "sha256": "3f215450341f7cf5c104b275489f5c79ea2a3b8fd8c168751fe78fe79f89001f"
+      "sha256": "784802ce01787f14aefd9b94d639192a01032a9a186aa7af7a8f7aa0ea87c348"
     },
     {
       "path": "welp_next/remote.py",
@@ -1111,9 +1164,9 @@
     },
     {
       "path": "welp_next/reporting.py",
-      "bytes": 38515,
+      "bytes": 38720,
       "mode": 420,
-      "sha256": "83419fdefdbba3993a5490835f682a4176ba7a68970da447464fda5f8fba2159"
+      "sha256": "a9aee20576bc3fde2cdd397dbfed627da4fee73af4397d486e777d7c8114365d"
     },
     {
       "path": "welp_next/review.py",
@@ -1123,9 +1176,9 @@
     },
     {
       "path": "welp_next/runner.py",
-      "bytes": 105165,
+      "bytes": 108694,
       "mode": 420,
-      "sha256": "51574aaba2dba57a0c9e16fc5b5333febe1b81ef0124d1f1cee1e6cebb487e56"
+      "sha256": "567b41731c64045433184626c1160207dc8a60773d6a7bd48a9759cae2ab2b27"
     },
     {
       "path": "welp_next/runtime_performance.py",
@@ -1141,9 +1194,9 @@
     },
     {
       "path": "welp_next/scored.py",
-      "bytes": 23519,
+      "bytes": 23594,
       "mode": 420,
-      "sha256": "3a2198efff2fad9f0cf1151ecf9c6670161e461382e6d02caab7b7f26e351a06"
+      "sha256": "e53a83afdf90ef21164252012c2119d912b30dc946409413a118d8dbf067306b"
     },
     {
       "path": "welp_next/scorers/__init__.py",
@@ -1168,6 +1221,12 @@
       "bytes": 14983,
       "mode": 420,
       "sha256": "7030cd65149ff2a98f988d2eb3744666d6ac403d4e0a3fe7afbead7f9d290aed"
+    },
+    {
+      "path": "welp_next/scorers/core_contracts.py",
+      "bytes": 4592,
+      "mode": 420,
+      "sha256": "c845eab33218be58978099d6f553e96dacc14595f5ca4ada72d69bdf6df5a01f"
     },
     {
       "path": "welp_next/scorers/helicopterbench.py",
@@ -1243,5 +1302,6 @@
   "validation": {
     "result": "EXTERNAL_QUALIFICATION_RECORD",
     "note": "The exact package is frozen before testing; see the release qualification record for actual regression and evidence results."
-  }
+  },
+  "legacy_scientific_acceptance_date": "2026-11-11"
 }

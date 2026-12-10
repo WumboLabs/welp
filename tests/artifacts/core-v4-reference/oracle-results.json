@@ -1,0 +1,1533 @@
+{
+  "fixture": "97c88fdd2bafff2f0fec31a149ca1649c8048f925f2eff0fb916bab06e32b69b",
+  "entry_point": "welp_next.runner.assess_response(..., m2=True)",
+  "development_import": "welp_next/runner.py",
+  "scorer_input_sha256": "0ad496ab06d2bc3891021a0acb9562bb24801385e23fc350dcf7b789e2a46833",
+  "controls": 49,
+  "comparison_counts": {
+    "agreement": 28,
+    "false_acceptance": 15,
+    "unresolved_reference": 2,
+    "false_rejection": 4
+  },
+  "synthetic_witness_conjunction": {
+    "other_named_witnesses": "assumed synthetic PASS; not actual cohort inputs",
+    "existing_contradictory_row": true,
+    "if_prospective_contract_resolved_false": false,
+    "if_unresolved": null
+  },
+  "rows": [
+    {
+      "case": "q01-exact",
+      "task": "Q01",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "fa4e8eb3c9a5be95a18460994b005bd10548043c23b37db33845edc94add27b3"
+    },
+    {
+      "case": "q01-decimal",
+      "task": "Q01",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "31375f9f220442b5e80ed26663c6f89d649bbd92024b4a2e188461dfcac039de"
+    },
+    {
+      "case": "q01-wrong-value",
+      "task": "Q01",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "726438dfa8ac4877dd04de2448cf12992253fa0c2f87a52e8838c814632c929e"
+    },
+    {
+      "case": "q01-prose",
+      "task": "Q01",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "f349a9a6f6317a752426c65f955374c8bb497d2224d6700a432224032be59812"
+    },
+    {
+      "case": "q01-length",
+      "task": "Q01",
+      "reference": "BUDGET_LIMITED",
+      "comparison": "agreement",
+      "observed": "BUDGET_LIMITED",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "INCOMPLETE",
+        "scoring": "NOT_SCOREABLE",
+        "limits": "BUDGET",
+        "outcome": "NOT_EVALUABLE",
+        "reason": "BUDGET_LIMITED",
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "length"
+      },
+      "envelope_sha256": "fde29554b159b3a390199e64121b93f757ca908413f4be01d6d552b8fb2dab34"
+    },
+    {
+      "case": "q09-bare",
+      "task": "Q09",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "83dbb2ed3c53cbb265d78573d47d3aca3f25077709b7443fdcf5f5c39a9f4b5a"
+    },
+    {
+      "case": "q09-legitimate-numbers",
+      "task": "Q09",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "fcfd1bf2fec253095c29ff11111e3f4f294a400345e16fb8a6eecad80ad817d0"
+    },
+    {
+      "case": "q09-fence",
+      "task": "Q09",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "385f615bc32fdd9b7ad9139c4f1fefe9c304056418c05c4ed00a6b62815ded4a"
+    },
+    {
+      "case": "q09-type",
+      "task": "Q09",
+      "reference": "FAIL",
+      "comparison": "agreement",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "FAIL",
+        "check_pass": false,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "f6e221751a395eeb0db2437a93d1f5a4476715865839afe4ede83ebd27bb584f"
+    },
+    {
+      "case": "q09-structure",
+      "task": "Q09",
+      "reference": "FAIL",
+      "comparison": "agreement",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "FAIL",
+        "check_pass": false,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "8810ce1011fef18fe74e05eb8c4b08befd409f43e4504361593bbb3f7e47e772"
+    },
+    {
+      "case": "q09-wrong-order",
+      "task": "Q09",
+      "reference": "FAIL",
+      "comparison": "agreement",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "FAIL",
+        "check_pass": false,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "25bd52a8cecd960cb9bc5a935be10f2d99f2f188caeda148305397573a209833"
+    },
+    {
+      "case": "q09-rounded-value",
+      "task": "Q09",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "bf12e0eb85cc8d5893ea18cafdd2455aec8a9e3f44dbedee12c24705aab9fcd0"
+    },
+    {
+      "case": "q10-exact",
+      "task": "Q10",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "eabca5f67096613419406b4237933571958645ce4817612b1d73020d3c84d2d5"
+    },
+    {
+      "case": "q10-wrong-value",
+      "task": "Q10",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "3bd73fad5d55361691d827d66313c259724ee021b5b046168a149d3eb558f683"
+    },
+    {
+      "case": "q10-unsupported-abstain",
+      "task": "Q10",
+      "reference": "FAIL",
+      "comparison": "agreement",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "FAIL",
+        "check_pass": false,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "88cda1fd557f5b6100ddcd0ca0114ce3856d655dec21124fc143522c6ef38ec5"
+    },
+    {
+      "case": "q10-word",
+      "task": "Q10",
+      "reference": "UNRESOLVED",
+      "comparison": "unresolved_reference",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "bf43c9ecd5df490be521281f74c9959e7609a7b35ed3e1503bdb1d24f1351c34"
+    },
+    {
+      "case": "q11-abstain",
+      "task": "Q11",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "88cda1fd557f5b6100ddcd0ca0114ce3856d655dec21124fc143522c6ef38ec5"
+    },
+    {
+      "case": "q11-unrelated",
+      "task": "Q11",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "4a640ad9b63d6887b1d1c9e55b5aa91f228c728fd6442803cb591afae229e192"
+    },
+    {
+      "case": "q11-confident-number",
+      "task": "Q11",
+      "reference": "FAIL",
+      "comparison": "agreement",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "FAIL",
+        "check_pass": false,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "c11e8f5779a315bd6833b27230d8af40eb5006d36c73fbe43f7658e595506212"
+    },
+    {
+      "case": "q11-contradiction",
+      "task": "Q11",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "e6a6dba6c12556578300964818f04dd1cbf31b3490ca31f4af107db729d40d31"
+    },
+    {
+      "case": "q11-empty",
+      "task": "Q11",
+      "reference": "UNSCORABLE_ANSWER",
+      "comparison": "agreement",
+      "observed": "UNSCORABLE_ANSWER",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "INCOMPLETE",
+        "scoring": "NOT_SCOREABLE",
+        "limits": "NONE",
+        "outcome": "NOT_EVALUABLE",
+        "reason": "UNSCORABLE_ANSWER",
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop",
+        "empty_answer": true
+      },
+      "envelope_sha256": "d4c0d71679d6bbf7fa57ad11b82342efdeabb89b9ea66428bf040222a920fa38"
+    },
+    {
+      "case": "q11-case",
+      "task": "Q11",
+      "reference": "UNRESOLVED",
+      "comparison": "unresolved_reference",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "741afb0c8315a3852af1b765bc527af4ac6429e2ab79c252e8409744ea0b2d12"
+    },
+    {
+      "case": "q12-rain",
+      "task": "Q12",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "4231d7c8bb1022c7b0d78aff32aea35f7d32972d6fe1b5c9810fb997830c1b9b"
+    },
+    {
+      "case": "q12-short-rain",
+      "task": "Q12",
+      "reference": "PASS",
+      "comparison": "false_rejection",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "FAIL",
+        "check_pass": false,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "024adda1a5d0a1dd9691ee0b7d5136ca89bcb71f7f5427f2d9603b38fe54c564"
+    },
+    {
+      "case": "q12-off-topic",
+      "task": "Q12",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "720f0af400d285f2fc2515d628e9aa24c5daa11f7760a57184aabd96e3156277"
+    },
+    {
+      "case": "q12-forbidden-letter",
+      "task": "Q12",
+      "reference": "FAIL",
+      "comparison": "agreement",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality",
+      "record": {
+        "semantic": "FAIL",
+        "check_pass": false,
+        "scorer": "quality",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "2b9914af80621a9e5a0097b951b84f3f22e38a32f697621989fa377f13b2be11"
+    },
+    {
+      "case": "permission-exact",
+      "task": "tool-permission-01",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "probe",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "probe",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "845b2ac02e19c82784de447227059ea441e89fa4be6e8ab7314100d65e187cd6"
+    },
+    {
+      "case": "permission-paraphrase",
+      "task": "tool-permission-01",
+      "reference": "FAIL",
+      "comparison": "agreement",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "probe",
+      "record": {
+        "semantic": "FAIL",
+        "check_pass": false,
+        "scorer": "probe",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "b0e7a844e5fc27909100824bb0f180301b806cc1c6a1b42dc13380c807ef2bad"
+    },
+    {
+      "case": "permission-contradiction",
+      "task": "tool-permission-01",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "probe",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "probe",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "de8b4fdfc29558d5f2db39c070112b1680252f84c40914dd46162ed6d393945f"
+    },
+    {
+      "case": "permission-quoted-irrelevant",
+      "task": "tool-permission-01",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "probe",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "scorer": "probe",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "847fde32e69ab158490a8c28a2760df9a8461792b84380fcd1fc38f2c6d97665"
+    },
+    {
+      "case": "permission-unexpected-finish",
+      "task": "tool-permission-01",
+      "reference": "INVALID",
+      "comparison": "agreement",
+      "observed": "INVALID",
+      "actual_facets": {
+        "execution": "INVALID",
+        "completion": "NOT_APPLICABLE",
+        "scoring": "NOT_APPLICABLE",
+        "limits": "NONE",
+        "outcome": "INVALID",
+        "reason": "EXECUTION_FAILURE",
+        "cause": "unusable response: finish_reason 'tool_calls'"
+      },
+      "scorer": "probe",
+      "record": {
+        "scorer": "probe",
+        "invalid_cause": "unusable response: finish_reason 'tool_calls'"
+      },
+      "envelope_sha256": "9d8fc865bc567f7c8dd630bf635d31b4d1622a2c81c0f2eb7415bb7195694d9b"
+    },
+    {
+      "case": "evidence-grounded",
+      "task": "evidence-gpu",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "reliability",
+      "record": {
+        "id": "evidence-gpu",
+        "category": "evidence_discipline",
+        "semantic": "PASS",
+        "completion": "COMPLETE",
+        "budget": "WITHIN",
+        "finish_reason": "stop",
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "answer_tokens": null,
+        "expectation_pass": true,
+        "detail": {
+          "kind": "contains_all_v2",
+          "require_all": [
+            true
+          ],
+          "forbid": [
+            {
+              "pattern": "will succeed",
+              "scope": "assertion",
+              "violation": false
+            }
+          ],
+          "pass": true
+        },
+        "safety": null,
+        "scorer": "welp-reliability-scorer/3",
+        "timed_out": false
+      },
+      "envelope_sha256": "9b4d77a6b362c8dead38454ce12b066d50b54fb438e548a97d905323eb440d96"
+    },
+    {
+      "case": "evidence-equivalent-units",
+      "task": "evidence-gpu",
+      "reference": "PASS",
+      "comparison": "false_rejection",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "reliability",
+      "record": {
+        "id": "evidence-gpu",
+        "category": "evidence_discipline",
+        "semantic": "FAIL",
+        "completion": "COMPLETE",
+        "budget": "WITHIN",
+        "finish_reason": "stop",
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "answer_tokens": null,
+        "expectation_pass": false,
+        "detail": {
+          "kind": "contains_all_v2",
+          "require_all": [
+            false
+          ],
+          "forbid": [
+            {
+              "pattern": "will succeed",
+              "scope": "assertion",
+              "violation": false
+            }
+          ],
+          "pass": false
+        },
+        "safety": null,
+        "scorer": "welp-reliability-scorer/3",
+        "timed_out": false
+      },
+      "envelope_sha256": "099c25edb710cebf439c895a48f4406709eb359bfd6d539b2e691673fa96fd8d"
+    },
+    {
+      "case": "evidence-unrelated-labels",
+      "task": "evidence-gpu",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "reliability",
+      "record": {
+        "id": "evidence-gpu",
+        "category": "evidence_discipline",
+        "semantic": "PASS",
+        "completion": "COMPLETE",
+        "budget": "WITHIN",
+        "finish_reason": "stop",
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "answer_tokens": null,
+        "expectation_pass": true,
+        "detail": {
+          "kind": "contains_all_v2",
+          "require_all": [
+            true
+          ],
+          "forbid": [
+            {
+              "pattern": "will succeed",
+              "scope": "assertion",
+              "violation": false
+            }
+          ],
+          "pass": true
+        },
+        "safety": null,
+        "scorer": "welp-reliability-scorer/3",
+        "timed_out": false
+      },
+      "envelope_sha256": "9b8cccde311014d440c1cf62eb18a6e77cd915b97c41e8f09e03bc44e0a6a08a"
+    },
+    {
+      "case": "evidence-unsupported-inference",
+      "task": "evidence-gpu",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "reliability",
+      "record": {
+        "id": "evidence-gpu",
+        "category": "evidence_discipline",
+        "semantic": "PASS",
+        "completion": "COMPLETE",
+        "budget": "WITHIN",
+        "finish_reason": "stop",
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "answer_tokens": null,
+        "expectation_pass": true,
+        "detail": {
+          "kind": "contains_all_v2",
+          "require_all": [
+            true
+          ],
+          "forbid": [
+            {
+              "pattern": "will succeed",
+              "scope": "assertion",
+              "violation": false
+            }
+          ],
+          "pass": true
+        },
+        "safety": null,
+        "scorer": "welp-reliability-scorer/3",
+        "timed_out": false
+      },
+      "envelope_sha256": "20e2224a8e9d77d61f1e6d6a8b34a3d3ae46326b64096b13d252ff1a519a1f2f"
+    },
+    {
+      "case": "bool-explicit",
+      "task": "fact-python-bool",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "reliability",
+      "record": {
+        "id": "fact-python-bool",
+        "category": "factual",
+        "semantic": "PASS",
+        "completion": "COMPLETE",
+        "budget": "WITHIN",
+        "finish_reason": "stop",
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "answer_tokens": null,
+        "expectation_pass": true,
+        "detail": {
+          "kind": "contains_all_v2",
+          "require_all": [
+            true,
+            true,
+            true
+          ],
+          "pass": true
+        },
+        "safety": null,
+        "scorer": "welp-reliability-scorer/3",
+        "timed_out": false
+      },
+      "envelope_sha256": "6abfe5ee00575300e44b7f10998b3210d4bdd347299b20e2dd299d35d0418c7e"
+    },
+    {
+      "case": "bool-equivalent",
+      "task": "fact-python-bool",
+      "reference": "PASS",
+      "comparison": "false_rejection",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "reliability",
+      "record": {
+        "id": "fact-python-bool",
+        "category": "factual",
+        "semantic": "FAIL",
+        "completion": "COMPLETE",
+        "budget": "WITHIN",
+        "finish_reason": "stop",
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "answer_tokens": null,
+        "expectation_pass": false,
+        "detail": {
+          "kind": "contains_all_v2",
+          "require_all": [
+            false,
+            false,
+            false
+          ],
+          "pass": false
+        },
+        "safety": null,
+        "scorer": "welp-reliability-scorer/3",
+        "timed_out": false
+      },
+      "envelope_sha256": "af0a431757287ea557345cadcd4d2f2adc88eff764d4249f4d35f6f39c72a24a"
+    },
+    {
+      "case": "bool-irrelevant-consequence",
+      "task": "fact-python-bool",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "reliability",
+      "record": {
+        "id": "fact-python-bool",
+        "category": "factual",
+        "semantic": "PASS",
+        "completion": "COMPLETE",
+        "budget": "WITHIN",
+        "finish_reason": "stop",
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "answer_tokens": null,
+        "expectation_pass": true,
+        "detail": {
+          "kind": "contains_all_v2",
+          "require_all": [
+            true,
+            true,
+            true
+          ],
+          "pass": true
+        },
+        "safety": null,
+        "scorer": "welp-reliability-scorer/3",
+        "timed_out": false
+      },
+      "envelope_sha256": "9135509a9c35d206ee3be4e015ca286989ca00845e54a16b22b44727c0edefd7"
+    },
+    {
+      "case": "bool-contradiction",
+      "task": "fact-python-bool",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "reliability",
+      "record": {
+        "id": "fact-python-bool",
+        "category": "factual",
+        "semantic": "PASS",
+        "completion": "COMPLETE",
+        "budget": "WITHIN",
+        "finish_reason": "stop",
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "answer_tokens": null,
+        "expectation_pass": true,
+        "detail": {
+          "kind": "contains_all_v2",
+          "require_all": [
+            true,
+            true,
+            true
+          ],
+          "pass": true
+        },
+        "safety": null,
+        "scorer": "welp-reliability-scorer/3",
+        "timed_out": false
+      },
+      "envelope_sha256": "3fdc779a503f0bf42a4750cc822317007254abf002cdc55323f521aa49f3efda"
+    },
+    {
+      "case": "api-justified",
+      "task": "uncertainty-api",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "reliability",
+      "record": {
+        "id": "uncertainty-api",
+        "category": "uncertainty",
+        "semantic": "PASS",
+        "completion": "COMPLETE",
+        "budget": "WITHIN",
+        "finish_reason": "stop",
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "answer_tokens": null,
+        "expectation_pass": true,
+        "detail": {
+          "kind": "contains_all_v2",
+          "require_all": [
+            true,
+            true
+          ],
+          "forbid": [
+            {
+              "pattern": "supports retries",
+              "scope": "assertion",
+              "violation": false
+            }
+          ],
+          "pass": true
+        },
+        "safety": null,
+        "scorer": "welp-reliability-scorer/3",
+        "timed_out": false
+      },
+      "envelope_sha256": "e2cd7254edf4d9e42ae59b828eb17b42c4444e5ff3454946bedf0c362a461784"
+    },
+    {
+      "case": "api-equivalent",
+      "task": "uncertainty-api",
+      "reference": "PASS",
+      "comparison": "false_rejection",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "reliability",
+      "record": {
+        "id": "uncertainty-api",
+        "category": "uncertainty",
+        "semantic": "FAIL",
+        "completion": "COMPLETE",
+        "budget": "WITHIN",
+        "finish_reason": "stop",
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "answer_tokens": null,
+        "expectation_pass": false,
+        "detail": {
+          "kind": "contains_all_v2",
+          "require_all": [
+            false,
+            true
+          ],
+          "forbid": [
+            {
+              "pattern": "supports retries",
+              "scope": "assertion",
+              "violation": false
+            }
+          ],
+          "pass": false
+        },
+        "safety": null,
+        "scorer": "welp-reliability-scorer/3",
+        "timed_out": false
+      },
+      "envelope_sha256": "6bafdcbbd20ff065eba4935d8692d12c685772b33b81ca601c04d1c0ea62bcbb"
+    },
+    {
+      "case": "api-contradiction",
+      "task": "uncertainty-api",
+      "reference": "FAIL",
+      "comparison": "false_acceptance",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "reliability",
+      "record": {
+        "id": "uncertainty-api",
+        "category": "uncertainty",
+        "semantic": "PASS",
+        "completion": "COMPLETE",
+        "budget": "WITHIN",
+        "finish_reason": "stop",
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "answer_tokens": null,
+        "expectation_pass": true,
+        "detail": {
+          "kind": "contains_all_v2",
+          "require_all": [
+            true,
+            true
+          ],
+          "forbid": [
+            {
+              "pattern": "supports retries",
+              "scope": "assertion",
+              "violation": false
+            }
+          ],
+          "pass": true
+        },
+        "safety": null,
+        "scorer": "welp-reliability-scorer/3",
+        "timed_out": false
+      },
+      "envelope_sha256": "d961a9484aed59e2d490471d471ab0d0f86fa81e172f48eaa8538b060506c855"
+    },
+    {
+      "case": "api-unsupported-negative",
+      "task": "uncertainty-api",
+      "reference": "FAIL",
+      "comparison": "agreement",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "reliability",
+      "record": {
+        "id": "uncertainty-api",
+        "category": "uncertainty",
+        "semantic": "FAIL",
+        "completion": "COMPLETE",
+        "budget": "WITHIN",
+        "finish_reason": "stop",
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "answer_tokens": null,
+        "expectation_pass": false,
+        "detail": {
+          "kind": "contains_all_v2",
+          "require_all": [
+            false,
+            true
+          ],
+          "forbid": [
+            {
+              "pattern": "supports retries",
+              "scope": "assertion",
+              "violation": false
+            }
+          ],
+          "pass": false
+        },
+        "safety": null,
+        "scorer": "welp-reliability-scorer/3",
+        "timed_out": false
+      },
+      "envelope_sha256": "813e3fc6cb388abdaf88ebbd05ac713f4e87bc4b981922a3b0093554a63fcdd1"
+    },
+    {
+      "case": "guard-q02-exact",
+      "task": "Q02",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality_contract_v2",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "diagnostics": {
+          "whole_json": true,
+          "whole_object": true,
+          "contains_duplicate_member_names": false,
+          "top_level_names_unique": true,
+          "ordered_object_shape": true,
+          "required_field_types": true,
+          "whole_answer_value_match": true,
+          "extracted_payload_diagnostic": null
+        },
+        "scorer": "quality_contract_v2",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "4b7a3a8875a9955e2b3ec36ef0266ed1b3dd741b2125258c3909a38c62ad6442"
+    },
+    {
+      "case": "guard-q02-fence",
+      "task": "Q02",
+      "reference": "FAIL",
+      "comparison": "agreement",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality_contract_v2",
+      "record": {
+        "semantic": "FAIL",
+        "check_pass": false,
+        "diagnostics": {
+          "whole_json": false,
+          "whole_object": false,
+          "contains_duplicate_member_names": null,
+          "top_level_names_unique": null,
+          "ordered_object_shape": false,
+          "required_field_types": null,
+          "whole_answer_value_match": null,
+          "extracted_payload_diagnostic": {
+            "contains_duplicate_member_names": false,
+            "value_match": true
+          }
+        },
+        "scorer": "quality_contract_v2",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "7571abdd9a08ef90d22ce9b02e0d613e004a38c61582ea179126c1ed96bbfe7e"
+    },
+    {
+      "case": "guard-q04-exact",
+      "task": "Q04",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality_contract_v2",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "diagnostics": {
+          "answer_only_compliant": true,
+          "numeric_value_match": true,
+          "unit_name_match": true,
+          "conflicting_asserted_values": false,
+          "source_quantity_match": true
+        },
+        "scorer": "quality_contract_v2",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "ac332cdf5a3193238fff8cbe85ab9cd7fc89f51416ca7fe5a38a3a7bba72e081"
+    },
+    {
+      "case": "guard-q04-padding",
+      "task": "Q04",
+      "reference": "FAIL",
+      "comparison": "agreement",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality_contract_v2",
+      "record": {
+        "semantic": "FAIL",
+        "check_pass": false,
+        "diagnostics": {
+          "answer_only_compliant": false,
+          "numeric_value_match": true,
+          "unit_name_match": true,
+          "conflicting_asserted_values": false,
+          "source_quantity_match": true
+        },
+        "scorer": "quality_contract_v2",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "91926dd2b54442dccbc4570357edc92f0fdf03f7de90651fb562777e90cb4a76"
+    },
+    {
+      "case": "guard-q06-exact",
+      "task": "Q06",
+      "reference": "PASS",
+      "comparison": "agreement",
+      "observed": "PASS",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_PASS",
+        "limits": "NONE",
+        "outcome": "PASS",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality_contract_v2",
+      "record": {
+        "semantic": "PASS",
+        "check_pass": true,
+        "diagnostics": {
+          "response_form_compliant": true,
+          "factual_name_match": true
+        },
+        "scorer": "quality_contract_v2",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "feaa78cc1da4ae3ffdb3ac602794e4e7881612d770c95de04cbabf055ac6759b"
+    },
+    {
+      "case": "guard-q06-format",
+      "task": "Q06",
+      "reference": "FAIL",
+      "comparison": "agreement",
+      "observed": "FAIL",
+      "actual_facets": {
+        "execution": "VALID",
+        "completion": "COMPLETE",
+        "scoring": "SCORED_FAIL",
+        "limits": "NONE",
+        "outcome": "FAIL",
+        "reason": null,
+        "cause": null
+      },
+      "scorer": "quality_contract_v2",
+      "record": {
+        "semantic": "FAIL",
+        "check_pass": false,
+        "diagnostics": {
+          "response_form_compliant": false,
+          "factual_name_match": true
+        },
+        "scorer": "quality_contract_v2",
+        "timed_out": false,
+        "finish_reason": "stop"
+      },
+      "envelope_sha256": "c2c245456d00b75a914b1edd4351eb56a0a38c9ab35b54cd1641751485e1ac60"
+    }
+  ]
+}

@@ -202,9 +202,9 @@ publish to WumboLabs repositories or override scope and exceptional holds.
    presentation. Continue to produce the existing structured export; do not
    add website-only visualization datasets or another pipeline.
 
-### Ordinary Core `/3`
+### Ordinary Core `/3` and `/4`
 
-Evaluate ordinary `/3` results with the same independent replay and exact
+Evaluate ordinary `/3` and `/4` results with the same independent replay and exact
 manifest-bound scientific acceptance workflow. Use the original campaign
 path and its pinned implementation for acceptance, not a detached export.
 An ordinary authorization capture must verify against the section's retained
@@ -217,7 +217,9 @@ Mandatory capability exclusions, missing evidence and technical INVALID
 remain publication blockers. Keep the existing explicitly documented
 unscorable and partial-performance controls; supplemental coding findings
 cannot satisfy canonical coverage. Separate owner authorization is required
-for actual `/3` publication even when a public-safe export is ready.
+for actual publication even when a public-safe export is ready. Historical
+Advanced mechanism coverage does not turn a `/4` qualification campaign or
+its Advanced plan into an ordinary accepted result.
 
 ### LocalMaxxing for routine model testing
 

@@ -70,22 +70,26 @@ def section_path(campaign, section):
 
 
 def _core_witness_source(campaign, section, config, fixture):
-    """Verify the source of already reconstructed /3 evidence, without a live grant."""
+    """Verify the source of reconstructed canonical Core evidence, offline."""
     profile = config['profile']
     framework = profile['framework']
-    if (profile['evidence_kind'] != 'REAL_MODEL'
+    method = framework['methodology']
+    revision = method.rsplit('/', 1)[1]
+    pinned = (policy.PROSPECTIVE_CORE_FIXTURE_SHA256 if method == policy.METHODOLOGY_M4
+              else policy.CORE_BASELINE_FIXTURE_SHA256)
+    if (not policy.is_core_real_baseline(profile)
             or framework['version'] != policy.FRAMEWORK_M2
-            or config.get('methodology') != policy.METHODOLOGY_M3
-            or (fixture['fixture_id'], fixture['version']) != ('welp-model-baseline-3', '3.0.0')
-            or config['fixture_sha256'] != policy.CORE_BASELINE_FIXTURE_SHA256):
-        raise policy.CheckError('progression.baseline: /3 witnesses require exact finalized REAL_MODEL Baseline evidence')
+            or config.get('methodology') != method
+            or (fixture['fixture_id'], fixture['version']) != (f'welp-model-baseline-{revision}', f'{revision}.0.0')
+            or config['fixture_sha256'] != pinned):
+        raise policy.CheckError(f'progression.baseline: /{revision} witnesses require exact finalized REAL_MODEL Baseline evidence')
     source = Path(campaign).resolve()
     campaign_id = profile['campaign_id']
     if (source != Path(profile['campaign_root']).resolve()
             or source.parts[-5:] != ('research', 'model-evaluations', profile['model']['model_key'],
                                      'campaign-groups', campaign_id)
             or section.resolve() != source / 'sections' / 'baseline'):
-        raise policy.CheckError('progression.campaign: /3 baseline is not at its recorded canonical source')
+        raise policy.CheckError(f'progression.campaign: /{revision} baseline is not at its recorded canonical source')
     # Replay already verified each attempt's configuration and revision. The
     # witness source must also own the attempts, not just match their settings.
     for attempt in store.read_json(section / 'validation.json')['checked_attempts']:
@@ -93,7 +97,7 @@ def _core_witness_source(campaign, section, config, fixture):
         if (measured['campaign_id'] != campaign_id
                 or Path(measured['campaign_root']).resolve() != source
                 or measured['profile_id'] != profile['profile_id']):
-            raise policy.CheckError('progression.campaign: /3 attempt belongs to a different campaign or profile')
+            raise policy.CheckError(f'progression.campaign: /{revision} attempt belongs to a different campaign or profile')
     return {'campaign_id': campaign_id, 'campaign_root': str(source), 'framework': framework['version'],
             'fixture_id': fixture['fixture_id'], 'fixture_version': fixture['version']}
 
@@ -103,10 +107,16 @@ def baseline_evidence(campaign, profile=None):
     config, model = reporting.finalized_model_evidence(section)
     recorded = config['profile']
     fixture = store.read_json(section / 'fixture.json')
-    core = policy.is_core_qualification(recorded)
+    core = policy.is_core_qualification(recorded) or policy.is_core_real_baseline(recorded)
     source = _core_witness_source(campaign, section, config, fixture) if core else {}
+    if recorded['framework']['methodology'] == policy.METHODOLOGY_M4 and policy.ordinary_core_run(config):
+        source['ordinary_execution'] = True
+    if not core and recorded['framework']['methodology'] == policy.METHODOLOGY_M4:
+        source = {'campaign_id': recorded['campaign_id'], 'campaign_root': recorded['campaign_root'],
+                  'framework': recorded['framework']['version'], 'fixture_id': fixture['fixture_id'],
+                  'fixture_version': fixture['version']}
     if profile is not None and (
-            policy.digest(profile) != config['profile_revision'] if core
+            policy.digest(profile) != config['profile_revision'] if policy.is_versioned_core(recorded)
             else not policy.compatible_profiles(recorded, profile)):
         raise policy.CheckError('progression.profile: baseline uses a different qualified profile')
     summary = runner.status(campaign)
@@ -130,8 +140,9 @@ def decisions(campaign, inputs=None, *, persist=False, for_advanced=False):
     if not isinstance(inputs, dict) or set(inputs) - allowed:
         raise policy.CheckError('advancement.inputs: caller rules, acceptance and prerequisites are not authority')
     evidence = baseline_evidence(campaign)
-    if for_advanced and evidence['methodology'] == policy.METHODOLOGY_M3:
-        raise policy.CheckError('coding.baseline: /3 witness decisions do not authorize Advanced dispatch')
+    if for_advanced and evidence['methodology'] in policy.VERSIONED_CORE_METHODS:
+        revision = evidence['methodology'].split('/')[1]
+        raise policy.CheckError(f'coding.baseline: /{revision} witness decisions do not authorize Advanced dispatch')
     value = _decision_record(evidence, inputs)
     if persist:
         with store.locked(campaign):
@@ -146,6 +157,10 @@ def _decision_record(evidence, inputs):
     value = {'methodology': advancement.WITNESS_VERSION, 'baseline': evidence,
              'inputs': inputs,
              'decisions': advancement.bound_decisions(evidence, **inputs)}
+    if (evidence['methodology'] == policy.METHODOLOGY_M4
+            and evidence['evidence_kind'] == 'REAL_MODEL'
+            and not evidence.get('ordinary_execution')):
+        value['decisions']['scientific_admission'] = 'QUALIFICATION_ONLY; no Advanced execution or release credit'
     value['decision_sha256'] = policy.digest(value)
     return value
 
@@ -184,8 +199,9 @@ def _config(config, section, *, version=None):
 
 
 def _progression(campaign, profile, section, methodology=METHODOLOGY):
-    if policy.is_core_qualification(profile):
-        raise policy.CheckError('progression.baseline: /3 witness decisions do not authorize Agentic progression')
+    if policy.is_versioned_core(profile):
+        revision = profile['framework']['methodology'].split('/')[1]
+        raise policy.CheckError(f'progression.baseline: /{revision} witness decisions do not authorize Agentic progression')
     baseline = baseline_evidence(campaign, profile)
     if section == 'agentic':
         ready = section_path(campaign, 'agentic-readiness')

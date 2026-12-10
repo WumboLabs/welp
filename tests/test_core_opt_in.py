@@ -96,7 +96,7 @@ class CoreOptIn(unittest.TestCase):
                     self.work, bare, name='selected-profile.json'))
                 self.assertEqual(code, 0, candidate)
                 self.assertEqual(candidate['framework']['methodology'],
-                                 selected or policy.METHODOLOGY_M3)
+                                 selected or policy.METHODOLOGY_M4)
                 self.assertEqual(len(candidate['inventory_ids']), 61)
             code, blocked = cli('run', '--section', 'baseline', '--profile', profile_path)
             self.assertEqual(code, 2)
@@ -545,9 +545,7 @@ class OrdinaryCorePublication(GenericMeterBase):
         self.endpoint.completion = lambda body: (
             200, sse('42') if body.get('stream') else
             wire('12 tonnes') if body['messages'] == q04 else wire('Canned incomplete answer.', 'length'))
-        unpinned = copy.deepcopy(config)
-        del unpinned['framework']['methodology']
-        profile_path = support.write_profile(self.work, unpinned)
+        profile_path = support.write_profile(self.work, config)
         code, rejected = cli('run', '--profile', profile_path)
         self.assertEqual(code, 2, rejected)
         self.assertIn('core_baseline.authorization', rejected['check'])
@@ -572,6 +570,9 @@ class OrdinaryCorePublication(GenericMeterBase):
         self.assertEqual(code, 130, stopped)
         self.assertEqual(self.endpoint.counts.get('chat/completions', 0), 0)
         rewrite(auth, record)
+        unpinned = copy.deepcopy(config)
+        del unpinned['framework']['methodology']
+        profile_path = support.write_profile(self.work, unpinned)
         code, complete = cli('resume', '--campaign', self.campaign, '--profile', profile_path)
         self.assertEqual(code, 0, complete)
         self.assertEqual(complete['state'], 'COMPLETED', complete)

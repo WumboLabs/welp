@@ -53,6 +53,26 @@ def _advanced_tool_tasks(config, fixture):
         raise policy.CheckError('validation.tool_use: changed fixture')
     return tasks
 
+def _ordinary_v4_advanced_tasks(target, section, config):
+    from . import advanced_reasoning, advanced_tool_use, coding, long_context
+    sections = {coding.SECTION: coding, advanced_reasoning.SECTION: advanced_reasoning,
+                advanced_tool_use.SECTION: advanced_tool_use, long_context.SECTION: long_context}
+    module = sections[section]
+    if module is coding:
+        pinned, tasks = coding.load_tasks(config['methodology'])
+        if not coding.METHODOLOGIES[config['methodology']]['dispatch']:
+            raise policy.CheckError('validation.coding: retired Advanced methodology')
+    else:
+        if config['methodology'] != module.METHODOLOGY:
+            raise policy.CheckError('validation: Advanced methodology binding mismatch')
+        pinned, tasks = module.load_tasks()
+    digest = policy.digest(pinned)
+    if (config.get('fixture_sha256') != digest or _read(target / 'fixture.json') != pinned
+            or config.get('unit_ids') != list(tasks)):
+        raise policy.CheckError('validation: changed Advanced fixture or inventory')
+    return tasks, digest
+
+
 
 def validate_section(campaign_root, section, *, baseline_replay_root=None):
     target = Path(campaign_root) / 'sections' / section
@@ -66,6 +86,7 @@ def validate_section(campaign_root, section, *, baseline_replay_root=None):
     result = {'section': section, 'present': True, 'verified': True,
               'manifest': 'VERIFIED'}
     run_json = target / 'run.json'
+    v4_tasks = None
     if run_json.exists():
         config = _read(run_json)
         result['methodology'] = config.get('methodology')
@@ -76,29 +97,36 @@ def validate_section(campaign_root, section, *, baseline_replay_root=None):
         reference = (config.get('profile') or {}).get('deployment', {}).get('reuse_baseline')
         advanced = section in policy.ADVANCED_GATE_SECTIONS.values()
         profile = config.get('profile') or {}
-        if advanced and policy.is_core_qualification(profile) and (
+        v4 = (profile.get('framework') or {}).get('methodology') == policy.METHODOLOGY_M4
+        if section != 'baseline' and (v4 or config.get('methodology') == policy.METHODOLOGY_M4):
+            if not (advanced and v4 and policy.ordinary_core_run(config)):
+                raise policy.CheckError('validation: Advanced requires ordinary /4 evidence')
+        if advanced and policy.is_versioned_core(profile) and (
                 config.get('section') != section or config.get('profile_revision') != policy.digest(profile)
                 or Path(profile['campaign_root']).resolve() != Path(campaign_root).resolve()):
-            raise policy.CheckError('validation: /3 Advanced campaign, section or profile binding mismatch')
-        if advanced and (reference or policy.is_core_qualification(profile)):
-            from .coding import _advancement_gate
-            gate_name = {'advanced-reasoning': 'reasoning',
-                         'advanced-long-context': 'long-context',
-                         'advanced-tool-use': 'tool-use'}.get(section, section)
-            replay = {} if baseline_replay_root is None else {'replay_root': baseline_replay_root}
-            if _advancement_gate(profile, gate_name, **replay) != config.get('gate'):
-                raise policy.CheckError('validation: Advanced/reused-baseline gate mismatch')
-            if policy.ordinary_core_run(config):
-                from .coding import verify_ordinary_advanced
-                verify_ordinary_advanced(config)
+            raise policy.CheckError('validation: Core Advanced campaign, section or profile binding mismatch')
+        if advanced and (reference or policy.is_versioned_core(profile)):
+            from . import coding
+            gate_name = next(name for name, value in policy.ADVANCED_GATE_SECTIONS.items() if value == section)
+            gate = coding._advancement_gate(profile, gate_name, replay_root=baseline_replay_root)
+            if v4:
+                v4_tasks, digest = _ordinary_v4_advanced_tasks(target, section, config)
+                gate = coding._bind_planned_gate(gate, config['methodology'], digest)
+                coding._verify_saved_gate(config, gate)
+            else:
+                if gate != config.get('gate'):
+                    raise policy.CheckError('validation: Advanced/reused-baseline gate mismatch')
+                if policy.ordinary_core_run(config):
+                    coding.verify_ordinary_advanced(config)
             if reference:
                 result['baseline_reference'] = reference
     fixture_path = target / 'fixture.json'
     core_fixture = (section == 'baseline' and fixture_path.exists()
-                    and _read(fixture_path).get('fixture_id') == 'welp-model-baseline-3')
+                    and _read(fixture_path).get('fixture_id') in (
+                        'welp-model-baseline-3', 'welp-model-baseline-4'))
     if section == 'baseline' and run_json.exists() and (
-            config.get('methodology') == policy.METHODOLOGY_M3
-            or policy.is_core_qualification(config.get('profile') or {})
+            config.get('methodology') in policy.VERSIONED_CORE_METHODS
+            or policy.is_versioned_core(config.get('profile') or {})
             or core_fixture):
         # The shared verifier reconstructs every full scientific record and
         # checks the sealed receipt and summary; never replay it a second time.
@@ -127,7 +155,9 @@ def validate_section(campaign_root, section, *, baseline_replay_root=None):
             if terminal_geometry:
                 result['state'] = 'COMPLETED_PARTIAL'
         tool_tasks = None
-        if section == 'advanced-tool-use':
+        v4_admissions = ({policy.digest(a) for a in store.admission_records(target)}
+                         if v4_tasks is not None else None)
+        if section == 'advanced-tool-use' and v4_tasks is None:
             fixture_file = target / 'fixture.json'
             if not fixture_file.exists():
                 raise policy.CheckError('validation.tool_use: fixture missing')
@@ -139,9 +169,9 @@ def validate_section(campaign_root, section, *, baseline_replay_root=None):
                 if uid not in terminal_geometry:
                     replay_failures.append(f'{uid}: no resolved attempt')
                 continue
-            task = None
+            task = v4_tasks.get(uid) if v4_tasks is not None else None
             fixture_file = target / 'fixture.json'
-            if fixture_file.exists():
+            if v4_tasks is None and fixture_file.exists():
                 fixture = _read(fixture_file)
                 if section == 'helicopterbench':
                     from . import helicopterbench
@@ -167,13 +197,15 @@ def validate_section(campaign_root, section, *, baseline_replay_root=None):
                 for candidate in fixture.get('tasks', []):
                     if candidate.get('id') == uid:
                         task = candidate
-            if section == 'advanced-tool-use':
+            if tool_tasks is not None:
                 task = tool_tasks.get(uid)
             if task is None:
                 replay_failures.append(f'{uid}: pinned task missing from fixture')
                 continue
             try:
                 conditions = store.read_json(Path(resolved['path']) / 'conditions.json')
+                if v4_admissions is not None and policy.digest(conditions['preflight']) not in v4_admissions:
+                    raise policy.CheckError('validation.authorization: Advanced admission not retained')
                 recorded = policy.recorded_profile(config, conditions)
                 policy.validate_echo(recorded, conditions['preflight']['echo'])
                 score, fatal = runner.replay_attempt(recorded, task, resolved['path'])
@@ -181,7 +213,7 @@ def validate_section(campaign_root, section, *, baseline_replay_root=None):
                     replay_failures.append(f'{uid}: false fatal attribution')
                 elif score['outcome'] != resolved['outcome']:
                     replay_failures.append(f'{uid}: outcome reconstruction mismatch')
-                elif advanced and policy.is_core_qualification(recorded) and any(
+                elif advanced and policy.is_versioned_core(recorded) and any(
                         resolved.get(key) != value for key, value in score.items() if key != 'replay'):
                     replay_failures.append(f'{uid}: scientific record reconstruction mismatch')
                 else:
@@ -286,7 +318,7 @@ def _evaluation_from_record(record):
              if r['section'] in ADVANCEMENT_SECTIONS and r.get('advancement_gate')]
     if not (baseline and baseline.get('verified')):
         return None
-    if baseline.get('methodology') == policy.METHODOLOGY_M3:
+    if baseline.get('methodology') in policy.VERSIONED_CORE_METHODS:
         return None
     return {
         'campaign': record['campaign'],
@@ -299,7 +331,7 @@ def _evaluation_from_record(record):
 
 
 def release_readiness(campaign_roots):
-    """Historical §11 aggregation; /3 uses the separate qualification record."""
+    """Historical §11 aggregation; versioned Core is not historical release credit."""
     campaigns = [validate_campaign(root) for root in campaign_roots]
     evaluations = []
     for record in campaigns:
@@ -400,13 +432,17 @@ def _qualified_baseline(root, accepted):
     from . import coding, m3
     target = store.section_path(root)
     config = _qualified_run(target, accepted)
+    method = config['profile']['framework']['methodology']
+    fixture_sha = (policy.PROSPECTIVE_CORE_FIXTURE_SHA256 if method == policy.METHODOLOGY_M4
+                   else policy.CORE_BASELINE_FIXTURE_SHA256)
     evidence = coding._core_source_evidence(
         root, config, replay_root=_qualification_path(accepted['replay_root']))
     _require_qualification(evidence['campaign_root'] == str(root)
                            and evidence['manifest_sha256'] == accepted['manifest_sha256']
                            and evidence['profile_revision'] == accepted['profile_revision']
-                           and evidence['methodology'] == policy.METHODOLOGY_M3
-                           and evidence['fixture_sha256'] == policy.CORE_BASELINE_FIXTURE_SHA256,
+                           and evidence['methodology'] == method
+                           and method in policy.VERSIONED_CORE_METHODS
+                           and evidence['fixture_sha256'] == fixture_sha,
                            f'{root}: canonical Baseline binding mismatch')
     decision = m3._decision_record(evidence, {})
     witness = decision['decision_sha256']
@@ -417,6 +453,22 @@ def _qualified_baseline(root, accepted):
     scores = evidence['effective_scores']
     categories = evidence['task_categories']
     _require_qualification(scores.keys() == categories.keys(), f'{root}: incomplete Baseline inventory')
+    if method == policy.METHODOLOGY_M4:
+        fixture = _read(target / 'fixture.json')
+        canonical = {task['id']: task['category'] for task in fixture['tasks']}
+        coverage = evidence['coverage']
+        _require_qualification(
+            policy.digest(fixture) == fixture_sha and len(fixture['tasks']) == len(canonical) == 61
+            and categories == canonical and not accepted['supplemental_coding']
+            and coverage['status'] == 'COMPLETE'
+            and coverage['categories'].keys() == set(canonical.values())
+            and all(row['status'] == 'COMPLETE'
+                    and row['planned'] == row['applicable'] == row['measured']
+                    == sum(value == name for value in canonical.values())
+                    and (name == 'performance' or row['scored'] == row['planned'])
+                    and not row['unscored'] and not row['budget_limited']
+                    for name, row in coverage['categories'].items()),
+            f'{root}: /4 requires complete canonical Baseline coverage without supplemental coding')
     limitations = [_coding_limitation(target, evidence, scores, row)
                    for row in accepted['supplemental_coding']]
     limited = {row['unit_id'] for row in limitations}
@@ -449,10 +501,14 @@ def _qualified_baseline(root, accepted):
 def _qualified_advanced(root, section, accepted, baselines):
     target = root / 'sections' / section
     config = _qualified_run(target, accepted)
+    _require_qualification(config['profile']['framework']['methodology'] == policy.METHODOLOGY_M3,
+                           f'{root}: /4 Advanced evidence is not permitted')
     gate = config['gate']
     origin = _qualification_path(gate['baseline']['campaign_root'])
     _require_qualification(origin in baselines, f'{root}: Advanced source is outside the cohort')
     baseline, replay_root = baselines[origin]
+    _require_qualification(baseline['methodology'] == policy.METHODOLOGY_M3,
+                           f'{root}: Advanced source methodology mismatch')
     kind = next(key for key, name in policy.ADVANCED_GATE_SECTIONS.items() if name == section)
     _require_qualification(
         gate['decision'] == baseline['witness_decisions'][kind] == 'ADVANCE'
@@ -491,6 +547,9 @@ def core_release_readiness(record_path):
     """Evaluate an explicit, trusted operator record; never grant publication or dispatch."""
     try:
         record = _read(record_path)
+        if 'continuity' in record:
+            from .release_continuity import core_continuity_readiness
+            return core_continuity_readiness(record_path, record)
         _require_qualification(record['schema'] == 'welp-core-release-qualification/1'
                                and record['decision'] == 'HUMAN_ACCEPTED',
                                'recognized owner-reviewed Core qualification record required')
@@ -504,6 +563,10 @@ def core_release_readiness(record_path):
             _require_qualification(artifact not in artifacts, 'duplicate Baseline model artifact')
             artifacts.add(artifact)
             baselines[root] = (baseline, _qualification_path(row['replay_root']))
+        methods = {row['methodology'] for row, _ in baselines.values()}
+        _require_qualification(len(methods) <= 1, 'mixed Baseline methodologies are not permitted')
+        _require_qualification(policy.METHODOLOGY_M4 not in methods or not record['advanced'],
+                               '/4 Advanced evidence is not permitted')
         advanced = {}
         for row in record['advanced']:
             root = _qualification_path(row['campaign_root'])

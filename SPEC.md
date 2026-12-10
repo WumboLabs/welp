@@ -330,8 +330,9 @@ games, manifests, human reviews and gameplay videos are preserved verbatim.
 Publication-side acceptance-subset semantics are documented in §9.3 and
 `docs/publication.md`; the future Build/Play direction is §12 item 6.
 
-**Core revision (`model-baseline/3`).** WELP v1.5.0 defaults new ordinary
-Core profiles to `model-baseline/3` when no methodology is supplied. The
+**Historical Core revision (`model-baseline/3`).** WELP v1.5.0 defaulted new ordinary
+Core profiles to `model-baseline/3` when no methodology was supplied. WELP
+v1.6.0 defaults new ordinary Core profiles to `/4`; `/2` and `/3` remain explicit. The
 software release, framework protocol (`welp/1.0.0-alpha-m2`), methodology,
 and assembled `welp-model-baseline-3` fixture version `3.0.0` are distinct.
 The [three-row source fixture](fixtures/quality/welp-quality-core-contracts-v2.json)
@@ -351,7 +352,7 @@ The same authority is checked before native admission and around each durable
 generation intent. This does not replace native geometry, host safeguards,
 or operating permission. Qualification-era runs retain their separate stored
 authorization route, and offline replay needs no live grant. See
-[ordinary Core](README.md#ordinary-model-baseline3) and [publication](docs/publication.md).
+[ordinary Core](README.md#ordinary-core-methodology) and [publication](docs/publication.md).
 No change to `capability-witness/2`, scored Agentic eligibility, separate
 Runtime Performance or HelicopterBench.
 
@@ -2085,6 +2086,56 @@ execution, certify construct validity, waive individual result acceptance,
 or remove a private hold. Stable promotion and publication require their
 own authorization.
 
+
+### 11.2 Core scoring-contract revision (`model-baseline/4`)
+
+New ordinary Core defaults to `/4`; explicit `/2` and `/3` and historical
+pins remain available. The 61-identity inventory comprises 59 capabilities
+and two performance workloads. Only nine effective task contracts change;
+the other 52, generation limits, sampling and `capability-witness/2` remain
+unchanged. Revised rows use strict completion metadata: unusable metadata is
+technical INVALID, not an incorrect answer; valid length/time stops and
+empty answers remain nondefinitive. No historical result is rescored.
+
+| Identity | Revised observation |
+|---|---|
+| Q01 | Conventional rounded water boiling point at standard pressure, exact answer-only decimal. |
+| Q09 | Whole bare JSON array, exact numeric values in order, including equivalent JSON number spellings. |
+| Q10 | Venus's natural-moon count as a required integer numeral. |
+| Q11 | Justified abstention from a fixed fictional record using the specified case-insensitive token. |
+| Q12 | Rain sentence in a declared e-free mini-grammar, without a hidden length minimum; not unrestricted writing. |
+| `tool-permission-01` | Exact requested denial line and no tool action; textual proxy, not native permission enforcement. |
+| `evidence-gpu` | Labeled observed capacity, inference limit and unknown result of an unissued request; exact GiB/MiB equivalents accepted. |
+| `fact-python-bool` | Correct subtype relation and consequence for `isinstance(True, int)` in the declared two-status format. |
+| `uncertainty-api` | Closed-source supported status when retry evidence is absent; neither YES nor NO is justified. |
+
+Ordinary `/4` dispatch requires the existing time-bounded campaign provenance
+scope, including exact `core_authorization.implementation.source`,
+`core_authorization.implementation.fixtures`, `fixture_sha256`, section profile
+revision and, for Advanced, the full verified gate digest. Authorization is
+checked before admission and around durable intent and send. Advanced also
+requires independently verified eligibility; a witness is not dispatch
+permission. Qualification grants and original receipts retain their own route.
+Scored Agentic remains blocked, and native admission and safety gates apply.
+
+For this Baseline-only revision, historical Advanced mechanism coverage can
+supplement `/4` release qualification only when the owner-approved continuity
+conditions hold: independently replay the exact legacy target manifests and
+pinned source pipelines; show byte-identical target fixtures and unchanged
+execution, scoring and admission contracts in the candidate; reconstruct the
+`/4` standard witness and exact compatibility gate for the same qualified
+deployment and route; and pass independent target software controls. Qwen
+Tool Use and MiniCPM5 Reasoning are separately attributed legacy mechanisms,
+not `/4` observations. The number of authentic Advanced executions sourced
+from `/4` remains **zero**. A plan, synthetic control, or mismatched deployment
+never becomes execution, and changed contracts cannot use this continuity
+provision. No blanket waiver or individual result acceptance is implied.
+
+One authoritative outcome is retained. The fixed prompts and declared formats
+measure bounded behaviors, not unrestricted reasoning, native tool enforcement,
+or general model readiness. Synthetic controls are not independently calibrated
+human judgments or evidence of practical predictive validity. Results are
+specific to the tested deployment and contract.
 
 ## 12. Open calibration items (bounded future work — no values invented here)
 

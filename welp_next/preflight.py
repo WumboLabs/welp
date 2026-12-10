@@ -35,6 +35,9 @@ def load_profile(path, *, core_baseline=False, section="baseline"):
     if core_baseline:
         profile = core_profile(profile, section)
     validate_profile(profile, core_baseline=core_baseline)
+    if (section != "baseline" and profile["framework"]["methodology"] == policy.METHODOLOGY_M4
+            and not (core_baseline and section in policy.ADVANCED_GATE_SECTIONS.values())):
+        raise CheckError(f"methodology.scope: {policy.METHODOLOGY_M4} requires a Core execution route")
     return profile
 
 
@@ -45,7 +48,7 @@ def core_profile(profile, section="baseline"):
     framework = profile.get("framework", {})
     if not isinstance(framework, dict) or "methodology" in framework:
         return profile
-    version, method = policy.FRAMEWORK_M2, policy.METHODOLOGY_M3
+    version, method = policy.FRAMEWORK_M2, policy.METHODOLOGY_M4
     root = profile.get("campaign_root")
     if isinstance(root, str) and Path(root).is_absolute():
         target = Path(root) / "sections" / section
@@ -139,6 +142,7 @@ def _http_get_json(url, data=None):
             status = response.status
             raw = response.read(MAX_BODY_BYTES + 1)
     except urlerror.HTTPError as exc:
+        exc.close()
         raise _HttpFailure("endpoint.http", {"url": url, "status": exc.code}) from exc
     except (urlerror.URLError, OSError, TimeoutError) as exc:
         raise _HttpFailure("endpoint.unreachable", {"url": url, "error": str(exc)}) from exc
@@ -162,6 +166,9 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
                 return policy.require_core_baseline_activation(profile, **kwargs)
             return policy.require_core_advanced_activation(profile, advanced_section, gate_sha256, **kwargs)
         activation = check_grant()
+        if profile["framework"]["methodology"] == policy.METHODOLOGY_M4:
+            from . import runner
+            runner.verify_prospective_grant(activation, runner.dispatch_provenance(profile))
         evidence[policy.core_activation_key(advanced_section or "baseline")] = activation
     evidence["stage"] = "online"
     evidence["contact"]["endpoint"] = True

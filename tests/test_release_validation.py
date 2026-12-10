@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from welp_next import __main__ as cli
-from welp_next import coding, m3, policy, release_validation, store
+from welp_next import baseline, coding, m3, policy, release_continuity, release_validation, store
 from welp_next import runtime_performance as perf
 import support
 
@@ -143,10 +143,12 @@ class CoreReleaseQualification(unittest.TestCase):
         self.witness = {}
         self.verified = self.enterContext(patch.object(
             release_validation, 'validate_section', return_value={'verified': True, 'units_replayed': 1}))
-        self.enterContext(patch.object(coding, '_core_source_evidence',
-                                       side_effect=lambda root, *args, **kw: self.evidence[root]))
-        self.enterContext(patch.object(m3, '_decision_record',
-                                       side_effect=lambda evidence, inputs: self.witness[evidence['campaign_id']]))
+        self.replay = self.enterContext(patch.object(
+            coding, '_core_source_evidence',
+            side_effect=lambda root, *args, **kw: self.evidence[root]))
+        self.decision = self.enterContext(patch.object(
+            m3, '_decision_record',
+            side_effect=lambda evidence, inputs: self.witness[evidence['campaign_id']]))
         self.rows = self.enterContext(patch.object(store, 'attempts', side_effect=self.advanced_attempts))
         for i in range(3):
             root = self.work / f'campaign-{i}'
@@ -235,6 +237,122 @@ class CoreReleaseQualification(unittest.TestCase):
         self.write(self.record_path, self.record)
         return release_validation.core_release_readiness(self.record_path)
 
+    def convert_to_v4(self, index):
+        row = self.record['baselines'][index]
+        root = Path(row['campaign_root'])
+        target = root / 'sections/baseline'
+        config = store.read_json(target / 'run.json')
+        config['profile']['framework'] = {'version': policy.FRAMEWORK_M2,
+                                          'methodology': policy.METHODOLOGY_M4}
+        revision = policy.digest(config['profile'])
+        config['profile_revision'] = row['profile_revision'] = revision
+        self.write(target / 'run.json', config)
+        fixture = baseline.load_fixture(config['profile'])
+        self.write(target / 'fixture.json', fixture)
+        categories = {task['id']: task['category'] for task in fixture['tasks']}
+        coverage = {}
+        for category in set(categories.values()):
+            count = sum(value == category for value in categories.values())
+            coverage[category] = {'status': 'COMPLETE', 'planned': count, 'applicable': count,
+                                  'measured': count, 'scored': 0 if category == 'performance' else count,
+                                  'missing': [], 'excluded': {}, 'indeterminate': 0,
+                                  'unscored': [], 'budget_limited': 0}
+        self.evidence[root].update(
+            profile_revision=revision, methodology=policy.METHODOLOGY_M4,
+            fixture_sha256=policy.PROSPECTIVE_CORE_FIXTURE_SHA256,
+            task_categories=categories,
+            effective_scores={uid: self.score('FAIL') for uid in categories},
+            coverage={'status': 'COMPLETE', 'categories': coverage})
+        row['supplemental_coding'] = []
+
+    def v4_cohort(self):
+        for index in range(3):
+            self.convert_to_v4(index)
+        self.record['advanced'] = []
+
+    def test_v4_complete_baselines_and_witnesses_are_not_release_ready(self):
+        self.v4_cohort()
+        value = self.validate()
+        self.assertFalse(value['ready'])
+        self.assertEqual(value['baseline_coverage'], {'required': 3, 'verified': 3})
+        self.assertEqual(value['witness_coverage'], {'required': 3, 'verified': 3})
+        self.assertEqual(value['advanced_coverage']['verified_deployments'], 0)
+        self.assertEqual(value['advanced_coverage']['verified_routes'], [])
+        self.assertTrue(all(row['planned'] == 61 for row in value['baselines']))
+        self.assertEqual(value['baselines'][0]['methodology'], policy.METHODOLOGY_M4)
+        for row in self.record['baselines']:
+            root = Path(row['campaign_root'])
+            config = store.read_json(root / 'sections/baseline/run.json')
+            self.replay.assert_any_call(root, config, replay_root=self.work)
+            self.decision.assert_any_call(self.evidence[root], {})
+
+    def test_v4_advanced_target_is_refused_without_validation(self):
+        row = self.record['advanced'][0]
+        target = Path(row['campaign_root']) / 'sections' / row['section']
+        config = store.read_json(target / 'run.json')
+        config['profile']['framework']['methodology'] = policy.METHODOLOGY_M4
+        config['profile_revision'] = row['profile_revision'] = policy.digest(config['profile'])
+        self.write(target / 'run.json', config)
+        with self.assertRaisesRegex(policy.CheckError, '/4 Advanced evidence is not permitted'):
+            self.validate()
+        self.verified.assert_not_called()
+
+    def test_v4_requires_exact_inventory_complete_coverage_and_no_exception(self):
+        receipt = self.record['baselines'][0]['supplemental_coding'][0]
+        self.v4_cohort()
+        root = Path(self.record['baselines'][0]['campaign_root'])
+        evidence = self.evidence[root]
+        uid = next(iter(evidence['task_categories']))
+        with self.subTest('missing identity'):
+            category = evidence['task_categories'].pop(uid)
+            score = evidence['effective_scores'].pop(uid)
+            with self.assertRaisesRegex(policy.CheckError, 'complete canonical Baseline coverage'):
+                self.validate()
+            evidence['task_categories'][uid] = category
+            evidence['effective_scores'][uid] = score
+        with self.subTest('unscored canonical coverage'):
+            coverage = evidence['coverage']['categories'][category]
+            coverage['unscored'] = [uid]
+            with self.assertRaisesRegex(policy.CheckError, 'complete canonical Baseline coverage'):
+                self.validate()
+            coverage['unscored'] = []
+        with self.subTest('measurement gap'):
+            coverage['measurement_gaps'] = {uid: ['latency']}
+            with self.assertRaisesRegex(policy.CheckError, 'unaccepted technical coverage gaps'):
+                self.validate()
+            del coverage['measurement_gaps']
+        with self.subTest('supplemental coding'):
+            self.record['baselines'][0]['supplemental_coding'] = [receipt]
+            with self.assertRaisesRegex(policy.CheckError, 'without supplemental coding'):
+                self.validate()
+
+    def test_v4_cannot_mix_methods_or_borrow_advanced_credit(self):
+        self.convert_to_v4(0)
+        with self.assertRaisesRegex(policy.CheckError, 'mixed Baseline methodologies'):
+            self.validate()
+        self.convert_to_v4(1)
+        self.convert_to_v4(2)
+        with patch.object(release_validation, '_qualified_advanced') as advanced:
+            with self.assertRaisesRegex(policy.CheckError, '/4 Advanced evidence is not permitted'):
+                self.validate()
+            advanced.assert_not_called()
+
+    def test_v4_rejects_changed_witness_and_unpinned_fixture(self):
+        self.v4_cohort()
+        row = self.record['baselines'][0]
+        root = Path(row['campaign_root'])
+        path = root / 'decisions' / (row['witness_sha256'] + '.json')
+        original = store.read_json(path)
+        self.write(path, {'decision_sha256': row['witness_sha256']})
+        with self.assertRaisesRegex(policy.CheckError, 'canonical witness decision mismatch'):
+            self.validate()
+        self.write(path, original)
+        fixture = store.read_json(root / 'sections/baseline/fixture.json')
+        fixture['tasks'][0]['id'] = 'substituted'
+        self.write(root / 'sections/baseline/fixture.json', fixture)
+        with self.assertRaisesRegex(policy.CheckError, 'complete canonical Baseline coverage'):
+            self.validate()
+
     def test_negative_outcomes_and_ineligible_baseline_qualify(self):
         self.write(self.record_path, self.record)
         import contextlib, io
@@ -303,6 +421,83 @@ class CoreReleaseQualification(unittest.TestCase):
         Path(receipt['path']).write_text('{}')
         with self.assertRaisesRegex(policy.CheckError, 'receipt digest mismatch'):
             self.validate()
+
+
+class ContinuityProof(unittest.TestCase):
+    def setUp(self):
+        self.work = support.make_workdir('continuity-proof')
+        self.addCleanup(shutil.rmtree, self.work)
+        self.log = self.work / 'suite.log'
+        self.receipt = self.work / 'receipt.json'
+        self.implementation = {'source': policy.digest('candidate'), 'fixtures': policy.digest('fixtures')}
+        self.manifest = policy.digest('manifest')
+        self.tests = dict(release_continuity._OPERATIONAL_TESTS)
+        self.log.write_text(''.join(
+            f"{name.rsplit('.', 1)[-1]} ({name}) ... ok\n"
+            for name in self.tests.values()) + '\nRan 4 tests in 0.010s\n\nOK\n')
+        self.record = {
+            'schema': 'welp-v1.6.0-model-free-operational/1',
+            'implementation': self.implementation, 'publication_manifest_sha256': self.manifest,
+            'regression': {'executed': 4, 'passed': 4, 'failures': 0,
+                           'errors': 0, 'skips': 0, 'warnings': 0},
+            'tests': self.tests, 'log_sha256': policy.file_sha(self.log)}
+
+    def evaluate(self):
+        self.receipt.write_bytes(policy.canonical(self.record))
+        return release_continuity._operational(
+            {'path': str(self.receipt), 'sha256': policy.file_sha(self.receipt)},
+            {'path': str(self.log), 'sha256': policy.file_sha(self.log)},
+            self.implementation, self.manifest)
+
+    def test_operational_receipt_requires_the_exact_controls_and_log(self):
+        self.assertEqual(self.evaluate()['regression']['executed'], 4)
+        self.record['tests']['reasoning'] = 'other.Suite.test_pass'
+        with self.assertRaisesRegex(policy.CheckError, 'route controls incomplete'):
+            self.evaluate()
+        self.record['tests'] = dict(release_continuity._OPERATIONAL_TESTS)
+        self.log.write_text(self.log.read_text().replace('test_ordinary_reasoning', 'test_other_reasoning'))
+        self.record['log_sha256'] = policy.file_sha(self.log)
+        with self.assertRaisesRegex(policy.CheckError, 'log does not prove'):
+            self.evaluate()
+
+    def test_operational_receipt_cannot_be_borrowed_or_hide_skips(self):
+        self.record['implementation'] = {'source': policy.digest('other'), 'fixtures': self.implementation['fixtures']}
+        with self.assertRaisesRegex(policy.CheckError, 'proof binding mismatch'):
+            self.evaluate()
+        self.record['implementation'] = self.implementation
+        self.record['regression']['skips'] = 1
+        with self.assertRaisesRegex(policy.CheckError, 'not complete and passing'):
+            self.evaluate()
+
+    def test_publication_manifest_binds_tests_as_well_as_implementation(self):
+        entries = {}
+        for name in ('welp_next/example.py', 'fixtures/example.json', 'tests/test_example.py'):
+            path = self.work / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(name)
+            entries[name] = {'path': name, 'bytes': path.stat().st_size,
+                             'mode': path.stat().st_mode & 0o777, 'sha256': policy.file_sha(path)}
+        manifest = self.work / 'PUBLICATION-MANIFEST.json'
+        manifest.write_bytes(policy.canonical({'schema': 'welp-public-source-manifest/1',
+                                               'release': 'WELP v1.6.0',
+                                               'files': list(entries.values())}))
+        inventory = {}
+        for key, prefix, name in (('source', 'welp_next/', 'example.py'),
+                                  ('fixtures', 'fixtures/', 'example.json')):
+            inventory[key] = {'entries': {name: {k: v for k, v in entries[prefix + name].items()
+                                                if k != 'path'}}}
+        binding = {'path': str(manifest), 'sha256': policy.file_sha(manifest)}
+        release_continuity._publication(binding, inventory, self.work)
+        (self.work / 'tests/test_example.py').write_text('different')
+        with self.assertRaisesRegex(policy.CheckError, 'publication manifest file mismatch'):
+            release_continuity._publication(binding, inventory, self.work)
+
+    def test_continuity_is_not_selected_by_an_unreviewed_record(self):
+        path = self.work / 'qualification.json'
+        path.write_bytes(policy.canonical({'schema': 'welp-core-release-qualification/1',
+                                           'decision': 'DRAFT', 'continuity': {}}))
+        with self.assertRaisesRegex(policy.CheckError, 'owner-reviewed record required'):
+            release_validation.core_release_readiness(path)
 
 
 if __name__ == '__main__':

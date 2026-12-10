@@ -134,6 +134,20 @@ operational release check and exact portable CPU regression are recorded
 separately from the package's immutable byte/mode manifest. Private historical
 compatibility controls use external evidence and are not shipped.
 
+## v1.6.0 source release scope
+
+Ordinary Core defaults to `model-baseline/4`; `/2`, `/3` and historical
+pins remain available. Nine revised response contracts and their bounded
+interpretation are in SPEC §11.2. Ordinary authorization, scientific
+acceptance, native admission, and publication permission remain separate.
+
+The Baseline-only continuity provision verifies two separately attributed
+historical Advanced mechanisms against exact candidate and same-deployment
+`/4` bindings; it records zero authentic `/4` Advanced executions. Synthetic
+software controls do not create model observations. The exact-package CPU
+regression and private evidence remain separate from the immutable public
+manifest and are not included in the package.
+
 ## Software verification
 
 From a prepared source tree (standard library only):
@@ -142,10 +156,11 @@ From a prepared source tree (standard library only):
 python3 -B -m unittest discover -s tests
 ```
 
-The suite builds its own scratch space and uses synthetic SOFTWARE_TEST
-endpoints and profiles. A clean public source tree has three intentional
-skips: one check using an unshipped HelicopterBench reference record and
-two checks using an unshipped authentic historical campaign. It covers
+The suite builds its own scratch space and uses canned native metadata and
+responses, including synthetic profiles exercising real-model policy. A clean
+public source tree has three intentional skips: one check using an unshipped
+HelicopterBench reference record and two checks using an unshipped authentic
+historical campaign. The suite covers
 scientific acceptance binding, changed-manifest/source rejection, preservation
 of negative/budget-limited outcomes, exclusion-row export semantics,
 refusal of unresolved INVALID coverage, software evidence and private review

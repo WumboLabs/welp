@@ -61,7 +61,7 @@ def _exchange_projection(exchange, task):
 
 
 def _core_projection(section, config, fixture, units, effective, coverage):
-    """Prospective /3 projection over the independently verified attempt data."""
+    """Versioned Core projection over independently verified attempt data."""
     from .runner import attempt_exchanges
     section = Path(section)
     unit_rows = []
@@ -142,7 +142,7 @@ def _core_projection(section, config, fixture, units, effective, coverage):
                                           if capabilities['scored'] else None)
     capabilities['pass_per_applicable'] = (capabilities['pass'] / capabilities['applicable']
                                           if capabilities['applicable'] else None)
-    return {'methodology': policy.METHODOLOGY_M3, 'units': counts,
+    return {'methodology': config['methodology'], 'units': counts,
             'capabilities': capabilities,
             'declared_response_samples': {'planned': planned_samples, 'applicable': applicable_samples},
             'exchanges': exchanges, 'preparation_failures': store.preparation_failures(section),
@@ -198,7 +198,7 @@ def model_summary(section):
                          'sampled_host_available_min_bytes': min(host_samples) if host_samples else 'UNKNOWN'},
               'classification_reason': 'Readiness and advancement thresholds are not calibrated',
               'technical_context_capacity': config['profile']['runtime']['context_capacity']}
-    if policy.is_core_qualification(config['profile']):
+    if policy.is_versioned_core(config['profile']):
         result['operational_projection'] = _core_projection(section, config, fixture, units, effective, coverage)
     return result
 
@@ -272,10 +272,9 @@ def model_text(summary, config, model):
               json.dumps(coverage, indent=2, sort_keys=True), '```', '',
               '## Qualified deployment', '', '```json',
               json.dumps(profile, indent=2, sort_keys=True), '```', '']
-    if policy.is_core_qualification(profile):
+    if policy.is_versioned_core(profile):
         lines[lines.index('- Publication, runtime optimization, advanced sections and legacy cutover are outside M2.')] = \
             '- Publication, runtime optimization and advanced sections are separate from this qualification.'
-    if policy.is_core_qualification(profile):
         projection = model['operational_projection']
         counts = projection['units']
         capabilities = projection['capabilities']
@@ -363,6 +362,9 @@ def _validate(section, *, recorded_finalized):
     config, units = store.inventory(section)
     profile = store.read_json(section / 'profile.json')
     policy.validate_profile(profile, core_baseline=True)
+    if (profile['framework']['methodology'] == policy.METHODOLOGY_M4
+            and section.resolve() != store.section_path(profile['campaign_root']).resolve()):
+        raise policy.CheckError('validation.campaign: model-baseline/4 must use its recorded campaign')
     fixture = store.read_json(section / 'fixture.json')
     if config['profile'] != profile or policy.digest(profile) != config['profile_revision']:
         raise policy.CheckError('validation.profile: snapshot/revision mismatch')
@@ -370,7 +372,7 @@ def _validate(section, *, recorded_finalized):
         raise policy.CheckError('validation.fixture: changed')
     tasks = {t['id']: t for t in fixture['tasks']}
     if policy.is_full_baseline(profile):
-        if policy.is_core_qualification(profile):
+        if policy.is_versioned_core(profile):
             from .runner import validate_core_run
             validate_core_run(config, fixture)
         else:

@@ -81,7 +81,8 @@ def plan(profile, config=None):
     config = coding._config(config)
     fixture, tasks = load_tasks()
     checks = coding._advanced_offline(profile)
-    gate = _advancement_gate(profile)
+    fixture_sha256 = policy.digest(fixture)
+    gate = coding._bind_planned_gate(_advancement_gate(profile), METHODOLOGY, fixture_sha256)
     # Interface applicability before any dispatch: a profile without a
     # qualified native tool-call interface cannot run this section at all —
     # a technical applicability limit, never a model outcome.
@@ -96,7 +97,7 @@ def plan(profile, config=None):
     return {'section': SECTION, 'methodology': METHODOLOGY,
             'evidence_kind': profile['evidence_kind'],
             'profile_revision': policy.digest(profile),
-            'unit_ids': list(tasks), 'fixture_sha256': policy.digest(fixture),
+            'unit_ids': list(tasks), 'fixture_sha256': fixture_sha256,
             'gate': gate, 'preflight': checks, 'config': config}
 
 
@@ -138,7 +139,7 @@ def run(profile, config=None):
         return status(campaign)
     planned = plan(profile, config)
     identity = _identity(profile, fixture, tasks, planned)
-    coding._require_advanced_execution(profile, SECTION, planned['gate'])
+    activation = coding._require_advanced_execution(profile, SECTION, planned['gate'])
     with store.locked(campaign):
         if (target / 'run.json').exists():
             saved = store.read_json(target / 'run.json')
@@ -148,7 +149,7 @@ def run(profile, config=None):
             coding._verify_saved_gate(saved, identity['gate'])
         else:
             # Fail-closed prospective execution provenance; see coding.run.
-            identity['execution_provenance'] = runner.dispatch_provenance(profile)
+            identity['execution_provenance'] = coding._advanced_provenance(profile, activation)
             for name, value in (('profile.json', profile),
                                 ('fixture.json', fixture),
                                 ('run.json', identity)):

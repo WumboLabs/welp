@@ -67,6 +67,37 @@ class ScientificAcceptance(unittest.TestCase):
         with self.assertRaises(policy.CheckError):
             publication.accepted_export(self.export, receipt, self.source)
 
+    def test_direct_acceptance_never_trusts_fabricated_core_provenance(self):
+        for method in (policy.METHODOLOGY_M3, policy.METHODOLOGY_M4):
+            for marker in ('section', 'snapshot', 'profile'):
+                export = copy.deepcopy(self.export)
+                if marker == 'section':
+                    export['welp_sections'][0].update(
+                        methodology=method, fixture_sha256='f' * 64,
+                        implementation_sha256={'source': 'a' * 64, 'fixtures': 'b' * 64})
+                elif marker == 'snapshot':
+                    export['welp'] = {'snapshot': method}
+                else:
+                    export['profile_conditions'] = [{'framework': {'methodology': method}}]
+                with self.subTest(method=method, marker=marker), self.assertRaisesRegex(
+                        policy.CheckError, 'original replay-verified ordinary'):
+                    publication.accepted_export(export, self.receipt, self.source)
+
+    def test_verified_core_does_not_waive_capability_exclusions_or_invalidity(self):
+        for method in (policy.METHODOLOGY_M3, policy.METHODOLOGY_M4):
+            for defect in ('exclusion', 'invalid'):
+                export, receipt = self.scoped_campaign()
+                baseline = export['welp_sections'][1]
+                baseline['methodology'] = method
+                if defect == 'exclusion':
+                    baseline['coverage']['categories']['instruction_following']['excluded'] = {
+                        'missing-capability': 'UNSUPPORTED'}
+                else:
+                    baseline['units'][0].update(outcome='INVALID', execution='INVALID')
+                with self.subTest(method=method, defect=defect), self.assertRaises(policy.CheckError):
+                    publication._accepted_export(export, receipt, self.source,
+                                                 verified_ordinary_core=True)
+
     def helicopter_v3(self):
         export = copy.deepcopy(self.export)
         section = export['welp_sections'][0]

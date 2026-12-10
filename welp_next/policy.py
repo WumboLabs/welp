@@ -58,7 +58,11 @@ METHODOLOGY = "baseline-reliability-slice/1"
 FRAMEWORK_M2 = "welp/1.0.0-alpha-m2"
 METHODOLOGY_M2 = "model-baseline/2"
 METHODOLOGY_M3 = "model-baseline/3"
+METHODOLOGY_M4 = "model-baseline/4"
+VERSIONED_CORE_METHODS = (METHODOLOGY_M3, METHODOLOGY_M4)
+FULL_BASELINE_METHODS = (METHODOLOGY_M2, *VERSIONED_CORE_METHODS)
 CORE_BASELINE_FIXTURE_SHA256 = "97c88fdd2bafff2f0fec31a149ca1649c8048f925f2eff0fb916bab06e32b69b"
+PROSPECTIVE_CORE_FIXTURE_SHA256 = "e1cfa829be0c8affbb299b0f19777fa34235a9c8e701d6f9b35475d8890d7c9b"
 CORE_BASELINE_ACTIVATION_FILENAME = "core-baseline-activation.json"
 CORE_BASELINE_ACTIVATION = "core-baseline-opt-in/1"
 CORE_ADVANCED_ACTIVATION = "core-advanced-opt-in/1"
@@ -220,20 +224,30 @@ def is_core_qualification(profile: dict) -> bool:
     return profile.get("framework", {}).get("methodology") == METHODOLOGY_M3
 
 
+def is_versioned_core(profile: dict) -> bool:
+    return profile.get("framework", {}).get("methodology") in VERSIONED_CORE_METHODS
+
+
 def is_full_baseline(profile: dict) -> bool:
     """Shared execution and evidence protocol, not a scientific equivalence."""
-    return is_m2(profile) or is_core_qualification(profile)
+    return profile.get("framework", {}).get("methodology") in FULL_BASELINE_METHODS
 
 
 def is_core_real_baseline(profile: dict) -> bool:
-    return is_core_qualification(profile) and profile.get("evidence_kind") == "REAL_MODEL"
+    return is_versioned_core(profile) and profile.get("evidence_kind") == "REAL_MODEL"
 
 
 def require_core_qualification(profile: dict, *, core_baseline=False) -> None:
-    """Structural recognition for scoped /3 routes; dispatch grants are separate."""
-    if is_core_qualification(profile):
+    """Recognize versioned Core evidence; live grants are checked separately."""
+    if is_versioned_core(profile):
         if profile["framework"].get("version") != FRAMEWORK_M2:
             _fail("framework.version", "unknown framework/methodology pair")
+        if profile["framework"]["methodology"] == METHODOLOGY_M4:
+            if not core_baseline:
+                _fail("methodology.scope", f"{METHODOLOGY_M4} is Baseline only")
+            if profile.get("evidence_kind") not in MODEL_EVIDENCE_KINDS:
+                _fail("evidence_kind", f"{METHODOLOGY_M4} requires SOFTWARE_TEST or scoped REAL_MODEL")
+            return
         if profile.get("evidence_kind") != "SOFTWARE_TEST" and not (
                 core_baseline and is_core_real_baseline(profile)):
             _fail("evidence_kind", f"{METHODOLOGY_M3} is SOFTWARE_TEST only outside baseline opt-in")
@@ -948,6 +962,7 @@ def validate_profile(profile: dict, *, core_baseline=False) -> None:
     if (version, methodology) not in (
         (FRAMEWORK, METHODOLOGY), (FRAMEWORK_M2, METHODOLOGY_M2),
         (FRAMEWORK_M2, METHODOLOGY_M3),
+        (FRAMEWORK_M2, METHODOLOGY_M4),
         (FRAMEWORK_M2, METHODOLOGY_DIAGNOSTIC), (FRAMEWORK_M2, METHODOLOGY_CALIBRATION)
     ):
         _fail("framework.version", "unknown framework/methodology pair")
@@ -1173,6 +1188,19 @@ def recorded_profile(config: dict, conditions: dict) -> dict:
         admission = conditions['preflight']
         receipt = admission.get(core_activation_key(config.get('section', 'baseline'))) or {}
         ordinary = ordinary_core_run(config)
+        if profile["framework"]["methodology"] == METHODOLOGY_M4:
+            current = receipt.get("grant") or {}
+            if ordinary:
+                original = config["execution_provenance"]["campaign_record"]["core_authorization"]
+                scoped = current.get("core_authorization") or {}
+                same_pins = all(scoped.get(key) == original[key]
+                                for key in ("implementation", "fixture_sha256"))
+            else:
+                original = config["core_baseline_activation"]["grant"]
+                same_pins = all(current.get(key) == original[key]
+                                for key in ("implementation", "campaign_record_sha256"))
+            if conditions["profile_revision"] != config["profile_revision"] or not same_pins:
+                raise CheckError("evidence.authorization: changed /4 implementation or profile binding")
         if ordinary_core_receipt(receipt) != ordinary or (
                 ordinary and any(profile[key] != config['profile'][key]
                                  for key in ('campaign_id', 'campaign_root', 'profile_id'))):
@@ -1857,10 +1885,11 @@ def evidence_complete(attempt_dir: Path) -> bool:
     preflight_method = preflight_cond.get("methodology")
     profile = conditions.get("profile")
     framework = profile.get("framework") if isinstance(profile, dict) else None
-    qualification = isinstance(framework, dict) and framework.get("methodology") == METHODOLOGY_M3
-    core_real = qualification and is_core_real_baseline(profile)
-    if METHODOLOGY_M3 in (methodology, preflight_method) or qualification:
-        if (not qualification or methodology != METHODOLOGY_M3
+    profile_method = framework.get("methodology") if isinstance(framework, dict) else None
+    core = profile_method in VERSIONED_CORE_METHODS
+    core_real = core and is_core_real_baseline(profile)
+    if core or methodology in VERSIONED_CORE_METHODS or preflight_method in VERSIONED_CORE_METHODS:
+        if (not core or methodology != profile_method
                 or preflight_method != methodology
                 or framework.get("version") != FRAMEWORK_M2
                 or profile.get("evidence_kind") not in MODEL_EVIDENCE_KINDS
@@ -1898,7 +1927,7 @@ def evidence_complete(attempt_dir: Path) -> bool:
                 return False
         except (OSError, ValueError):
             return False
-    extended = (preflight_method in (METHODOLOGY_M2, METHODOLOGY_M3)
+    extended = (preflight_method in FULL_BASELINE_METHODS
                 or set(files) != set(HASHED_EVIDENCE_FILES))
     if extended and set(files) != {p.name for p in d.iterdir()
                                    if p.is_file() and p.name != "attempt.json"}:
@@ -1912,12 +1941,12 @@ def evidence_complete(attempt_dir: Path) -> bool:
                 return False
         except CheckError:
             return False
-    if methodology not in (None, METHODOLOGY, METHODOLOGY_M2, METHODOLOGY_M3,
+    if methodology not in (None, METHODOLOGY, *FULL_BASELINE_METHODS,
                            METHODOLOGY_AGENTIC, METHODOLOGY_AGENTIC_PRELIVE,
                            METHODOLOGY_AGENTIC_PROPOSED, METHODOLOGY_DIAGNOSTIC,
                            METHODOLOGY_CALIBRATION, SCORED_METHODOLOGY):
         return False
-    if methodology in (METHODOLOGY_M2, METHODOLOGY_M3):
+    if methodology in FULL_BASELINE_METHODS:
         if "preparation.json" not in files:
             return False
         try:
@@ -2096,12 +2125,23 @@ def core_gate_sha256(profile, target):
 def _core_grant_valid(profile, grant, observed_at, *, section="baseline", gate_sha256=None):
     if not is_core_real_baseline(profile) or not isinstance(grant, dict):
         return False
+    methodology = profile["framework"]["methodology"]
+    prospective = methodology == METHODOLOGY_M4
+    if prospective and section != "baseline":
+        return False
     expected = {
         "activation": CORE_BASELINE_ACTIVATION, "campaign": profile.get("campaign_id"),
-        "framework": FRAMEWORK_M2, "methodology": METHODOLOGY_M3,
-        "fixture_sha256": CORE_BASELINE_FIXTURE_SHA256, "profile_id": profile.get("profile_id"),
+        "framework": FRAMEWORK_M2, "methodology": methodology,
+        "fixture_sha256": (PROSPECTIVE_CORE_FIXTURE_SHA256 if prospective else CORE_BASELINE_FIXTURE_SHA256),
+        "profile_id": profile.get("profile_id"),
         "profile_revision": digest(profile), "sections": ["baseline"],
     }
+    if prospective:
+        implementation = grant.get("implementation")
+        if (not isinstance(implementation, dict) or set(implementation) != {"source", "fixtures"}
+                or any(not isinstance(h, str) or not _HEX64.fullmatch(h) for h in implementation.values())
+                or not _HEX64.fullmatch(str(grant.get("campaign_record_sha256", "")))):
+            return False
     if section != "baseline":
         if section not in ADVANCED_GATE_SECTIONS.values() or not _HEX64.fullmatch(gate_sha256 or ""):
             return False
@@ -2122,7 +2162,8 @@ def _ordinary_core_record(record):
 
 
 def _ordinary_core_valid(profile, record, observed_at, section, gate_sha256):
-    if not (is_core_real_baseline(profile) and _ordinary_core_record(record)
+    if not (is_versioned_core(profile) and is_core_real_baseline(profile) and _ordinary_core_record(record)
+            and profile["framework"].get("version") == FRAMEWORK_M2
             and valid_campaign_execution_provenance(record, profile["campaign_id"])
             and record["operator"].strip() and record["authorization"].strip()):
         return False
@@ -2133,6 +2174,13 @@ def _ordinary_core_valid(profile, record, observed_at, section, gate_sha256):
         expected["gate_sha256"] = gate_sha256
     try:
         scopes = record["core_authorization"]
+        if profile["framework"]["methodology"] == METHODOLOGY_M4:
+            implementation = scopes["implementation"]
+            if (scopes["fixture_sha256"] != PROSPECTIVE_CORE_FIXTURE_SHA256
+                    or not isinstance(implementation, dict) or set(implementation) != {"source", "fixtures"}
+                    or any(not isinstance(h, str) or not _HEX64.fullmatch(h)
+                           for h in implementation.values())):
+                return False
         start = datetime.fromisoformat(record["declared_utc"])
         stop = datetime.fromisoformat(scopes["expires_utc"])
         return scopes["sections"][section] == expected and start <= observed_at < stop
@@ -2142,7 +2190,8 @@ def _ordinary_core_valid(profile, record, observed_at, section, gate_sha256):
 
 def ordinary_core_run(config):
     """The mode is sealed in the original run capture, not the live record."""
-    return (is_core_real_baseline(config.get("profile") or {})
+    profile = config.get("profile") or {}
+    return (is_versioned_core(profile) and is_core_real_baseline(profile)
             and _ordinary_core_record((config.get("execution_provenance") or {}).get("campaign_record")))
 
 
@@ -2215,6 +2264,8 @@ def _require_core_activation(profile, section, gate_sha256, filename, expected):
     field = core_activation_key(section).removesuffix("_activation") + ".authorization"
     root = Path(profile["campaign_root"])
     record = campaign_execution_provenance(root, profile["campaign_id"])
+    methodology = profile["framework"]["methodology"]
+    prospective = methodology == METHODOLOGY_M4
     if expected is not None:
         # Already admitted: only the identical receipt remains usable.
         ordinary = _ordinary_core_record(record) and digest(record) == expected
@@ -2226,10 +2277,12 @@ def _require_core_activation(profile, section, gate_sha256, filename, expected):
                 or any(root.glob(ACTIVATION_FILENAME.removesuffix(".json") + "*.json"))
             ordinary = _ordinary_core_record(record) and not legacy
     grant = record if ordinary else campaign_activation(
-        root, profile["campaign_id"], METHODOLOGY_M3, filename=filename)
+        root, profile["campaign_id"], methodology, filename=filename)
     checked = datetime.now(timezone.utc)
     if (_ordinary_core_record(grant) != ordinary
-            or not _valid_core_authorization(profile, grant, checked, section, gate_sha256)):
+            or not _valid_core_authorization(profile, grant, checked, section, gate_sha256)
+            or (prospective and not ordinary
+                and (record is None or grant["campaign_record_sha256"] != digest(record)))):
         source = EXECUTION_PROVENANCE_FILENAME if ordinary else filename
         raise CoreBaselineAuthorizationError(f"{field}: missing, expired, or mismatched {source}")
     sha = digest(grant)

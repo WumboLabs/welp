@@ -94,8 +94,9 @@ def _baseline(profile):
     The reference campaign is recorded in the scored profile's deployment
     block; this never copies or rewrites accepted evidence.
     """
-    if policy.is_core_qualification(profile):
-        raise policy.CheckError('scored.baseline: /3 qualification cannot supply Agentic readiness')
+    if policy.is_versioned_core(profile):
+        revision = profile['framework']['methodology'].split('/')[1]
+        raise policy.CheckError(f'scored.baseline: /{revision} qualification cannot supply Agentic readiness')
     reference = (profile.get('deployment') or {}).get('reuse_baseline') or {}
     missing = [key for key in _BASELINE_KEYS if not reference.get(key)]
     if missing:
