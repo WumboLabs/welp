@@ -198,7 +198,7 @@ def model_summary(section):
                          'sampled_host_available_min_bytes': min(host_samples) if host_samples else 'UNKNOWN'},
               'classification_reason': 'Readiness and advancement thresholds are not calibrated',
               'technical_context_capacity': config['profile']['runtime']['context_capacity']}
-    if policy.is_versioned_core(config['profile']):
+    if policy.is_pinned_baseline(config['profile']):
         result['operational_projection'] = _core_projection(section, config, fixture, units, effective, coverage)
     return result
 
@@ -217,6 +217,7 @@ def model_text(summary, config, model):
              '|---|---|---:|---:|---:|---:|---:|---:|---:|']
     for category, row in coverage['categories'].items():
         quality = category != 'performance'
+        category = 'textual tool proxies' if policy.is_text_core(profile) and category == 'tool_use' else category
         lines.append(f"| {category} | {row['status']} | {row['applicable']} | {row['measured']} | "
                      f"{row['scored'] if quality else '—'} | {row['pass'] if quality else '—'} | "
                      f"{row['fail'] if quality else '—'} | {len(row['missing'])} | {len(row['excluded'])} |")
@@ -228,17 +229,19 @@ def model_text(summary, config, model):
     fixture = store.read_json(Path(summary['campaign']) / 'sections/baseline/fixture.json')
     for task in fixture['tasks']:
         uid = task['id']
+        category = ('textual tool proxies' if policy.is_text_core(profile) and task['category'] == 'tool_use'
+                    else task['category'])
         score = model['effective_scores'].get(uid)
         applicable, reason = policy.task_applicability(profile, task)
         if not applicable:
-            lines.append(f"| {uid} | {task['category']} | NOT_RUN | {reason} | — | fixture.json |")
+            lines.append(f"| {uid} | {category} | NOT_RUN | {reason} | — | fixture.json |")
         elif score:
             evidence = f"evidence/{uid}/{score['attempt_id']}/"
             reviewed = 'independent' if score.get('review', {}).get('judgments') else 'deterministic/unreviewed'
-            lines.append(f"| {uid} | {task['category']} | {score['outcome']} | {score.get('reason') or '—'} | "
+            lines.append(f"| {uid} | {category} | {score['outcome']} | {score.get('reason') or '—'} | "
                          f"{reviewed} | [{score['attempt_id']}]({evidence}) |")
         else:
-            lines.append(f"| {uid} | {task['category']} | NOT_RUN | missing measurement | — | — |")
+            lines.append(f"| {uid} | {category} | NOT_RUN | missing measurement | — | — |")
     lines += ['', '## Practical context', '',
               f"Technical configured capacity: **{model['technical_context_capacity']} tokens**. This is not a semantic-usefulness claim.",
               'Controlled Context and Multi-Document checkpoints retain separate task/seed results, measured rendered-token occupancy and fact/document placement.',
@@ -272,9 +275,12 @@ def model_text(summary, config, model):
               json.dumps(coverage, indent=2, sort_keys=True), '```', '',
               '## Qualified deployment', '', '```json',
               json.dumps(profile, indent=2, sort_keys=True), '```', '']
-    if policy.is_versioned_core(profile):
+    if policy.is_pinned_baseline(profile):
         lines[lines.index('- Publication, runtime optimization, advanced sections and legacy cutover are outside M2.')] = \
             '- Publication, runtime optimization and advanced sections are separate from this qualification.'
+        if policy.is_text_core(profile):
+            lines.insert(lines.index('## Coverage detail'), 'Textual tool proxies test text responses only; they do not establish native tool use. The retained internal category key is `tool_use`.')
+            lines.insert(lines.index('## Coverage detail'), '')
         projection = model['operational_projection']
         counts = projection['units']
         capabilities = projection['capabilities']
@@ -301,8 +307,11 @@ def model_text(summary, config, model):
 def verify_manifest(section):
     section = Path(section)
     manifest = store.read_json(section / 'manifest.json')
+    run_path = section / 'run.json'
+    text_core = run_path.exists() and policy.is_text_core(store.read_json(run_path).get('profile') or {})
     actual = {str(p.relative_to(section)): policy.file_sha(p)
-              for p in section.rglob('*') if p.is_file() and p.name != 'manifest.json'}
+              for p in section.rglob('*') if p.is_file()
+              and (p != section / 'manifest.json' if text_core else p.name != 'manifest.json')}
     if manifest.get('files') != actual:
         raise policy.CheckError('manifest.files: missing, added or altered evidence/report')
     return manifest
@@ -365,6 +374,9 @@ def _validate(section, *, recorded_finalized):
     if (profile['framework']['methodology'] == policy.METHODOLOGY_M4
             and section.resolve() != store.section_path(profile['campaign_root']).resolve()):
         raise policy.CheckError('validation.campaign: model-baseline/4 must use its recorded campaign')
+    if (policy.is_text_core(profile)
+            and section.resolve() != store.section_path(profile['campaign_root']).resolve()):
+        raise policy.CheckError('validation.campaign: Text Core must use its recorded campaign')
     fixture = store.read_json(section / 'fixture.json')
     if config['profile'] != profile or policy.digest(profile) != config['profile_revision']:
         raise policy.CheckError('validation.profile: snapshot/revision mismatch')
@@ -372,7 +384,7 @@ def _validate(section, *, recorded_finalized):
         raise policy.CheckError('validation.fixture: changed')
     tasks = {t['id']: t for t in fixture['tasks']}
     if policy.is_full_baseline(profile):
-        if policy.is_versioned_core(profile):
+        if policy.is_pinned_baseline(profile):
             from .runner import validate_core_run
             validate_core_run(config, fixture)
         else:
@@ -385,23 +397,80 @@ def _validate(section, *, recorded_finalized):
                     for uid, task in tasks.items() if uid not in expected_ids}
         if expected_ids != config['unit_ids'] or excluded != config.get('excluded_units'):
             raise policy.CheckError('validation.plan: changed applicable M2 inventory')
+        if policy.is_text_core(profile):
+            evidence = section / 'evidence'
+            if evidence.exists() and any(not child.is_dir() or child.name not in expected_ids
+                                         for child in evidence.iterdir()):
+                raise policy.CheckError('validation.plan: out-of-inventory Text evidence')
+            if evidence.exists() and any(not attempt.is_dir() or attempt.name.startswith('.')
+                                         for child in evidence.iterdir() for attempt in child.iterdir()):
+                raise policy.CheckError('validation.plan: unaccounted Text attempt')
     elif list(tasks) != config['unit_ids'] or len(tasks) != 20:
         raise policy.CheckError('validation.plan: expected exact 20-unit fixture')
     checked = []
     core_real = policy.is_core_real_baseline(profile)
-    admissions = {policy.digest(a) for a in store.admission_records(section)} if core_real else set()
+    text_core = policy.is_text_core(profile)
+    live_text = policy.is_live_text(profile)
+    admission_rows = store.admission_records(section) if core_real or text_core else ()
+    admissions = {policy.digest(a) for a in admission_rows if not text_core or a.get('ok') is True}
+    if live_text:
+        from . import preflight
+        from .runner import validate_live_text_progress
+
+        activation = config['core_baseline_activation']
+        if (len(admission_rows) != 2 or admission_rows[0] != {
+                'stage': 'started', 'profile_revision': config['profile_revision'],
+                'core_baseline_activation_sha256': activation['sha256']}
+                or admission_rows[1].get('ok') is not True
+                or admission_rows[1].get('admission', {}).get('metadata_requests') !=
+                activation['grant']['core_authorization']['limits']['admission_metadata_requests']):
+            raise policy.CheckError('validation.authorization: invalid Text metadata accounting')
+        preflight.validate_text_reserve(profile, admission_rows[1]['echo'])
+        validate_live_text_progress(config, section, units, tasks)
     for uid, rows in units.items():
         valid_seen = False
         for row in rows:
+            if text_core and valid_seen:
+                raise policy.CheckError(f'validation.duplicate: attempt after valid measurement {uid}')
             if not row.get('finalized'):
+                if text_core and not live_text:
+                    from .runner import validate_abandoned_text_attempt
+                    validate_abandoned_text_attempt(profile, tasks[uid], Path(row['path']))
                 continue
             if valid_seen:
                 raise policy.CheckError(f'validation.duplicate: attempt after valid measurement {uid}')
             path = Path(row['path'])
             conditions = store.read_json(path / 'conditions.json')
             attempt_profile = policy.recorded_profile(config, conditions)
-            if core_real and policy.digest(conditions['preflight']) not in admissions:
-                raise policy.CheckError(f'validation.authorization: admission not retained {uid}')
+            if (core_real or text_core) and policy.digest(conditions['preflight']) not in admissions:
+                raise policy.CheckError(f'validation.authorization: successful admission not retained {uid}')
+            if text_core and (attempt_profile != profile or conditions.get('profile_id') != profile['profile_id']
+                              or conditions.get('evidence_kind') != profile['evidence_kind']):
+                raise policy.CheckError(f'validation.profile: Text attempt attribution mismatch {uid}')
+            if text_core:
+                admission = conditions['preflight']
+                checks = admission.get('checks', [])
+                sandbox_probe = next((check.get('detail') or {} for check in checks
+                                      if check.get('name') == 'sandbox.probe'), {})
+                if (admission.get('stage') != 'online'
+                        or admission.get('admission_version') != policy.ADMISSION_VERSION
+                        or admission.get('framework') != profile['framework']['version']
+                        or admission.get('methodology') != policy.METHODOLOGY_TEXT
+                        or admission.get('evidence_kind') != profile['evidence_kind']
+                        or admission.get('model_science_eligible') is not live_text
+                        or admission.get('profile_revision') != config['profile_revision']
+                        or admission.get('profile_id') != profile['profile_id']
+                        or admission.get('campaign_id') != profile['campaign_id']
+                        or (policy.core_activation_key('baseline') in admission) != live_text
+                        or sandbox_probe.get('available') is not True
+                        or sandbox_probe.get('executed') is not True
+                        or type(sandbox_probe.get('exit_code')) is not int
+                        or sandbox_probe['exit_code'] != 0
+                        or [(check.get('name'), check.get('status')) for check in checks]
+                        != [('profile.schema', 'PASS'), ('campaign.routing', 'PASS'),
+                            ('context.meter.evidence', 'PASS'), ('sandbox.probe', 'PASS'),
+                            ('serve.protocol', 'PASS')]):
+                    raise policy.CheckError(f'validation.authorization: mismatched Text admission {uid}')
             request = store.read_json(path / 'request.json')
             if policy.is_full_baseline(attempt_profile):
                 validate_prepared_request(attempt_profile, tasks[uid], path, request)
@@ -518,8 +587,10 @@ def report_section(campaign, reviews=None):
         else:
             store.put(report, text)
         ensure_json(section / 'validation.json', result)
+        text_core = policy.is_text_core(config['profile'])
         files = {str(p.relative_to(section)): policy.file_sha(p)
-                 for p in section.rglob('*') if p.is_file() and p.name != 'manifest.json'}
+                 for p in section.rglob('*') if p.is_file()
+                 and (p != section / 'manifest.json' if text_core else p.name != 'manifest.json')}
         store.put_json(section / 'manifest.json', {'schema_version': 1,
                        'profile_revision': config['profile_revision'], 'files': files})
         verify_manifest(section)

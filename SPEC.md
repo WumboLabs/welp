@@ -2118,6 +2118,19 @@ requires independently verified eligibility; a witness is not dispatch
 permission. Qualification grants and original receipts retain their own route.
 Scored Agentic remains blocked, and native admission and safety gates apply.
 
+The ordinary `/4` release qualification follows §11.1 using the existing
+`welp-core-release-qualification/1` operator record. Independently verify three
+canonical Baselines from distinct model artifacts and reproduce their witnesses.
+The two Baselines that source definitive Advanced executions must have ordinary
+origin. A reviewed, verified qualification-origin Baseline may be the third
+only when it does not source Advanced execution. Definitive Advanced executions
+must reconstruct from their exact evidence and standard gates across two
+distinct eligible deployments and two distinct routes. This does not change
+qualification grants, original receipts, or private holds.
+
+The following provision was approved for v1.6.0 only. It does not by itself
+authorize continuity or release credit for v1.7.0 or any later candidate.
+
 For this Baseline-only revision, historical Advanced mechanism coverage can
 supplement `/4` release qualification only when the owner-approved continuity
 conditions hold: independently replay the exact legacy target manifests and
@@ -2136,6 +2149,22 @@ measure bounded behaviors, not unrestricted reasoning, native tool enforcement,
 or general model readiness. Synthetic controls are not independently calibrated
 human judgments or evidence of practical predictive validity. Results are
 specific to the tested deployment and contract.
+
+### 11.3 Explicit Text Core candidate (`model-baseline-text/1`)
+
+Text Core is a separately pinned Baseline projection of `/4`, not a new default.
+It omits native `tool-recovery-01`, retaining 60 ordered identities: 58
+capabilities and two separately reported performance workloads. Textual tool
+proxies do not establish native tool use. Full coverage, native context and
+reserve, original assistant text history, isolated Coding, streaming and
+no native tool protocol remain required. Text cannot supply witness, Advanced
+or Agentic progression or canonical release credit. Private historical Text
+qualifications are not canonical release credit. Prospective eligible Text
+results use the independently bound review and publication contract.
+
+Software tests do not constitute independent human calibration, authentic
+model observations, release scientific acceptance, or publication authority.
+Historical methods and results are not rescored or silently repinned.
 
 ## 12. Open calibration items (bounded future work — no values invented here)
 

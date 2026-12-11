@@ -10,7 +10,7 @@ appear only where a section explicitly compares configurations for one model.
 
 WELP v1.0 was HUMAN_ACCEPTED on 2026-11-11 after end-to-end validation with three
 diverse real-model families and is published as `WumboLabs/welp` tag `v1.0.0`.
-This is the **v1.6.0 source package**. It defaults new Core campaigns to
+This is the **v1.7.0 source candidate**, subject to release qualification and owner approval. It defaults new Core campaigns to
 `model-baseline/4`; `/2` and `/3` remain explicitly selectable and historical
 campaigns retain their pinned method. WELP produces reproducible findings
 for a tested deployment, not comprehensive measures or rankings of general
@@ -23,6 +23,64 @@ and protocol, not the model family. Model agnosticism is not universal
 runtime compatibility. Integration failures are not model failures.
 Results are deployment-specific; valid negatives and budget limits are
 first-class findings. This release authorizes no model campaign.
+
+## Text Core — explicit, full-coverage Baseline
+
+Select ordinary Core `/4` to measure the native tool recovery contract. Select
+`model-baseline-text/1` for a qualified text deployment or text-only scope:
+set `framework.version` to `welp/1.0.0-alpha-m2`, `framework.methodology` to
+the Text pin, and `coverage.requirement` to `full`. Omission still selects `/4`;
+`/2` and `/3` remain explicitly selectable.
+
+Text Core removes only `tool-recovery-01`. It keeps 58 capabilities and two
+separate performance workloads, 65 response samples and 66 nominal
+generations. Its two textual tool proxies do not measure native Tool Use.
+Compare individual unchanged tasks only under compatible observed conditions,
+not aggregate scores or scientific credit across methods.
+
+Use the existing qualified `context-meter/1` (including the native llama.cpp
+meter bridge where applicable), native text history, streaming, device-memory
+observation and isolated Coding. A real Text profile declares
+`capabilities.native_tools: false`, `text_history: true`, and `streaming: true`.
+Bind the qualified render's exact `user` and `assistant` role prefixes in
+`capabilities.context_meter.text_history_prefixes`. Retain an original native
+stream witness with usage and timing. For configurable reasoning, declare
+supported native controls and `controls_contrast`; when genuinely
+`NOT_CONFIGURABLE`, use empty controls and no contrast.
+
+Use ordinary `plan`, `run`, `status`, `resume`, `report`, and `validate`.
+For new REAL_MODEL dispatch, add `core_authorization.text_contract:
+"text-core/1"` and `methodology: "model-baseline-text/1"` to the existing
+time-limited `campaign-provenance.json` scope. Use only `sections.baseline`,
+with the `profile_revision` and Text `fixture_sha256` reported by `plan`.
+Bind measured source and fixture inventories, the plan's
+`dispatch_inventory_sha256`, and `resource_receipt_sha256` of
+`resource-admission.json`. `limits` includes `generation_dispatches: 66`,
+`response_samples: 65`, `extra_dispatches: 0`, and `pre_send_recoveries: 1`;
+set `admission_metadata_requests` from `plan`, and bound
+`admission_deadline_seconds`, `max_owned_seconds`, and positive
+`minimum_free_evidence_bytes`, `minimum_free_host_bytes`, `minimum_free_device_bytes`.
+The resource receipt binds `campaign_id`, `profile_revision`, the profile's
+`deployment.execution_host`, `deployment.inference_host`, and `hardware.device`
+(as `execution_host`, `inference_host`, `device`), `admitted_utc` no later than
+grant declaration, `expires_utc` covering expiry, and the actually admitted
+`free_evidence_bytes`, `free_host_bytes`, `free_device_bytes`. The operator
+owns platform safety and physical resource admission; scientific metadata does
+not attest a GPU. Supported Text is not permission to run inference.
+
+The original live grant must remain valid and unchanged. Resume at most one
+confirmed pre-send interruption under it, never a possible dispatch. Older
+private qualifications are not resumed or accepted through the supported
+route; use their exact retained validator roots for offline reconstruction.
+
+Only prospective replay-verified REAL_MODEL Text campaigns can enter the
+[scientific acceptance and publication process](docs/publication.md#text-core).
+Software tests and private qualifications stay private. Text is Baseline only:
+no official witness, Advanced (including exploratory reuse), scored Agentic,
+or transfer of acceptance. Text does not supply canonical release credit.
+
+This candidate does not authorize a model campaign or establish scientific
+validity, deployment compatibility, publication or release readiness.
 
 ## Sections
 

@@ -1,10 +1,14 @@
 """Lean release validator (SPEC §11/§8 REWRITE row) and the campaign-bound
 activation-record correction: shared predicates only, fail-closed,
 honest negative outcomes, no live inference."""
+import contextlib
 import copy
+import io
 import json
 import shutil
+import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -276,6 +280,7 @@ class CoreReleaseQualification(unittest.TestCase):
         self.assertFalse(value['ready'])
         self.assertEqual(value['baseline_coverage'], {'required': 3, 'verified': 3})
         self.assertEqual(value['witness_coverage'], {'required': 3, 'verified': 3})
+        self.assertEqual(value['ordinary_baseline_coverage'], {'verified': 0})
         self.assertEqual(value['advanced_coverage']['verified_deployments'], 0)
         self.assertEqual(value['advanced_coverage']['verified_routes'], [])
         self.assertTrue(all(row['planned'] == 61 for row in value['baselines']))
@@ -286,14 +291,14 @@ class CoreReleaseQualification(unittest.TestCase):
             self.replay.assert_any_call(root, config, replay_root=self.work)
             self.decision.assert_any_call(self.evidence[root], {})
 
-    def test_v4_advanced_target_is_refused_without_validation(self):
+    def test_v4_advanced_target_cannot_borrow_a_v3_baseline(self):
         row = self.record['advanced'][0]
         target = Path(row['campaign_root']) / 'sections' / row['section']
         config = store.read_json(target / 'run.json')
         config['profile']['framework']['methodology'] = policy.METHODOLOGY_M4
         config['profile_revision'] = row['profile_revision'] = policy.digest(config['profile'])
         self.write(target / 'run.json', config)
-        with self.assertRaisesRegex(policy.CheckError, '/4 Advanced evidence is not permitted'):
+        with self.assertRaisesRegex(policy.CheckError, 'Advanced source methodology mismatch'):
             self.validate()
         self.verified.assert_not_called()
 
@@ -332,10 +337,9 @@ class CoreReleaseQualification(unittest.TestCase):
             self.validate()
         self.convert_to_v4(1)
         self.convert_to_v4(2)
-        with patch.object(release_validation, '_qualified_advanced') as advanced:
-            with self.assertRaisesRegex(policy.CheckError, '/4 Advanced evidence is not permitted'):
-                self.validate()
-            advanced.assert_not_called()
+        with self.assertRaisesRegex(policy.CheckError, 'Advanced source methodology mismatch'):
+            self.validate()
+        self.verified.assert_not_called()
 
     def test_v4_rejects_changed_witness_and_unpinned_fixture(self):
         self.v4_cohort()
@@ -353,9 +357,55 @@ class CoreReleaseQualification(unittest.TestCase):
         with self.assertRaisesRegex(policy.CheckError, 'complete canonical Baseline coverage'):
             self.validate()
 
+    def test_v4_cannot_substitute_an_ineligible_witness(self):
+        for index in range(3):
+            self.convert_to_v4(index)
+        row = self.record['advanced'][0]
+        target = Path(row['campaign_root']) / 'sections' / row['section']
+        config = store.read_json(target / 'run.json')
+        config['profile']['framework']['methodology'] = policy.METHODOLOGY_M4
+        config['profile_revision'] = row['profile_revision'] = policy.digest(config['profile'])
+        accepted_source = self.record['baselines'][0]
+        source = Path(accepted_source['campaign_root'])
+        witness = self.witness[source.name]
+        witness.pop('decision_sha256')
+        witness['decisions']['result']['decisions']['tool-use']['decision'] = 'NOT_ELIGIBLE'
+        digest = witness['decision_sha256'] = accepted_source['witness_sha256'] = policy.digest(witness)
+        self.write(source / 'decisions' / (digest + '.json'), witness)
+        config['gate']['witness_decision_sha256'] = digest
+        row['gate_sha256'] = policy.digest(config['gate'])
+        self.write(target / 'run.json', config)
+        with self.assertRaisesRegex(policy.CheckError, 'Advanced witness binding mismatch'):
+            self.validate()
+        self.verified.assert_not_called()
+
+    def test_v4_excludes_text_and_software_evidence(self):
+        self.v4_cohort()
+        accepted = self.record['baselines'][0]
+        run = Path(accepted['campaign_root']) / 'sections/baseline/run.json'
+        original = store.read_json(run)
+        for method, kind, refusal in (
+                (policy.METHODOLOGY_TEXT, 'REAL_MODEL', 'Text Core cannot supply canonical release'),
+                (policy.METHODOLOGY_M4, 'SOFTWARE_TEST', 'accepted REAL_MODEL profile mismatch')):
+            with self.subTest(method=method, kind=kind):
+                config = copy.deepcopy(original)
+                config['profile']['framework']['methodology'] = method
+                config['profile']['evidence_kind'] = kind
+                config['profile_revision'] = accepted['profile_revision'] = policy.digest(config['profile'])
+                self.write(run, config)
+                with self.assertRaisesRegex(policy.CheckError, refusal):
+                    self.validate()
+
+    def test_advanced_outcomes_must_be_definitive(self):
+        for score in (self.score('INVALID', execution='INVALID'),
+                      self.score('NOT_EVALUABLE'), self.score('FAIL', completion='PARTIAL')):
+            score.update(finalized=True, profile_revision=self.record['advanced'][0]['profile_revision'])
+            with self.subTest(score=score), patch.object(store, 'attempts', return_value=[score]):
+                with self.assertRaisesRegex(policy.CheckError, 'no definitive Advanced outcome'):
+                    self.validate()
+
     def test_negative_outcomes_and_ineligible_baseline_qualify(self):
         self.write(self.record_path, self.record)
-        import contextlib, io
         with contextlib.redirect_stdout(io.StringIO()) as output:
             code = cli.main(['validate', '--qualification', str(self.record_path), '--json'])
         value = json.loads(output.getvalue())
@@ -421,6 +471,206 @@ class CoreReleaseQualification(unittest.TestCase):
         Path(receipt['path']).write_text('{}')
         with self.assertRaisesRegex(policy.CheckError, 'receipt digest mismatch'):
             self.validate()
+
+
+class CanonicalV4Qualification(unittest.TestCase):
+    """End-to-end proof against isolated canned endpoints, not scientific evidence."""
+
+    @classmethod
+    def setUpClass(cls):
+        from test_core_v4_advanced import prepare_native_endpoint
+        from test_core_v4_live import CoreV4RealOptIn
+        from test_observation import COLLECT
+        from welp_next import advanced_reasoning, runner
+
+        class DistinctArtifactMeter(CoreV4RealOptIn):
+            def __init__(self, index):
+                super().__init__(methodName='runTest')
+                self.index = index
+
+            def apply_declaration(self):
+                super().apply_declaration(requirement='full')
+
+            def build_real_profile(self, engine):
+                profile = super().build_real_profile(engine)
+                artifact = profile['model']['artifact']
+                path = Path(artifact['path'])
+                path.write_bytes(f'distinct canned artifact {self.index}\n'.encode())
+                artifact['sha256'] = policy.file_sha(path)
+                profile['deployment'] = {'observation': {
+                    'command': [sys.executable, '-B', '-c', COLLECT], 'timeout_seconds': 2}}
+                return profile
+
+        work = support.make_workdir('canonical-v4-release')
+        cls.addClassCleanup(shutil.rmtree, work)
+        cls.record_path = work / 'qualification.json'
+        cls.record = {'schema': 'welp-core-release-qualification/1',
+                      'decision': 'HUMAN_ACCEPTED', 'baselines': [], 'advanced': []}
+        cls.same_deployment_reasoning = None
+        inventory = runner.observed_inventory()
+        cls.implementation = {tree: inventory[tree]['snapshot_sha256'] for tree in ('source', 'fixtures')}
+        for index, routes in enumerate(((coding, advanced_reasoning), (advanced_reasoning,), ())):
+            harness = DistinctArtifactMeter(index)
+            cls.addClassCleanup(harness.doCleanups)
+            harness.setUp()
+            try:
+                endpoint = prepare_native_endpoint(harness)
+                try:
+                    cls.build_campaign(harness, routes, index)
+                finally:
+                    endpoint.close()
+            finally:
+                harness.work_space.stop()
+
+    @classmethod
+    def build_campaign(cls, harness, routes, index):
+        profile, campaign = harness.profile, harness.campaign
+        revision = policy.digest(profile)
+        if routes:
+            now = datetime.now(timezone.utc)
+            authorization = {'expires_utc': (now + timedelta(hours=1)).isoformat(),
+                             'fixture_sha256': policy.PROSPECTIVE_CORE_FIXTURE_SHA256,
+                             'implementation': cls.implementation,
+                             'sections': {'baseline': {'profile_revision': revision}}}
+            provenance = support.write_campaign_provenance(
+                campaign, campaign.name, declared_utc=(now - timedelta(minutes=1)).isoformat(),
+                core_authorization=authorization)
+        else:
+            provenance, record = harness.provenance()
+            CoreReleaseQualification.write(harness.grant_path, harness.grant_for(record))
+        witness = cls.finish_baseline(harness)
+        cls.record['baselines'].append(dict(
+            campaign_root=str(campaign), profile_revision=revision,
+            manifest_sha256=policy.file_sha(store.section_path(campaign) / 'manifest.json'),
+            replay_root=str(policy.PROJECT_ROOT), witness_sha256=witness['decision_sha256'],
+            supplemental_coding=[]))
+        for route in routes:
+            plan = route.plan(profile)
+            gate = policy.digest(plan['gate'])
+            authorization['sections'][route.SECTION] = {'profile_revision': revision, 'gate_sha256': gate}
+            CoreReleaseQualification.write(provenance, {
+                **store.read_json(provenance), 'core_authorization': authorization})
+            result = route.run(profile)
+            if result['state'] != 'COMPLETED':
+                raise AssertionError(result)
+            route.report_section(campaign)
+            target = campaign / 'sections' / route.SECTION
+            entry = dict(campaign_root=str(campaign), section=route.SECTION, profile_revision=revision,
+                         manifest_sha256=policy.file_sha(target / 'manifest.json'),
+                         gate_sha256=gate, implementation=cls.implementation)
+            if index == 0 and route is not coding:
+                cls.same_deployment_reasoning = entry
+            else:
+                cls.record['advanced'].append(entry)
+        # Qualification verifies recorded authority, never the former live file.
+        if not routes:
+            harness.grant_path.unlink()
+        provenance.unlink()
+
+    @staticmethod
+    def finish_baseline(harness):
+        from welp_next import reporting, runner
+
+        runner.run(harness.profile)
+        CanonicalV4Qualification.resolve_synthetic_reviews(harness)
+        reporting.report_section(harness.campaign)
+        reporting.report_campaign(harness.campaign)
+        return m3.decisions(harness.campaign, persist=True)
+
+    @staticmethod
+    def resolve_synthetic_reviews(harness):
+        from test_core_v4_advanced import apply_synthetic_reviews
+        from welp_next import review
+
+        section = store.section_path(harness.campaign)
+        apply_synthetic_reviews(section, harness.work)
+        path = harness.work / 'synthetic-review.json'
+        package = store.read_json(path)
+        row = next(p for p in review.pending_packets(section) if p['unit_id'] == 'git-amend')
+        digest = row['packet_sha256']
+        package['reviews'] = [{
+            'review_id': review.reference(digest), 'packet_sha256': digest, 'disposition': 'FAIL',
+            'rationale': 'The canned response does not address the requested safe Git procedure.',
+            'evidence': [row['packet']['visible_answer']]}]
+        CoreReleaseQualification.write(path, package)
+        review.import_reviews(section, path)
+
+    def verify(self, record, *, via_cli=False):
+        CoreReleaseQualification.write(self.record_path, record)
+        with patch.object(release_validation.runner, '_http_exchange',
+                          side_effect=AssertionError('qualification contacted a serving endpoint')):
+            if not via_cli:
+                return release_validation.core_release_readiness(self.record_path)
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                code = cli.main(['validate', '--qualification', str(self.record_path), '--json'])
+            return code, json.loads(output.getvalue())
+
+    def test_mixed_origin_v4_cohort_closes_with_definitive_failures(self):
+        code, value = self.verify(self.record, via_cli=True)
+        self.assertEqual(code, 0, value)
+        self.assertTrue(value['ready'])
+        self.assertEqual(value['baseline_coverage']['verified'], 3)
+        self.assertEqual(value['witness_coverage']['verified'], 3)
+        self.assertEqual(value['ordinary_baseline_coverage'], {'verified': 2})
+        self.assertEqual(value['advanced_coverage']['verified_deployments'], 2)
+        self.assertEqual(value['advanced_coverage']['verified_routes'], ['advanced-reasoning', 'coding'])
+        self.assertEqual(value['advanced'][0]['outcomes']['advanced-repair-multi-01'], 'FAIL')
+        self.assertEqual(value['advanced'][1]['outcomes']['advanced-evidence-01'], 'FAIL')
+
+    def test_mixed_origin_cohort_still_requires_three_verified_baselines(self):
+        missing = {**self.record, 'baselines': self.record['baselines'][:2]}
+        result = self.verify(missing)
+        self.assertFalse(result['ready'])
+        self.assertEqual(result['baseline_coverage'], {'required': 3, 'verified': 2})
+        self.assertEqual(result['advanced_coverage']['verified_deployments'], 2)
+
+        third = self.record['baselines'][2]
+        duplicates = {**self.record, 'baselines': self.record['baselines'][:2] * 2}
+        with self.assertRaisesRegex(policy.CheckError, 'duplicate Baseline campaign'):
+            self.verify(duplicates)
+        invalid = {**third, 'manifest_sha256': '0' * 64}
+        with self.assertRaisesRegex(policy.CheckError, 'manifest.*mismatch'):
+            self.verify({**self.record, 'baselines': self.record['baselines'][:2] + [invalid]})
+
+    def test_executions_must_cover_two_deployments_and_two_routes(self):
+        coding_run, reasoning_run = self.record['advanced']
+        for entries, deployments, routes in (
+                ([coding_run, self.same_deployment_reasoning], 1, ['advanced-reasoning', 'coding']),
+                ([self.same_deployment_reasoning, reasoning_run], 2, ['advanced-reasoning'])):
+            with self.subTest(deployments=deployments, routes=routes):
+                result = self.verify({**self.record, 'advanced': entries})
+                self.assertFalse(result['ready'])
+                self.assertEqual(result['advanced_coverage']['verified_deployments'], deployments)
+                self.assertEqual(result['advanced_coverage']['verified_routes'], routes)
+
+    def test_resealed_v4_advanced_cannot_change_authority_or_fixture(self):
+        from test_core_revision import reseal
+
+        entry = self.record['advanced'][0]
+        target = Path(entry['campaign_root']) / 'sections' / entry['section']
+        cases = (
+            ('run.json', 'invalid recorded ordinary Advanced authorization'),
+            ('fixture.json', 'changed Advanced fixture or inventory'),
+        )
+        for name, refusal in cases:
+            with self.subTest(name=name):
+                path, manifest = target / name, target / 'manifest.json'
+                original, sealed = path.read_bytes(), manifest.read_bytes()
+                try:
+                    data = store.read_json(path)
+                    if name == 'run.json':
+                        grant = data['execution_provenance']['campaign_record']['core_authorization']
+                        grant['sections'][entry['section']]['gate_sha256'] = '0' * 64
+                    else:
+                        data['tasks'].pop()
+                    CoreReleaseQualification.write(path, data)
+                    reseal(target, path, attempt=False)
+                    changed = {**entry, 'manifest_sha256': policy.file_sha(manifest)}
+                    with self.assertRaisesRegex(policy.CheckError, refusal):
+                        self.verify({**self.record, 'advanced': [changed]})
+                finally:
+                    path.write_bytes(original)
+                    manifest.write_bytes(sealed)
 
 
 class ContinuityProof(unittest.TestCase):

@@ -59,10 +59,18 @@ FRAMEWORK_M2 = "welp/1.0.0-alpha-m2"
 METHODOLOGY_M2 = "model-baseline/2"
 METHODOLOGY_M3 = "model-baseline/3"
 METHODOLOGY_M4 = "model-baseline/4"
+METHODOLOGY_TEXT = "model-baseline-text/1"
 VERSIONED_CORE_METHODS = (METHODOLOGY_M3, METHODOLOGY_M4)
-FULL_BASELINE_METHODS = (METHODOLOGY_M2, *VERSIONED_CORE_METHODS)
+FULL_BASELINE_METHODS = (METHODOLOGY_M2, *VERSIONED_CORE_METHODS, METHODOLOGY_TEXT)
 CORE_BASELINE_FIXTURE_SHA256 = "97c88fdd2bafff2f0fec31a149ca1649c8048f925f2eff0fb916bab06e32b69b"
 PROSPECTIVE_CORE_FIXTURE_SHA256 = "e1cfa829be0c8affbb299b0f19777fa34235a9c8e701d6f9b35475d8890d7c9b"
+TEXT_CORE_FIXTURE_SHA256 = "fb72d41d437857cff7f8c07d274623e8f8434094a1649ea7e4f252ecee5d6b6b"
+TEXT_EXECUTION_CONTRACT = "text-core/1"
+_TEXT_DISPATCH_LIMITS = {
+    "generation_dispatches": 66, "response_samples": 65,
+    "extra_dispatches": 0, "pre_send_recoveries": 1,
+}
+_TEXT_RESOURCE_FLOORS = ("evidence_bytes", "host_bytes", "device_bytes")
 CORE_BASELINE_ACTIVATION_FILENAME = "core-baseline-activation.json"
 CORE_BASELINE_ACTIVATION = "core-baseline-opt-in/1"
 CORE_ADVANCED_ACTIVATION = "core-advanced-opt-in/1"
@@ -228,17 +236,91 @@ def is_versioned_core(profile: dict) -> bool:
     return profile.get("framework", {}).get("methodology") in VERSIONED_CORE_METHODS
 
 
+def is_text_core(profile: dict) -> bool:
+    return profile.get("framework", {}).get("methodology") == METHODOLOGY_TEXT
+
+
+def is_pinned_baseline(profile: dict) -> bool:
+    return is_versioned_core(profile) or is_text_core(profile)
+
+
 def is_full_baseline(profile: dict) -> bool:
     """Shared execution and evidence protocol, not a scientific equivalence."""
     return profile.get("framework", {}).get("methodology") in FULL_BASELINE_METHODS
 
 
 def is_core_real_baseline(profile: dict) -> bool:
-    return is_versioned_core(profile) and profile.get("evidence_kind") == "REAL_MODEL"
+    return is_pinned_baseline(profile) and profile.get("evidence_kind") == "REAL_MODEL"
+
+
+def is_live_text(profile: dict) -> bool:
+    return is_text_core(profile) and profile.get("evidence_kind") == "REAL_MODEL"
+
+
+def text_admission_metadata_count(profile):
+    # Models/configuration, two deterministic render/count pairs, each
+    # qualified witness, history (and optional reasoning contrast), 8
+    # Context and 5 Coding render/reserve pairs. No generations here.
+    witnesses = context_meter_declaration(profile)["witnesses"]
+    return 34 + 2 * len(witnesses) + ("controls_contrast" in profile["reasoning"])
+
+
+def is_supported_text_run(config):
+    """Classify the original route after replay, never a detached export."""
+    if not is_live_text(config.get("profile") or {}):
+        return False
+    record = (config.get("execution_provenance") or {}).get("campaign_record")
+    return (_ordinary_core_record(record) and
+            (record.get("core_authorization") or {}).get("text_contract") == TEXT_EXECUTION_CONTRACT)
+
+
+def _valid_text_limits(profile, scopes):
+    limits = scopes["limits"]
+    expected = _TEXT_DISPATCH_LIMITS | {"admission_metadata_requests": text_admission_metadata_count(profile)}
+    return (isinstance(limits, dict)
+            and set(limits) == set(expected) | {"admission_deadline_seconds", "max_owned_seconds"}
+            | {"minimum_free_" + key for key in _TEXT_RESOURCE_FLOORS}
+            and all(type(v) is int for v in limits.values())
+            and all(limits[key] == value for key, value in expected.items())
+            and 0 < limits["admission_deadline_seconds"] < limits["max_owned_seconds"]
+            and all(limits["minimum_free_" + key] > 0 for key in _TEXT_RESOURCE_FLOORS))
+
+
+def require_text_resource(profile, grant):
+    """Bind the operator's independent resource admission, not an HTTP attestation."""
+    path = Path(profile["campaign_root"]) / "resource-admission.json"
+    scopes = grant["core_authorization"]
+    try:
+        raw = path.read_bytes()
+        receipt = json.loads(raw)
+        expected = {"campaign_id": profile["campaign_id"],
+                    "profile_revision": scopes["sections"]["baseline"]["profile_revision"],
+                    "execution_host": profile["deployment"]["execution_host"],
+                    "inference_host": profile["deployment"]["inference_host"],
+                    "device": profile["hardware"]["device"]}
+        if (scopes["resource_receipt_sha256"] == hashlib.sha256(raw).hexdigest()
+                and all(receipt[key] == value for key, value in expected.items())
+                and datetime.fromisoformat(receipt["admitted_utc"]) <= datetime.fromisoformat(grant["declared_utc"])
+                < datetime.fromisoformat(scopes["expires_utc"]) <= datetime.fromisoformat(receipt["expires_utc"])
+                and all(type(receipt["free_" + key]) is int
+                        and receipt["free_" + key] >= scopes["limits"]["minimum_free_" + key]
+                        for key in _TEXT_RESOURCE_FLOORS)):
+            return
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+    raise CoreBaselineAuthorizationError("text_core.authorization: missing, changed or insufficient resource admission")
 
 
 def require_core_qualification(profile: dict, *, core_baseline=False) -> None:
     """Recognize versioned Core evidence; live grants are checked separately."""
+    if is_text_core(profile):
+        if profile["framework"].get("version") != FRAMEWORK_M2:
+            _fail("framework.version", "unknown framework/methodology pair")
+        if not core_baseline:
+            _fail("methodology.scope", f"{METHODOLOGY_TEXT} is Baseline only")
+        if profile.get("evidence_kind") not in MODEL_EVIDENCE_KINDS:
+            _fail("evidence_kind", f"{METHODOLOGY_TEXT} requires SOFTWARE_TEST or scoped REAL_MODEL")
+        return
     if is_versioned_core(profile):
         if profile["framework"].get("version") != FRAMEWORK_M2:
             _fail("framework.version", "unknown framework/methodology pair")
@@ -569,6 +651,8 @@ def meter_evidence_defects(profile: dict) -> list[str]:
     samplers = sampling_settings(profile)
     controls = profile["reasoning"]["controls"]
     classes = set()
+    live_text = is_live_text(profile)
+    text_stream = False
     for index, witness in enumerate(witnesses):
         prefix = f"witness[{index}]"
         if not isinstance(witness, dict):
@@ -582,6 +666,11 @@ def meter_evidence_defects(profile: dict) -> list[str]:
         if error is not None or not isinstance(request, dict):
             check(prefix + ".request.body", False)
         else:
+            if is_text_core(profile):
+                try:
+                    require_text_request(request)
+                except CheckError:
+                    check(prefix + ".request.native_tool_protocol", False)
             check(prefix + ".request.model", request.get("model") == model_id)
             for key, want in samplers.items():
                 if key in request:
@@ -598,6 +687,17 @@ def meter_evidence_defects(profile: dict) -> list[str]:
             check(prefix + ".parity",
                   native_tokens is not None
                   and witness.get("meter_tokens") == native_tokens)
+            if live_text and raw is not None and isinstance(request, dict):
+                from .runner import reconstruct_response, _text_exchange_defect
+                stream = request.get("stream") is True
+                recon = reconstruct_response(raw, streaming=stream, text_only=True)
+                defect = _text_exchange_defect(recon, None, needs_history=False, authentic=True)
+                check(prefix + ".response.text_protocol", recon["complete"] and not defect)
+                options = request.get("stream_options")
+                text_stream |= (stream and not defect and recon["complete"] and recon["has_content_delta"]
+                                and isinstance(options, dict) and options.get("include_usage") is True
+                                and all(recon["native_timings"][key] > 0
+                                        for key in ("prompt_per_second", "predicted_per_second")))
         else:
             check(prefix + ".response.reference", False)
     check("witness.classes", {
@@ -607,6 +707,8 @@ def meter_evidence_defects(profile: dict) -> list[str]:
         "serialization", "literal_protection",
         *({"tool_continuation"} if (profile.get("capabilities") or {}).get("native_tools") is True else set()),
     } <= classes)
+    if live_text:
+        check("streaming.witness", text_stream)
     defects.extend(_geometry_rows_defects(profile, declaration))
     return defects
 
@@ -781,6 +883,28 @@ def _scan_reserved_controls(node: Any, path: str) -> None:
     elif isinstance(node, list):
         for i, item in enumerate(node):
             _scan_reserved_controls(item, f"{path}[{i}]")
+
+
+TEXT_TOOL_FIELDS = frozenset({
+    "tools", "tool_choice", "parallel_tool_calls", "tool_calls", "tool_call_id",
+    "function_call", "function_calls", "functions",
+})
+
+
+def require_text_request(body: Any) -> None:
+    """Reject native tool protocol, without interpreting ordinary text content."""
+    def scan(node: Any, path: str) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in TEXT_TOOL_FIELDS:
+                    _fail(f"{path}.{key}", "native tool protocol is not permitted for Text")
+                if key == "role" and value in ("tool", "function"):
+                    _fail(f"{path}.role", "native tool roles are not permitted for Text")
+                scan(value, f"{path}.{key}")
+        elif isinstance(node, list):
+            for index, value in enumerate(node):
+                scan(value, f"{path}[{index}]")
+    scan(body, "request")
 
 
 def _validate_profile_id(profile: dict) -> None:
@@ -963,6 +1087,7 @@ def validate_profile(profile: dict, *, core_baseline=False) -> None:
         (FRAMEWORK, METHODOLOGY), (FRAMEWORK_M2, METHODOLOGY_M2),
         (FRAMEWORK_M2, METHODOLOGY_M3),
         (FRAMEWORK_M2, METHODOLOGY_M4),
+        (FRAMEWORK_M2, METHODOLOGY_TEXT),
         (FRAMEWORK_M2, METHODOLOGY_DIAGNOSTIC), (FRAMEWORK_M2, METHODOLOGY_CALIBRATION)
     ):
         _fail("framework.version", "unknown framework/methodology pair")
@@ -1031,6 +1156,8 @@ def validate_profile(profile: dict, *, core_baseline=False) -> None:
     if not isinstance(controls, dict):
         _fail("reasoning.controls", "must be a JSON object")
     _scan_reserved_controls(controls, "reasoning.controls")
+    if is_text_core(profile):
+        require_text_request(controls)
 
     # Optional operator-declared contrasting controls for the SAME arm's
     # reasoning configuration (from the deployment's retained qualification).
@@ -1043,6 +1170,8 @@ def validate_profile(profile: dict, *, core_baseline=False) -> None:
         if not isinstance(contrast, dict):
             _fail("reasoning.controls_contrast", "must be a JSON object")
         _scan_reserved_controls(contrast, "reasoning.controls_contrast")
+        if is_text_core(profile):
+            require_text_request(contrast)
         if contrast == controls:
             _fail("reasoning.controls_contrast",
                   "must differ from reasoning.controls")
@@ -1082,7 +1211,47 @@ def validate_profile(profile: dict, *, core_baseline=False) -> None:
         _mapping(coverage, "coverage")
         if coverage.get("requirement", "partial") not in COVERAGE_REQUIREMENTS:
             _fail("coverage.requirement", f"must be one of {COVERAGE_REQUIREMENTS}")
+    if is_text_core(profile):
+        if coverage is None or coverage.get("requirement") != "full":
+            _fail("coverage.requirement", "Text requires explicit full coverage")
+        for key in ("text_history", "streaming"):
+            if not isinstance(capabilities, dict) or capabilities.get(key) is not True:
+                _fail(f"capabilities.{key}", "Text requires this capability")
 
+        if real:
+            _validate_supported_text_profile(profile)
+
+
+def _validate_supported_text_profile(profile):
+    meter = context_meter_declaration(profile)
+    if meter is None:
+        _fail("capabilities.context_meter", "live Text requires qualified context-meter/1 evidence")
+    if profile["capabilities"].get("native_tools") is not False:
+        _fail("capabilities.native_tools", "live Text must declare native tools disabled")
+    names = [w["name"] for w in meter["witnesses"]]
+    if len(set(names)) != len(names):
+        _fail("capabilities.context_meter.witnesses", "duplicate witness name")
+    prefixes = _mapping(meter.get("text_history_prefixes"), "capabilities.context_meter.text_history_prefixes")
+    if set(prefixes) != {"user", "assistant"} or not all(isinstance(value, str) and value.strip()
+                                                         for value in prefixes.values()) \
+            or prefixes["user"] == prefixes["assistant"]:
+        _fail("capabilities.context_meter.text_history_prefixes", "distinct native user and assistant prefixes required")
+    reasoning = profile["reasoning"]
+    if reasoning["arm"] == "NOT_CONFIGURABLE":
+        if reasoning["controls"] or "controls_contrast" in reasoning:
+            _fail("reasoning", "nonconfigurable Text cannot force reasoning controls")
+    elif not reasoning["controls"] or "controls_contrast" not in reasoning:
+        _fail("reasoning", "configurable Text requires native controls and a render contrast")
+    deployment = _mapping(profile.get("deployment"), "deployment")
+    for name in ("execution_host", "inference_host"):
+        _nonempty_str(deployment.get(name), f"deployment.{name}")
+    device = _mapping((profile.get("hardware") or {}).get("device"), "hardware.device")
+    for name in ("name", "pci_id", "driver_version"):
+        _nonempty_str(device.get(name), f"hardware.device.{name}")
+    observer = _mapping(deployment.get("observation"), "deployment.observation")
+    if not isinstance(observer.get("command"), list) or not observer["command"] or not all(
+            isinstance(arg, str) and arg for arg in observer["command"]):
+        _fail("deployment.observation.command", "a device-memory observation command is required")
 
 
 # ---------------------------------------------------------------------------
@@ -1130,6 +1299,10 @@ def expected_echo(profile: dict) -> dict:
         },
         "context_capacity": profile["runtime"]["context_capacity"],
     }
+    if is_text_core(profile):
+        expected["capabilities"] = {
+            key: profile["capabilities"][key] for key in ("text_history", "streaming")
+        }
     device = (profile.get("hardware") or {}).get("device")
     if device:
         expected["device"] = {
@@ -1184,10 +1357,18 @@ def recorded_profile(config: dict, conditions: dict) -> dict:
     if (conditions.get("profile_revision") != digest(profile)
             or not compatible_profiles(profile, config["profile"])):
         raise CheckError("evidence.profile_revision: incompatible or changed attempt conditions")
+    if is_text_core(profile):
+        if (conditions.get("profile_revision") != config.get("profile_revision")
+                or digest(config["profile"]) != config.get("profile_revision")
+                or any(profile.get(key) != config["profile"].get(key)
+                       for key in ("campaign_id", "campaign_root", "profile_id"))):
+            raise CheckError("evidence.profile_revision: changed Text profile or campaign binding")
     if is_core_real_baseline(profile):
         admission = conditions['preflight']
         receipt = admission.get(core_activation_key(config.get('section', 'baseline'))) or {}
         ordinary = ordinary_core_run(config)
+        if is_live_text(profile) and receipt.get("sha256") != config["core_baseline_activation"]["sha256"]:
+            raise CheckError("evidence.authorization: changed Text qualification grant")
         if profile["framework"]["methodology"] == METHODOLOGY_M4:
             current = receipt.get("grant") or {}
             if ordinary:
@@ -1286,6 +1467,51 @@ def _generic_meter_defects(profile: dict, echo: object) -> list[str]:
     return defects
 
 
+def text_history_probe(profile):
+    # Unique text markers; the actual native render must retain each role.
+    return {"messages": [
+        {"role": "user", "content": "WELP history probe first user."},
+        {"role": "assistant", "content": "WELP history probe actual assistant."},
+        {"role": "user", "content": "WELP history probe final user."},
+    ], **profile["reasoning"]["controls"]}
+
+
+def _authentic_text_protocol_defects(profile, echo):
+    config = echo.get("configuration") or {}
+    props = config.get("native_props") or {}
+    history = echo.get("text_history") or {}
+    probe = text_history_probe(profile)
+    prompt = (history.get("response") or {}).get("prompt")
+    tokens = (history.get("tokenize_response") or {}).get("tokens")
+    defects = []
+    if (not isinstance(props, dict) or props.get("build_info") != profile["runtime"]["engine"]["version"]
+            or props.get("model_alias") != profile["runtime"]["serve"]["model_id"]):
+        defects.append("serve.text.native_identity")
+    prefixes = context_meter_declaration(profile)["text_history_prefixes"]
+    fragments = [prefixes[m["role"]] + m["content"] for m in probe["messages"]]
+    cursor = 0
+    if not isinstance(prompt, str):
+        return defects + ["serve.text.native_history"]
+    for fragment, message in zip(fragments, probe["messages"]):
+        at = prompt.find(fragment, cursor)
+        if at < 0 or prompt.count(message["content"]) != 1:
+            return defects + ["serve.text.native_history"]
+        cursor = at + len(fragment)
+    if (history.get("request") != probe
+            or history.get("tokenize_request") != {"content": prompt, "add_special": True, "parse_special": True}
+            or not isinstance(tokens, list) or not tokens or any(type(token) is not int for token in tokens)):
+        defects.append("serve.text.native_history")
+    contrast = profile["reasoning"].get("controls_contrast")
+    if contrast is not None:
+        alternate = (history.get("contrast_response") or {}).get("prompt")
+        if (history.get("contrast_request") != {**probe, **contrast}
+                or not isinstance(alternate, str) or not alternate or alternate == prompt):
+            defects.append("serve.text.native_reasoning")
+    elif "contrast_request" in history or "contrast_response" in history:
+        defects.append("serve.text.native_reasoning")
+    return defects
+
+
 def protocol_defects(profile: dict, echo: object) -> list[str]:
     """Scientific endpoint checks only; never claim independent GPU attestation."""
     if not isinstance(echo, dict) or echo.get("admission_version") != ADMISSION_VERSION:
@@ -1298,14 +1524,20 @@ def protocol_defects(profile: dict, echo: object) -> list[str]:
         observed = echo.get("configuration")
         expected = expected_echo(profile)
         keys = ("artifact_sha256", "sampling", "reasoning", "context_capacity")
+        if is_text_core(profile) and not is_live_text(profile):
+            keys += ("capabilities",)
         defects = ["serve.echo." + key for key in keys
                    if not isinstance(observed, dict) or observed.get(key) != expected[key]]
         defects.extend(_generic_meter_defects(profile, echo))
+        if is_live_text(profile):
+            defects.extend(_authentic_text_protocol_defects(profile, echo))
         return defects
     if not native:
         observed = echo.get("configuration")
         expected = expected_echo(profile)
         keys = ("artifact_sha256", "sampling", "reasoning", "context_capacity")
+        if is_text_core(profile):
+            keys += ("capabilities",)
         return ["serve.echo." + key for key in keys
                 if not isinstance(observed, dict) or observed.get(key) != expected[key]]
     props, probe = echo.get("props"), echo.get("template_probe")
@@ -1571,7 +1803,7 @@ def echo_defects(profile: dict, echo: object) -> list[str]:
     if not isinstance(echo, dict):
         return ["serve.echo.body.not_object"]
     defects: list[str] = []
-    for field in ECHO_FIELDS:
+    for field in (*ECHO_FIELDS, *(("capabilities",) if is_text_core(profile) else ())):
         if field not in expected:
             continue
         want = expected[field]
@@ -1886,7 +2118,8 @@ def evidence_complete(attempt_dir: Path) -> bool:
     profile = conditions.get("profile")
     framework = profile.get("framework") if isinstance(profile, dict) else None
     profile_method = framework.get("methodology") if isinstance(framework, dict) else None
-    core = profile_method in VERSIONED_CORE_METHODS
+    core = profile_method in VERSIONED_CORE_METHODS or (
+        profile_method == METHODOLOGY_TEXT and is_live_text(profile))
     core_real = core and is_core_real_baseline(profile)
     if core or methodology in VERSIONED_CORE_METHODS or preflight_method in VERSIONED_CORE_METHODS:
         if (not core or methodology != profile_method
@@ -2123,7 +2356,7 @@ def core_gate_sha256(profile, target):
 
 
 def _core_grant_valid(profile, grant, observed_at, *, section="baseline", gate_sha256=None):
-    if not is_core_real_baseline(profile) or not isinstance(grant, dict):
+    if not is_core_real_baseline(profile) or is_live_text(profile) or not isinstance(grant, dict):
         return False
     methodology = profile["framework"]["methodology"]
     prospective = methodology == METHODOLOGY_M4
@@ -2162,7 +2395,7 @@ def _ordinary_core_record(record):
 
 
 def _ordinary_core_valid(profile, record, observed_at, section, gate_sha256):
-    if not (is_versioned_core(profile) and is_core_real_baseline(profile) and _ordinary_core_record(record)
+    if not (is_core_real_baseline(profile) and _ordinary_core_record(record)
             and profile["framework"].get("version") == FRAMEWORK_M2
             and valid_campaign_execution_provenance(record, profile["campaign_id"])
             and record["operator"].strip() and record["authorization"].strip()):
@@ -2174,15 +2407,27 @@ def _ordinary_core_valid(profile, record, observed_at, section, gate_sha256):
         expected["gate_sha256"] = gate_sha256
     try:
         scopes = record["core_authorization"]
-        if profile["framework"]["methodology"] == METHODOLOGY_M4:
+        live_text = is_live_text(profile)
+        if live_text or profile["framework"]["methodology"] == METHODOLOGY_M4:
             implementation = scopes["implementation"]
-            if (scopes["fixture_sha256"] != PROSPECTIVE_CORE_FIXTURE_SHA256
+            fixture_sha = TEXT_CORE_FIXTURE_SHA256 if live_text else PROSPECTIVE_CORE_FIXTURE_SHA256
+            if (scopes["fixture_sha256"] != fixture_sha
                     or not isinstance(implementation, dict) or set(implementation) != {"source", "fixtures"}
                     or any(not isinstance(h, str) or not _HEX64.fullmatch(h)
                            for h in implementation.values())):
                 return False
+        if live_text and (
+                section != "baseline" or scopes.get("text_contract") != TEXT_EXECUTION_CONTRACT
+                or scopes.get("methodology") != METHODOLOGY_TEXT
+                or set(scopes["sections"]) != {"baseline"} or "revoked_utc" in scopes
+                or not _valid_text_limits(profile, scopes)
+                or not _HEX64.fullmatch(str(scopes.get("dispatch_inventory_sha256", "")))
+                or not _HEX64.fullmatch(str(scopes.get("resource_receipt_sha256", "")))):
+            return False
         start = datetime.fromisoformat(record["declared_utc"])
         stop = datetime.fromisoformat(scopes["expires_utc"])
+        if live_text and (stop - start).total_seconds() > scopes["limits"]["max_owned_seconds"]:
+            return False
         return scopes["sections"][section] == expected and start <= observed_at < stop
     except (KeyError, TypeError, ValueError):
         return False
@@ -2191,7 +2436,7 @@ def _ordinary_core_valid(profile, record, observed_at, section, gate_sha256):
 def ordinary_core_run(config):
     """The mode is sealed in the original run capture, not the live record."""
     profile = config.get("profile") or {}
-    return (is_versioned_core(profile) and is_core_real_baseline(profile)
+    return (is_core_real_baseline(profile)
             and _ordinary_core_record((config.get("execution_provenance") or {}).get("campaign_record")))
 
 
@@ -2266,7 +2511,9 @@ def _require_core_activation(profile, section, gate_sha256, filename, expected):
     record = campaign_execution_provenance(root, profile["campaign_id"])
     methodology = profile["framework"]["methodology"]
     prospective = methodology == METHODOLOGY_M4
-    if expected is not None:
+    if is_live_text(profile):
+        ordinary = True  # Never fall back to an activation from another Core method.
+    elif expected is not None:
         # Already admitted: only the identical receipt remains usable.
         ordinary = _ordinary_core_record(record) and digest(record) == expected
     else:
@@ -2288,6 +2535,8 @@ def _require_core_activation(profile, section, gate_sha256, filename, expected):
     sha = digest(grant)
     if expected is not None and sha != expected:
         raise CoreBaselineAuthorizationError(f"{field}: authorization changed; resume with fresh admission")
+    if is_live_text(profile):
+        require_text_resource(profile, grant)
     return {"grant": grant, "sha256": sha, "checked_utc": checked.isoformat()}
 
 

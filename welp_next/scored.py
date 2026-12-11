@@ -94,6 +94,8 @@ def _baseline(profile):
     The reference campaign is recorded in the scored profile's deployment
     block; this never copies or rewrites accepted evidence.
     """
+    if policy.is_text_core(profile):
+        raise policy.CheckError('scored.baseline: Text Core cannot supply Agentic readiness')
     if policy.is_versioned_core(profile):
         revision = profile['framework']['methodology'].split('/')[1]
         raise policy.CheckError(f'scored.baseline: /{revision} qualification cannot supply Agentic readiness')
@@ -107,6 +109,8 @@ def _baseline(profile):
     if policy.file_sha(section / 'manifest.json') != reference['section_manifest_sha256']:
         raise policy.CheckError('scored.baseline: recorded manifest identity mismatch')
     config, model = reporting.finalized_model_evidence(section)
+    if policy.is_text_core(config['profile']) or config.get('methodology') == policy.METHODOLOGY_TEXT:
+        raise policy.CheckError('scored.baseline: Text Core cannot supply Agentic readiness')
     if not policy.compatible_profiles(config['profile'], profile):
         raise policy.CheckError('scored.baseline: incompatible scientific configuration')
     summary = runner.status(campaign)

@@ -148,6 +148,37 @@ software controls do not create model observations. The exact-package CPU
 regression and private evidence remain separate from the immutable public
 manifest and are not included in the package.
 
+## v1.7.0 candidate source scope
+
+The explicit `model-baseline-text/1` Baseline retains 58 capabilities and two
+separate performance workloads. Its textual tool proxies are not native tool
+execution. Ordinary Core remains `/4`; historical methods and results retain
+their original pins. Text cannot provide canonical release scientific credit
+or Advanced or Agentic advancement. Prospective Text acceptance and publication
+are separately governed.
+
+An exact newly extracted candidate requires its own complete CPU regression,
+with the external historical controls and no package or evidence mutation,
+and a separately evaluated formal scientific qualification. The existing
+`welp validate --qualification` command uses the
+`welp-core-release-qualification/1` operator record for ordinary `/4`
+qualification. SPEC §11.1 requires three independently reconstructed canonical
+Baselines from distinct model artifacts and their three reproduced witnesses.
+The two Baselines sourcing definitive Advanced executions must have ordinary
+origin; a reviewed, verified qualification-origin Baseline may count as the
+third only when it does not source Advanced execution. Advanced executions
+must be reconstructed from exact evidence and standard gates across two
+distinct eligible deployments and two distinct routes, with owner-reviewed
+diversity and any technical limitations. Definitive scientific FAIL is valid
+release evidence. Qualification grants and private holds remain unchanged.
+
+Local lane-aware execution can select a trusted frozen candidate explicitly.
+
+The v1.6.0 SPEC §11.2 continuity provision is historical and does not transfer
+to this candidate. The available prior `/4` qualification recorded no
+ordinary-origin Baselines or authentic `/4` Advanced executions. Owner
+release approval and separate publication authority remain outstanding.
+
 ## Software verification
 
 From a prepared source tree (standard library only):

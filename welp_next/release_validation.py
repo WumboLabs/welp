@@ -98,6 +98,9 @@ def validate_section(campaign_root, section, *, baseline_replay_root=None):
         advanced = section in policy.ADVANCED_GATE_SECTIONS.values()
         profile = config.get('profile') or {}
         v4 = (profile.get('framework') or {}).get('methodology') == policy.METHODOLOGY_M4
+        if section != 'baseline' and (policy.is_text_core(profile)
+                                      or config.get('methodology') == policy.METHODOLOGY_TEXT):
+            raise policy.CheckError('validation: Text Core cannot authorize Advanced or Agentic evidence')
         if section != 'baseline' and (v4 or config.get('methodology') == policy.METHODOLOGY_M4):
             if not (advanced and v4 and policy.ordinary_core_run(config)):
                 raise policy.CheckError('validation: Advanced requires ordinary /4 evidence')
@@ -123,10 +126,10 @@ def validate_section(campaign_root, section, *, baseline_replay_root=None):
     fixture_path = target / 'fixture.json'
     core_fixture = (section == 'baseline' and fixture_path.exists()
                     and _read(fixture_path).get('fixture_id') in (
-                        'welp-model-baseline-3', 'welp-model-baseline-4'))
+                        'welp-model-baseline-3', 'welp-model-baseline-4', 'welp-model-baseline-text-1'))
     if section == 'baseline' and run_json.exists() and (
-            config.get('methodology') in policy.VERSIONED_CORE_METHODS
-            or policy.is_versioned_core(config.get('profile') or {})
+            config.get('methodology') in (*policy.VERSIONED_CORE_METHODS, policy.METHODOLOGY_TEXT)
+            or policy.is_pinned_baseline(config.get('profile') or {})
             or core_fixture):
         # The shared verifier reconstructs every full scientific record and
         # checks the sealed receipt and summary; never replay it a second time.
@@ -318,7 +321,7 @@ def _evaluation_from_record(record):
              if r['section'] in ADVANCEMENT_SECTIONS and r.get('advancement_gate')]
     if not (baseline and baseline.get('verified')):
         return None
-    if baseline.get('methodology') in policy.VERSIONED_CORE_METHODS:
+    if baseline.get('methodology') in (*policy.VERSIONED_CORE_METHODS, policy.METHODOLOGY_TEXT):
         return None
     return {
         'campaign': record['campaign'],
@@ -382,6 +385,8 @@ def _qualified_run(target, accepted):
                            f'{target}: accepted manifest mismatch')
     config = _read(target / 'run.json')
     profile = config['profile']
+    _require_qualification(not policy.is_text_core(profile),
+                           f'{target}: Text Core cannot supply canonical release qualification')
     _require_qualification(policy.is_core_real_baseline(profile)
                            and config['profile_revision'] == accepted['profile_revision']
                            == policy.digest(profile),
@@ -487,7 +492,7 @@ def _qualified_baseline(root, accepted):
             performance[uid] = {key: score[key] for key in ('outcome', 'attempt_id', 'reason')}
         else:
             outcomes[score['outcome']] += 1
-    return {**{key: evidence[key] for key in (
+    result = {**{key: evidence[key] for key in (
                 'campaign_id', 'campaign_root', 'manifest_sha256', 'profile_revision',
                 'methodology', 'fixture_sha256')},
             'artifact_sha256': config['profile']['model']['artifact']['sha256'],
@@ -496,18 +501,18 @@ def _qualified_baseline(root, accepted):
             'witness_sha256': witness, 'witness_definition_sha256': decision['decisions']['definition_sha256'],
             'witness_decisions': {key: value['decision'] for key, value in decisions.items()},
             'supplemental_coding': limitations}
+    return result, method == policy.METHODOLOGY_M4 and policy.ordinary_core_run(config)
 
 
 def _qualified_advanced(root, section, accepted, baselines):
     target = root / 'sections' / section
     config = _qualified_run(target, accepted)
-    _require_qualification(config['profile']['framework']['methodology'] == policy.METHODOLOGY_M3,
-                           f'{root}: /4 Advanced evidence is not permitted')
+    method = config['profile']['framework']['methodology']
     gate = config['gate']
     origin = _qualification_path(gate['baseline']['campaign_root'])
     _require_qualification(origin in baselines, f'{root}: Advanced source is outside the cohort')
     baseline, replay_root = baselines[origin]
-    _require_qualification(baseline['methodology'] == policy.METHODOLOGY_M3,
+    _require_qualification(method == baseline['methodology'],
                            f'{root}: Advanced source methodology mismatch')
     kind = next(key for key, name in policy.ADVANCED_GATE_SECTIONS.items() if name == section)
     _require_qualification(
@@ -525,6 +530,8 @@ def _qualified_advanced(root, section, accepted, baselines):
                                == accepted['implementation'][tree],
                                f'{root}: original Advanced {tree} identity mismatch')
         implementation[tree] = digest
+    # The shared section verifier checks the exact /4 target fixture, reconstructs
+    # the ordinary ADVANCE gate, and validates saved authority and admission.
     result = validate_section(root, section, baseline_replay_root=replay_root)
     _require_qualification(result['verified'] and result['units_replayed'] == len(config['unit_ids']) > 0,
                            f'{root}/{section}: missing or invalid Advanced execution')
@@ -554,19 +561,19 @@ def core_release_readiness(record_path):
                                and record['decision'] == 'HUMAN_ACCEPTED',
                                'recognized owner-reviewed Core qualification record required')
         baselines = {}
+        ordinary_baselines = 0
         artifacts = set()
         for row in record['baselines']:
             root = _qualification_path(row['campaign_root'])
             _require_qualification(root not in baselines, 'duplicate Baseline campaign')
-            baseline = _qualified_baseline(root, row)
+            baseline, ordinary = _qualified_baseline(root, row)
+            ordinary_baselines += ordinary
             artifact = baseline['artifact_sha256']
             _require_qualification(artifact not in artifacts, 'duplicate Baseline model artifact')
             artifacts.add(artifact)
             baselines[root] = (baseline, _qualification_path(row['replay_root']))
         methods = {row['methodology'] for row, _ in baselines.values()}
         _require_qualification(len(methods) <= 1, 'mixed Baseline methodologies are not permitted')
-        _require_qualification(policy.METHODOLOGY_M4 not in methods or not record['advanced'],
-                               '/4 Advanced evidence is not permitted')
         advanced = {}
         for row in record['advanced']:
             root = _qualification_path(row['campaign_root'])
@@ -580,10 +587,13 @@ def core_release_readiness(record_path):
         raise policy.CheckError(f'release.qualification: invalid record or missing evidence: {exc}') from exc
     sources = {row['baseline_manifest_sha256'] for row in advanced.values()}
     routes = {row['section'] for row in advanced.values()}
+    v4 = policy.METHODOLOGY_M4 in methods
     return {'qualification_sha256': policy.file_sha(record_path),
             'ready': len(baselines) >= 3 and len(sources) >= 2 and len(routes) >= 2,
             'baseline_coverage': {'required': 3, 'verified': len(baselines)},
             'witness_coverage': {'required': 3, 'verified': len(baselines)},
+            # Ordinary origin is enforced per Advanced source by validate_section.
+            **({'ordinary_baseline_coverage': {'verified': ordinary_baselines}} if v4 else {}),
             'advanced_coverage': {'required_deployments': 2, 'verified_deployments': len(sources),
                                   'required_routes': 2, 'verified_routes': sorted(routes)},
             'baselines': [row for row, _ in baselines.values()], 'advanced': list(advanced.values())}

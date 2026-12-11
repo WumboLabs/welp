@@ -770,7 +770,8 @@ def load_fixture(profile: dict, *, legacy_quality_order: bool = False) -> dict:
             f"pin, got {(profile.get('framework') or {}).get('methodology')!r}")
     policy.require_core_qualification(profile, core_baseline=True)
     methodology = profile["framework"]["methodology"]
-    is_m4 = methodology == policy.METHODOLOGY_M4
+    is_text = policy.is_text_core(profile)
+    is_m4 = methodology == policy.METHODOLOGY_M4 or is_text
     is_m3 = methodology == policy.METHODOLOGY_M3
     if (is_m3 or is_m4) and legacy_quality_order:
         raise policy.CheckError("load_fixture: legacy quality order is only available for /2")
@@ -786,12 +787,12 @@ def load_fixture(profile: dict, *, legacy_quality_order: bool = False) -> dict:
     if is_m4:
         sections = _core_contract_tasks_v4(sections)
     _validate_inventory(sections)
-    return {
+    fixture = {
         "fixture_id": ("welp-model-baseline-4" if is_m4 else
                        "welp-model-baseline-3" if is_m3 else FIXTURE_ID),
         "version": "4.0.0" if is_m4 else "3.0.0" if is_m3 else FIXTURE_VERSION,
         "framework": FRAMEWORK,
-        "methodology": methodology,
+        "methodology": policy.METHODOLOGY_M4 if is_text else methodology,
         "status": ("FROZEN BEFORE SOFTWARE_TEST QUALIFICATION" if is_m3 or is_m4
                    else f"FROZEN BEFORE OUTPUTS {FROZEN_BEFORE_OUTPUTS}"),
         "totals": {"tasks": TOTAL_TASKS, "measurements": TOTAL_MEASUREMENTS},
@@ -799,6 +800,24 @@ def load_fixture(profile: dict, *, legacy_quality_order: bool = False) -> dict:
                        for name in CATEGORIES},
         "tasks": sections,
     }
+    if not is_text:
+        return fixture
+    if policy.digest(fixture) != policy.PROSPECTIVE_CORE_FIXTURE_SHA256:
+        raise policy.CheckError("fixture inventory: Text parent /4 digest mismatch")
+    fixture = {
+        **fixture,
+        "fixture_id": "welp-model-baseline-text-1",
+        "version": "1.0.0",
+        "methodology": policy.METHODOLOGY_TEXT,
+        "parent_fixture_sha256": policy.PROSPECTIVE_CORE_FIXTURE_SHA256,
+        "status": "PROPOSED DESIGN ONLY",
+        "totals": {"tasks": 60, "measurements": 65},
+        "categories": {**fixture["categories"], "tool_use": 2},
+        "tasks": [task for task in sections if task["id"] != "tool-recovery-01"],
+    }
+    if policy.digest(fixture) != policy.TEXT_CORE_FIXTURE_SHA256:
+        raise policy.CheckError("fixture inventory: Text projection digest mismatch")
+    return fixture
 
 
 def _validate_inventory(tasks: list) -> None:
@@ -861,7 +880,7 @@ def _scorer(name):
 # Preparation (context construction) and its offline validation
 
 
-def prepare_task(profile: dict, task: dict) -> tuple[dict, dict | None]:
+def prepare_task(profile: dict, task: dict, *, client=None) -> tuple[dict, dict | None]:
     """Prepare one task for execution.
 
     Non-context tasks are returned unchanged with ``None`` evidence —
@@ -878,11 +897,11 @@ def prepare_task(profile: dict, task: dict) -> tuple[dict, dict | None]:
     checkpoint = task["context_checkpoint"]
     seed = task["seed"]
     if family == "family_a":
-        measure, meta = context_prep.measure_factory_controlled(profile, task["messages"])
+        measure, meta = context_prep.measure_factory_controlled(profile, task["messages"], client)
     else:
         documents = context_multidocument._load_fixture()["construction"]["documents"]
         markers = {d["id"]: d["offset_marker"] for d in documents}
-        measure, meta = context_prep.measure_factory(profile, task["messages"], markers)
+        measure, meta = context_prep.measure_factory(profile, task["messages"], markers, client)
     result = context_prep.construct_context_unit(family, checkpoint, seed, measure)
     prepared = {**task,
                 "messages": [dict(task["messages"][0]),

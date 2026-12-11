@@ -13,6 +13,7 @@ stays in :mod:`welp_next.scoring`.
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import signal
@@ -328,6 +329,10 @@ def m2_split(fixture, profile):
 
 
 def plan(profile, part=None):
+    return _plan(profile, part)[0]
+
+
+def _plan(profile, part):
     profile = preflight.core_profile(profile)
     checks = preflight.offline(profile, core_baseline=True)
     resolved = resolve_part(profile, part)
@@ -341,11 +346,18 @@ def plan(profile, part=None):
                   'scope': M2_SCOPE if m2 else M1_SCOPE,
                   'unit_ids': [t['id'] for t in fixture['tasks']],
                   'sampling': profile['sampling'], 'budgets': profile['budgets'], 'preflight': checks}
-    if policy.is_versioned_core(profile):
+    if policy.is_pinned_baseline(profile):
         plan_value['fixture_sha256'] = policy.digest(fixture)
+    if policy.is_live_text(profile):
+        dispatches = text_dispatch_inventory(profile, tasks=fixture['tasks'])
+        plan_value.update(dispatch_inventory=dispatches,
+                          dispatch_inventory_sha256=policy.digest(dispatches),
+                          admission_metadata_requests=policy.text_admission_metadata_count(profile))
     if m2:
         applicable, excluded = m2_split(fixture, profile)
         policy.baseline_coverage(fixture, {}, profile)
+        if policy.is_text_core(profile):
+            _require_full_coverage(profile, fixture, excluded)
         plan_value['inventory_ids'] = plan_value['unit_ids']
         plan_value['unit_ids'] = [task['id'] for task in applicable]
         plan_value['coverage'] = {
@@ -366,7 +378,7 @@ def plan(profile, part=None):
             for t in applicable]
         plan_value['excluded_units'] = [
             {'unit_id': uid, 'reason': reason} for uid, reason in sorted(excluded.items())]
-    return plan_value
+    return plan_value, fixture, m2
 
 
 def _require_full_coverage(profile, fixture, excluded):
@@ -401,7 +413,7 @@ def validate_core_run(config, fixture):
     profile = config['profile']
     policy.require_core_qualification(profile, core_baseline=True)
     methodology = profile['framework']['methodology']
-    if (not policy.is_versioned_core(profile)
+    if (not policy.is_pinned_baseline(profile)
             or config.get('methodology') != methodology
             or config.get('framework') != profile['framework']
             or config.get('profile_revision') != policy.digest(profile)
@@ -410,7 +422,16 @@ def validate_core_run(config, fixture):
             or config.get('admission_version') != policy.ADMISSION_VERSION):
         raise policy.CheckError('qualification.run: methodology, profile or software binding mismatch')
     fixture_sha = config.get('fixture_sha256')
-    if (policy.digest(fixture) != fixture_sha or fixture != baseline.load_fixture(profile)
+    if policy.is_text_core(profile):
+        policy.validate_profile(profile, core_baseline=True)
+        if (fixture_sha != policy.TEXT_CORE_FIXTURE_SHA256 or policy.digest(fixture) != fixture_sha
+                or config.get('unit_ids') != [task['id'] for task in fixture['tasks']]
+                or config.get('excluded_units') != {}):
+            raise policy.CheckError('qualification.fixture: differs from the pinned Text Core full plan')
+        if not policy.is_live_text(profile) and ('core_baseline_activation' in config or
+                'campaign_record' in (config.get('execution_provenance') or {})):
+            raise policy.CheckError('qualification.authorization: Text Core has no live grant')
+    elif (policy.digest(fixture) != fixture_sha or fixture != baseline.load_fixture(profile)
             or (methodology == policy.METHODOLOGY_M4
                 and fixture_sha != policy.PROSPECTIVE_CORE_FIXTURE_SHA256)):
         raise policy.CheckError(f'qualification.fixture: differs from pinned {methodology} inventory')
@@ -427,13 +448,13 @@ def validate_core_run(config, fixture):
             or (policy.ordinary_core_run(config)
                 and config['core_baseline_activation']['grant'] != capture['campaign_record'])):
         raise policy.CheckError('qualification.run: authorization route does not match captured provenance')
-    if methodology == policy.METHODOLOGY_M4 and policy.is_core_real_baseline(profile):
-        verify_prospective_grant(config['core_baseline_activation'], capture)
+    if policy.is_live_text(profile) or (methodology == policy.METHODOLOGY_M4 and policy.is_core_real_baseline(profile)):
+        verify_prospective_grant(config['core_baseline_activation'], capture, profile=profile)
     verify_core_inventory(capture.get('observed_inventory') or {}, observed_inventory())
 
 
-def verify_prospective_grant(activation, capture):
-    """Bind a /4 authorization to the measured implementation and campaign."""
+def verify_prospective_grant(activation, capture, *, profile=None):
+    """Bind a prospective authorization to the measured implementation and campaign."""
     grant = activation['grant']
     observed = capture.get('observed_inventory') or {}
     ordinary = policy.ordinary_core_receipt(activation)
@@ -444,7 +465,28 @@ def verify_prospective_grant(activation, capture):
             or (grant != capture.get('campaign_record') if ordinary
                 else policy.digest(capture.get('campaign_record')) != grant['campaign_record_sha256'])):
         raise policy.CoreBaselineAuthorizationError(
-            'core_baseline.authorization: /4 implementation or campaign provenance mismatch')
+            'core_baseline.authorization: prospective implementation or campaign provenance mismatch')
+    if profile is not None and policy.is_live_text(profile):
+        if grant['core_authorization']['dispatch_inventory_sha256'] != policy.digest(text_dispatch_inventory(profile)):
+            raise policy.CoreBaselineAuthorizationError('text_core.authorization: changed dispatch inventory')
+        policy.require_text_resource(profile, grant)
+
+
+def text_dispatch_inventory(profile, *, tasks=None):
+    """The ordered, precommitted 66-slot ledger; request bytes remain attempt evidence."""
+    if tasks is None:
+        from . import baseline
+        tasks = baseline.load_fixture(profile)["tasks"]
+    inventory = []
+    for task in tasks:
+        budget = policy.task_budget(profile, task)
+        limits = {key: budget[key] for key in ('max_tokens', 'timeout_seconds')}
+        inventory.append({'unit_id': task['id'],
+                          'exchanges': max(_repetitions(task), len(_followups(task)) + 1),
+                          'stream': wants_streaming(profile, task), **limits})
+    if len(inventory) != 60 or sum(row['exchanges'] for row in inventory) != 66:
+        raise policy.CoreBaselineAuthorizationError('text_core.authorization: invalid dispatch inventory')
+    return inventory
 
 
 def verify_core_inventory(saved, current):
@@ -462,9 +504,12 @@ def verify_core_inventory(saved, current):
 
 
 
-def initialize(profile, section, part=None):
+def initialize(profile, section, part=None, *, inventory=None):
     resolved = resolve_part(profile, part)
-    fixture, m2 = load_inventory(profile)
+    fixture, m2 = load_inventory(profile) if inventory is None else inventory
+    text = policy.is_text_core(profile)
+    if text and section.resolve() != store.section_path(profile['campaign_root']).resolve():
+        raise policy.CheckError('recovery.campaign_root: Text Core must use its recorded Baseline section')
     activation = (policy.require_core_baseline_activation(profile)
                   if policy.is_core_real_baseline(profile) else None)
     excluded = {}
@@ -484,7 +529,7 @@ def initialize(profile, section, part=None):
     config['admission_version'] = policy.ADMISSION_VERSION
     if m2:
         config['excluded_units'] = excluded
-    qualification = policy.is_versioned_core(profile)
+    qualification = policy.is_pinned_baseline(profile)
     if qualification:
         config['methodology'] = profile['framework']['methodology']
     section.mkdir(parents=True, exist_ok=True)
@@ -501,7 +546,11 @@ def initialize(profile, section, part=None):
         if saved.get('part', default_part) != config['part']:
             raise policy.CheckError('recovery.part: changed; use a new authorized campaign, not resume')
         if qualification:
+            if text and config['profile_revision'] != saved['profile_revision']:
+                raise policy.CheckError('recovery.profile: Text Core profile revision changed')
             validate_core_run(saved, store.read_json(section / 'fixture.json'))
+            if policy.is_live_text(profile) and activation['sha256'] != saved['core_baseline_activation']['sha256']:
+                raise policy.CoreBaselineAuthorizationError('text_core.authorization: changed resume authority')
             if activation is not None and config['methodology'] == policy.METHODOLOGY_M4:
                 if config['profile_revision'] != saved['profile_revision']:
                     raise policy.CheckError('recovery.profile: /4 profile revision changed')
@@ -536,8 +585,8 @@ def initialize(profile, section, part=None):
                 or (policy.ordinary_core_run(config)
                     and activation['grant'] != config['execution_provenance']['campaign_record'])):
             raise policy.CoreBaselineAuthorizationError('core_baseline.authorization: changed during initialization')
-        if config['methodology'] == policy.METHODOLOGY_M4:
-            verify_prospective_grant(activation, config['execution_provenance'])
+        if config['methodology'] == policy.METHODOLOGY_M4 or policy.is_live_text(profile):
+            verify_prospective_grant(activation, config['execution_provenance'], profile=profile)
     if qualification and not all(config['execution_provenance']['observed_inventory'][tree]['complete']
                                  for tree in ('source', 'fixtures')):
         raise policy.CheckError('qualification.implementation: incomplete observed inventory')
@@ -600,7 +649,10 @@ def request_body(profile, task):
         # absent) in the timings and are never labeled cold/warm.
         body['cache_prompt'] = False
     controls = profile['reasoning']['controls']
-    return {**body, **controls}
+    body.update(controls)
+    if policy.is_text_core(profile):
+        policy.require_text_request(body)
+    return body
 
 
 # ---------------------------------------------------------------------------
@@ -645,17 +697,58 @@ def assess_response(task, raw, *, error=None, timed_out=False, m2=False, envelop
         return scoring.invalid_score(f'malformed response/scorer: {exc}'), False
 
 
+def _text_tool_protocol(value):
+    """Recognize native protocol structure; never parse assistant text as JSON."""
+    if isinstance(value, dict):
+        role = value.get('role')
+        finish = value.get('finish_reason')
+        kind = value.get('type')
+        return (not policy.TEXT_TOOL_FIELDS.isdisjoint(value)
+                or role in ('tool', 'function')
+                or finish in ('tool_calls', 'tool_call', 'function_call')
+                or (isinstance(kind, str) and any(
+                    part in ('tool_use', 'tool_result', 'tool_call', 'tool_calls', 'function_call',
+                             'function_call_output', 'function_call_arguments')
+                    for part in kind.split('.')))
+                or any(_text_tool_protocol(item) for item in value.values()))
+    return isinstance(value, list) and any(_text_tool_protocol(item) for item in value)
+
+
+def _text_exchange_defect(recon, error, *, needs_history, authentic=False):
+    if recon['native_tool_protocol']:
+        return 'text_core.response: native tool protocol is not admissible'
+    if authentic and error and not error.startswith('client deadline:'):
+        return 'text_core.transport: ' + error
+    if not error:
+        if recon['streaming'] and not recon['complete']:
+            return 'text_core.streaming: expected complete SSE response'
+        if authentic and recon['streaming']:
+            usage = recon['usage']
+            native = recon.get('native_timings') or {}
+            if (not isinstance(usage, dict) or any(type(usage.get(key)) is not int
+                    or usage[key] <= 0 for key in ('prompt_tokens', 'completion_tokens'))
+                    or any(not _is_number(native.get(key)) or not math.isfinite(native[key])
+                           or native[key] < 0 for key in ('prompt_per_second', 'predicted_per_second'))):
+                return 'text_core.streaming: missing native usage or timing'
+        if needs_history:
+            assistant = _assistant_message(recon['envelope'])
+            if assistant is None or not isinstance(assistant.get('content'), str):
+                return 'text_core.history: followup requires the actual assistant text'
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Deterministic response reconstruction (execute and offline report share this)
 
 
-def reconstruct_response(raw, streaming=False):
+def reconstruct_response(raw, streaming=False, *, text_only=False):
     """Pure decoder over ORIGINAL bytes; no I/O, no clocks, no profile.
 
     streaming=False: the raw body is one JSON envelope (or None when
     unparseable). streaming=True: raw is the SSE wire byte stream; the
     reconstructed envelope is assembled exactly like the OpenAI nonstream
     shape (content deltas joined; tool_call deltas assembled by index).
+    Text-only decoding records forbidden protocol without assembling native calls.
     """
     raw = bytes(raw)
     recon = {'streaming': bool(streaming), 'raw_sha256': hashlib.sha256(raw).hexdigest()}
@@ -664,6 +757,8 @@ def reconstruct_response(raw, streaming=False):
             envelope = json.loads(raw)
         except (ValueError, TypeError):
             envelope = None
+        if text_only:
+            recon['native_tool_protocol'] = _text_tool_protocol(envelope)
         finish = usage = native = None
         if isinstance(envelope, dict):
             choices = envelope.get('choices')
@@ -680,19 +775,31 @@ def reconstruct_response(raw, streaming=False):
         return recon
     frames = []
     complete = False
+    malformed = False
     for line in raw.splitlines():
         if not line.startswith(b'data:'):
             continue
         payload = line[5:].strip()
+        if complete and text_only:
+            malformed = True
+            break
         if payload == b'[DONE]':
             complete = True
+            if text_only:
+                continue
             break
         try:
             frame = json.loads(payload)
         except ValueError:
+            malformed = True
             continue
         if isinstance(frame, dict):
             frames.append(frame)
+        elif text_only:
+            malformed = True
+    if text_only:
+        recon['native_tool_protocol'] = any(_text_tool_protocol(frame) for frame in frames)
+        complete = complete and not malformed
     content = []
     reasoning_content = []
     reasoning = []
@@ -730,7 +837,7 @@ def reconstruct_response(raw, streaming=False):
             if isinstance(value, str) and value:
                 parts.append(value)
                 has_reasoning = True
-        for call in delta.get('tool_calls') or []:
+        for call in (() if text_only else delta.get('tool_calls') or []):
             has_tool = True
             index = call.get('index') if isinstance(call.get('index'), int) else 0
             slot = tools.setdefault(index, {
@@ -783,6 +890,7 @@ def _http_exchange(profile, body, timeout_seconds):
     started_at = now()
     started_clock = time.monotonic()
     streaming = bool(body.get('stream'))
+    text_only = policy.is_text_core(profile)
     raw = bytearray()
     streamed = bytearray()
     status = None
@@ -829,7 +937,7 @@ def _http_exchange(profile, body, timeout_seconds):
                     first_byte = time.monotonic() - started_clock
                 if streaming:
                     streamed.extend(chunk)
-                    recon = reconstruct_response(bytes(streamed), streaming=True)
+                    recon = reconstruct_response(bytes(streamed), streaming=True, text_only=text_only)
                     if ttft is None and (recon['has_content_delta']
                                          or recon['has_reasoning_delta']
                                          or recon['has_tool_delta']):
@@ -1105,17 +1213,26 @@ def _prepare_failure(profile, task, path, revision, admission, budget, exc):
 
 
 def execute(profile, task, path, revision, admission, preprepared=None):
+    text_only = policy.is_text_core(profile)
+    live_text = policy.is_live_text(profile)
     core_real = policy.is_core_real_baseline(profile)
     core_route = False
-    if core_real or profile['framework']['methodology'] == policy.METHODOLOGY_M4:
+    if core_real or text_only or profile['framework']['methodology'] == policy.METHODOLOGY_M4:
         target = path.parents[2]
         scope = target.name
         scopes = (('baseline', *policy.ADVANCED_GATE_SECTIONS.values())
-                  if core_real else ('baseline',))
+                  if core_real and not live_text else ('baseline',))
         core_route = (scope in scopes
                       and path.parent.name == task['id'] and path.parent.parent.name == 'evidence'
                       and target.resolve() == (Path(profile['campaign_root']) / 'sections' / scope).resolve())
     policy.require_core_qualification(profile, core_baseline=core_route)
+    if text_only and (
+            revision != policy.digest(profile)
+            or admission.get('profile_revision') != revision
+            or admission.get('evidence_kind') != profile['evidence_kind']
+            or admission.get('methodology') != policy.METHODOLOGY_TEXT
+            or admission.get('ok') is not True):
+        raise policy.CheckError('text_core.authorization: expected bound Text admission')
     binding = {}
     if core_real:
         activation_key = policy.core_activation_key(scope)
@@ -1129,7 +1246,7 @@ def execute(profile, task, path, revision, admission, preprepared=None):
                     and activation['grant'] != (config.get('execution_provenance') or {}).get('campaign_record'))
                 or revision != policy.digest(profile)):
             raise policy.CoreBaselineAuthorizationError(f'{scope}.authorization: missing bound admission')
-        if v4:
+        if v4 or live_text:
             policy.recorded_profile(config, {'profile': profile, 'profile_revision': revision,
                                              'preflight': admission})
         binding = {activation_key + '_sha256': activation['sha256']}
@@ -1141,8 +1258,8 @@ def execute(profile, task, path, revision, admission, preprepared=None):
             return policy.require_core_advanced_activation(profile, scope, gate_sha256, expected=expected)
 
         check_grant()
-        if profile['framework']['methodology'] == policy.METHODOLOGY_M4:
-            verify_prospective_grant(activation, dispatch_provenance(profile))
+        if profile['framework']['methodology'] == policy.METHODOLOGY_M4 or live_text:
+            verify_prospective_grant(activation, dispatch_provenance(profile), profile=profile)
     m2 = policy.is_full_baseline(profile)
     started = now()
     budget = policy.task_budget(profile, task)
@@ -1218,10 +1335,21 @@ def execute(profile, task, path, revision, admission, preprepared=None):
                 store.generation_intent(path, body, authorization=intent_grant, section=scope)
             # Revocation during the durable write must not result in a send.
             check_grant()
+            if live_text:
+                expires = datetime.fromisoformat(fresh['grant']['core_authorization']['expires_utc'])
+                if (expires - datetime.now(timezone.utc)).total_seconds() <= budget['timeout_seconds']:
+                    raise policy.CoreBaselineAuthorizationError('text_core.authorization: dispatch cannot fit grant window')
+                store.put_json(path / f'generation-{step:04d}-dispatch.json', {
+                    'request_sha256': policy.digest(body), 'core_baseline_activation_sha256': fresh['sha256']})
+                check_grant()
         else:
             store.generation_intent(path, body)
         exchange = _http_exchange(profile, body, budget['timeout_seconds'])
-        recon = reconstruct_response(exchange['raw'], streaming=exchange['streaming'])
+        recon = reconstruct_response(exchange['raw'], streaming=exchange['streaming'],
+                                     text_only=text_only)
+        text_defect = (_text_exchange_defect(recon, exchange['error'],
+                                             needs_history=step <= len(followups), authentic=live_text)
+                       if text_only else None)
         envelope = recon['envelope']
         usage = recon['usage']
         timings = _timings(exchange, usage, _usage_source(exchange, usage),
@@ -1234,7 +1362,8 @@ def execute(profile, task, path, revision, admission, preprepared=None):
             'client_deadline_exhausted': exchange['timed_out'], 'timings': timings}
         assistant = _assistant_message(envelope)
         if followups:
-            more = step <= len(followups) and assistant is not None
+            more = (step <= len(followups) and assistant is not None
+                    and not (text_only and exchange['error']))
         elif repetitions > 1:
             more = step < repetitions
         elif tools:
@@ -1246,16 +1375,15 @@ def execute(profile, task, path, revision, admission, preprepared=None):
         else:
             more = False
         fatal_stop = _fatal_condition(exchange['raw'], exchange['error'], envelope)
-        if fatal_stop:
-            # An immediate fatal device/host condition (HTTP error text or an
-            # HTTP-200 error envelope, including a preserved SSE error frame)
-            # ends the attempt before any later repeat or followup; the
-            # finalized HOST invalid plus the section safety stop persist it.
+        if fatal_stop or text_defect:
+            # Never continue after a fatal device/host condition or a
+            # Text protocol violation. Retain the original terminal exchange
+            # and reconstruct the same safety/technical disposition offline.
             more = False
         if repetitions > 1:
             repeat_records.append({'repeat': step, 'envelope': envelope,
                                    'raw_sha256': recon['raw_sha256'], 'timings': timings})
-        if tools and assistant is not None and executor is not None and not fatal_stop:
+        if tools and assistant is not None and executor is not None and not (fatal_stop or text_defect):
             # Advance the frozen simulator BEFORE any evidence file is named:
             # an executor defect, a native-protocol violation, or the frozen
             # call bound terminates the attempt HERE, and a terminal exchange
@@ -1333,7 +1461,8 @@ def execute(profile, task, path, revision, admission, preprepared=None):
         if unexecuted_requests:
             receipt['unexecuted_requests'] = unexecuted_requests
         store.put_json(path / 'tool-events.json', receipt)
-    if m2 and 'sandbox' in (prepared.get('requires') or []):
+    if (m2 and 'sandbox' in (prepared.get('requires') or [])
+            and not (text_only and (text_defect or fatal_stop))):
         record, submission_sha = _sandbox_record(prepared, recon['envelope'], budget)
         scored = {**(scored if isinstance(scored, dict) else {}), 'sandbox_execution': record}
         store.put_json(path / 'sandbox-execution.json', {
@@ -1360,6 +1489,8 @@ def execute(profile, task, path, revision, admission, preprepared=None):
         conditions['tool_integration_error'] = f'tool simulator: {tool_failure}'
         score = scoring.invalid_score(conditions['tool_integration_error'])
         fatal = False
+    elif text_defect and not fatal_stop:
+        score, fatal = scoring.invalid_score(text_defect), False
     else:
         score, fatal = assess_response(task, exchange['raw'], error=exchange['error'],
                                        timed_out=exchange['timed_out'], m2=m2, envelope=scored)
@@ -1587,6 +1718,94 @@ def _validate_sandbox_record(prepared, recon, saved):
     return record
 
 
+def _text_intent_count(path, limit):
+    names = {p.name for p in path.glob('generation-*-intent.json')}
+    count = len(names)
+    if (not 0 < count <= limit
+            or names != {f'generation-{index:04d}-intent.json' for index in range(1, count + 1)}
+            or (path / 'tool-events.json').exists()):
+        raise policy.CheckError('replay.authorization: unexpected Text dispatch or native tool evidence')
+    return count
+
+
+def _verify_text_intent(path, index, body):
+    intent = store.read_json(path / f'generation-{index:04d}-intent.json')
+    if (not isinstance(intent, dict) or intent.keys() != {'request', 'epoch', 'accounting'}
+            or intent['request'] != body or not _is_number(intent['epoch'])
+            or not 0 <= intent['epoch'] < math.inf
+            or intent['accounting'] != policy.ATTEMPT_ACCOUNTING):
+        raise policy.CheckError('replay.authorization: changed Text SOFTWARE_TEST dispatch intent')
+
+
+def _verify_text_attempt_files(profile, task, path, exchanges, *, sandboxed, repeated, streaming):
+    files = {f'generation-{ex["index"]:04d}-intent.json' for ex in exchanges}
+    if policy.is_live_text(profile):
+        files.update(f'generation-{ex["index"]:04d}-dispatch.json' for ex in exchanges)
+    files.update(('attempt.json', 'score.json', 'started.json', 'trial-boundary.json', 'preparation.json'))
+    members = ('request.json', 'response.raw', 'conditions.json')
+    if streaming:
+        members += ('reconstruction.json',)
+    for exchange in exchanges:
+        files.update(exchange['prefix'] + name for name in members)
+    if sandboxed:
+        files.add('sandbox-execution.json')
+    if repeated:
+        files.add('repetitions.json')
+    if task['category'] == 'performance' and (profile.get('deployment') or {}).get('observation') is not None:
+        files.update(observation.NAMES)
+    if {member.name for member in path.iterdir()} != files:
+        raise policy.CheckError('replay.evidence: missing or unexpected Text attempt evidence')
+
+
+def validate_abandoned_text_attempt(profile, task, path, activation=None):
+    """Bind interrupted dispatch intent without assuming it received a reply."""
+    from . import baseline
+    path = Path(path)
+    identity = {'unit_id': task['id'], 'attempt_id': path.name,
+                'profile_revision': policy.digest(profile)}
+    started = store.read_json(path / 'started.json')
+    saved = store.read_json(path / 'preparation.json')
+    if any(not isinstance(record, dict) or any(record.get(key) != value for key, value in identity.items())
+           for record in (started, saved)):
+        raise policy.CheckError('replay.authorization: abandoned Text attempt identity mismatch')
+    prepared = saved.get('prepared_task')
+    if not isinstance(prepared, dict) or saved.get('prepared_sha256') != policy.digest(prepared):
+        raise policy.CheckError('replay.preparation: abandoned Text attempt preparation mismatch')
+    baseline.validate_preparation(profile, task, prepared, saved.get('construction_evidence'))
+    followups = _followups(prepared)
+    repeats = _repetitions(prepared)
+    phase = 'repeat' if repeats > 1 else 'turn'
+    count = _text_intent_count(path, repeats if repeats > 1 else len(followups) + 1)
+    if policy.is_live_text(profile):
+        files = {'started.json', 'preparation.json', 'trial-boundary.json', 'generation-0001-intent.json'}
+        if count != 1 or set(p.name for p in path.iterdir()) != files:
+            raise policy.CheckError('text_core.recovery: a send or lost response cannot be excluded')
+        intent = store.read_json(path / 'generation-0001-intent.json')
+        if (not policy.valid_core_baseline_intent(profile, activation, intent)
+                or saved.get('core_baseline_activation_sha256') != activation['sha256']
+                or intent['request'] != request_body(profile, prepared)):
+            raise policy.CheckError('text_core.recovery: interrupted attempt changed authority or request')
+        return
+    messages = prepared['messages']
+    for index in range(1, count + 1):
+        body = request_body(profile, {**prepared, 'messages': messages})
+        _verify_text_intent(path, index, body)
+        if index == count:
+            break  # the last intent may not have been sent
+        prefix = f'{phase}-{index:02d}-'
+        if store.read_json(path / (prefix + 'request.json')) != body:
+            raise policy.CheckError('replay.request: changed abandoned Text exchange')
+        raw = _read_raw(path / (prefix + 'response.raw'))
+        recon = reconstruct_response(raw, streaming=body['stream'], text_only=True)
+        error = store.read_json(path / (prefix + 'conditions.json')).get('transport_error')
+        if (_text_exchange_defect(recon, error, needs_history=bool(followups))
+                or (followups and (error or _assistant_message(recon['envelope']) is None))
+                or _fatal_condition(raw, error, recon['envelope'])):
+            raise policy.CheckError('replay.exchanges: abandoned Text run continued after terminal response')
+        if followups:
+            messages = messages + [_assistant_message(recon['envelope']), followups[index - 1]]
+
+
 def replay_attempt(profile, task, path):
     """Reconstruct one committed attempt's score from ORIGINAL evidence only.
 
@@ -1609,7 +1828,8 @@ def replay_attempt(profile, task, path):
     path = Path(path)
     policy.require_core_qualification(profile, core_baseline=True)
     methodology = profile['framework']['methodology']
-    qualification = policy.is_versioned_core(profile)
+    text_only = policy.is_text_core(profile)
+    qualification = policy.is_pinned_baseline(profile)
     if qualification and (
             store.read_json(path / 'attempt.json').get('methodology') != methodology):
         raise policy.CheckError(f'replay.methodology: {methodology} attempt pin required')
@@ -1669,6 +1889,7 @@ def replay_attempt(profile, task, path):
             raise policy.CheckError(f'replay.{label}: identity mismatch')
 
     recons = []
+    text_defect = None
     for exchange in exchanges:
         if m2 and core_real:
             intent = store.read_json(path / f'generation-{exchange["index"]:04d}-intent.json')
@@ -1676,6 +1897,17 @@ def replay_attempt(profile, task, path):
                     or not policy.valid_core_baseline_intent(
                         profile, activation, intent, section=scope, gate_sha256=gate_sha256)):
                 raise policy.CheckError('replay.authorization: mismatched recorded dispatch intent')
+            if policy.is_live_text(profile):
+                dispatch = store.read_json(path / f'generation-{exchange["index"]:04d}-dispatch.json')
+                if dispatch != {'request_sha256': policy.digest(exchange['request']),
+                                'core_baseline_activation_sha256': activation['sha256']}:
+                    raise policy.CheckError('replay.authorization: mismatched Text dispatch boundary')
+        elif text_only:
+            _verify_text_intent(path, exchange['index'], exchange['request'])
+        if text_only:
+            request_path = path / (exchange['prefix'] + 'request.json')
+            if _read_raw(request_path) != policy.canonical(exchange['request']) + b'\n':
+                raise policy.CheckError('replay.request: changed Text request bytes')
         if bool(exchange['request'].get('stream')) != streaming:
             raise policy.CheckError(
                 f'replay.streaming: exchange {exchange["index"]} of {task["id"]} does '
@@ -1685,7 +1917,16 @@ def replay_attempt(profile, task, path):
             raise policy.CheckError(
                 f'replay.timings: exchange {exchange["index"]} of {task["id"]} '
                 'misattributes the transport mode')
-        recon = reconstruct_response(exchange['raw'], streaming=streaming)
+        recon = reconstruct_response(exchange['raw'], streaming=streaming, text_only=text_only)
+        if text_only:
+            error = exchange['conditions'].get('transport_error')
+            text_defect = _text_exchange_defect(recon, error,
+                                                needs_history=exchange['index'] <= len(followups),
+                                                authentic=policy.is_live_text(profile))
+            if not exchange['final'] and (
+                    text_defect or (followups and error)
+                    or _fatal_condition(exchange['raw'], error, recon['envelope'])):
+                raise policy.CheckError('replay.exchanges: continued after terminal Text protocol or safety failure')
         if streaming:
             if store.read_json(path / (exchange['prefix'] + 'reconstruction.json')) != recon:
                 raise policy.CheckError(
@@ -1742,7 +1983,9 @@ def replay_attempt(profile, task, path):
         # success-path attempt is still held to the pinned exchange count.
         stopped = _fatal_condition(root['raw'], root['conditions'].get('transport_error'),
                                    scored)
-        legitimate = stopped or (bool(followups) and _assistant_message(scored) is None)
+        legitimate = stopped or text_defect or (bool(followups) and (
+            _assistant_message(scored) is None
+            or (text_only and root['conditions'].get('transport_error'))))
         if len(exchanges) > expected_count or not legitimate:
             raise policy.CheckError(
                 f'replay.exchanges: unit {task["id"]} expected {expected_count} '
@@ -1767,6 +2010,11 @@ def replay_attempt(profile, task, path):
                     f'replay.request: exchange {exchange["index"]} of {task["id"]} does not '
                     'match the pinned profile/task render '
                     '(model/max_tokens/sampling/reasoning/tools/stream)')
+    if text_only:
+        stopped = _fatal_condition(root['raw'], root['conditions'].get('transport_error'), scored)
+        sandbox_required = sandbox_required and not (text_defect or stopped)
+        _verify_text_attempt_files(profile, task, path, exchanges, sandboxed=sandbox_required,
+                                   repeated=repetitions > 1, streaming=streaming)
     if repetitions > 1:
         saved = store.read_json(path / 'repetitions.json')
         check_binding(saved, 'repetitions')
@@ -1801,6 +2049,8 @@ def replay_attempt(profile, task, path):
         extras['sandbox_execution'] = _validate_sandbox_record(prepared, recons[-1], saved)
     if extras:
         scored = {**(scored if isinstance(scored, dict) else {}), **extras}
+    if text_defect and not _fatal_condition(root['raw'], root['conditions'].get('transport_error'), scored):
+        return scoring.invalid_score(text_defect), False
     score, fatal = assess_response(
         task, root['raw'], error=root['conditions'].get('transport_error'),
         timed_out=bool(root['conditions'].get('client_deadline_exhausted')),
@@ -1824,7 +2074,7 @@ def _prepreparation_valid(receipt, uid, revision):
             and receipt.get('prepared_sha256') == policy.digest(receipt['prepared_task']))
 
 
-def _preprepare_required_context(profile, section, tasks, pending, revision):
+def _preprepare_required_context(profile, section, tasks, pending, revision, *, live_text_rows=None):
     """Full-coverage precommitment: every required context construction passes
     native geometry validation BEFORE the first scored generation, so a
     failing construction can never surface only after earlier scored units.
@@ -1855,7 +2105,11 @@ def _preprepare_required_context(profile, section, tasks, pending, revision):
                     f'coverage.full: retained prepreparation receipt for {uid} at the '
                     'current profile revision is invalid; review the section evidence')
         if receipt is None:
-            prepared, evidence = baseline.prepare_task(profile, task)
+            if live_text_rows is None:
+                prepared, evidence = baseline.prepare_task(profile, task)
+            else:
+                row = live_text_rows[uid]
+                prepared, evidence = row['prepared'], row['evidence']
             baseline.validate_preparation(profile, task, prepared, evidence)
             _reject_preloaded_answers(prepared)
             receipt = {'unit_id': uid, 'profile_revision': revision,
@@ -1867,15 +2121,41 @@ def _preprepare_required_context(profile, section, tasks, pending, revision):
     return receipts
 
 
+def validate_live_text_progress(config, section, units, tasks):
+    """No replacement of an original trial, and at most one proven pre-send recovery."""
+    profile = config['profile']
+    activation = config['core_baseline_activation']
+    interrupted = None
+    pending_seen = False
+    for uid, rows in units.items():
+        complete = [row for row in rows if row['finalized']]
+        if (len(complete) > 1 or (complete and pending_seen)
+                or any(row['execution'] != 'VALID' for row in complete)):
+            raise policy.CheckError('text_core.recovery: technical stop, duplicate or out-of-order trial')
+        for row in rows:
+            if not row['finalized']:
+                if interrupted is not None or pending_seen:
+                    raise policy.CheckError('text_core.recovery: unexpected additional interruption')
+                validate_abandoned_text_attempt(profile, tasks[uid], Path(row['path']), activation)
+                interrupted = uid
+        pending_seen |= not complete
+    if store.preparation_failures(section):
+        raise policy.CheckError('text_core.recovery: a setup failure is not an authorized recovery')
+    return interrupted
+
+
 def run(profile, part=None):
     profile = preflight.core_profile(profile)
     policy.validate_profile(profile, core_baseline=True)
     core_real = policy.is_core_real_baseline(profile)
+    live_text = policy.is_live_text(profile)
     resolved = resolve_part(profile, part)
     campaign = Path(profile['campaign_root'])
     section = store.section_path(campaign)
+    inventory = None
     if not (section / 'manifest.json').exists():
-        plan(profile, resolved)  # reject bad routing/identity before creating even the writer lock
+        _, fixture, m2 = _plan(profile, resolved)
+        inventory = fixture, m2
     if core_real:
         policy.require_core_baseline_activation(profile)
     with store.locked(campaign):
@@ -1885,10 +2165,12 @@ def run(profile, part=None):
             saved = store.read_json(section / 'run.json')
             if not policy.compatible_profiles(saved['profile'], profile):
                 raise policy.CheckError('recovery.profile_revision: finalized run uses another profile')
-            if policy.is_versioned_core(profile):
+            if policy.is_text_core(profile) and policy.digest(profile) != saved['profile_revision']:
+                raise policy.CheckError('recovery.profile: Text Core profile revision changed')
+            if policy.is_pinned_baseline(profile):
                 validate_core_run(saved, store.read_json(section / 'fixture.json'))
             return status(campaign)
-        config = initialize(profile, section, resolved)
+        config = initialize(profile, section, resolved, inventory=inventory)
         _, units = store.inventory(section)
         if (section / 'safety-stop.json').exists() or policy.safety_stopped(units):
             raise policy.CheckError('safety.stop: no automatic retry; human safety review required')
@@ -1896,14 +2178,32 @@ def run(profile, part=None):
         if not pending:
             return status(campaign)
         fixture = store.read_json(section / 'fixture.json')
+        tasks = {t['id']: t for t in fixture['tasks']}
+        admission = None
+        if live_text:
+            recover = validate_live_text_progress(config, section, units, tasks)
+            previous = store.admission_records(section)
+            if previous:
+                journal = (section / 'units.jsonl')
+                recovered = journal.exists() and any(
+                    json.loads(line).get('event') == 'RECOVERING' for line in journal.read_bytes().splitlines())
+                if (len(previous) != 2 or previous[0].get('stage') != 'started'
+                        or previous[1].get('ok') is not True or recover is None or recovered):
+                    raise policy.CheckError('text_core.recovery: no authorized, confirmed pre-send interruption')
+                admission = previous[1]
+                policy.require_core_baseline_activation(profile, expected=admission['core_baseline_activation']['sha256'])
+                store.append_event(section, {'event': 'RECOVERING', 'unit_id': recover, 'at': now()})
         if core_real and policy.is_core_qualification(profile) and (
                 policy.digest(fixture) != policy.CORE_BASELINE_FIXTURE_SHA256):
             raise policy.CheckError('core_baseline.fixture: differs from the accepted /3 fixture')
         store.check_preparation(section)
         try:
-            admission = (preflight.online(profile, core_baseline=True)
-                         if core_real or profile['framework']['methodology'] == policy.METHODOLOGY_M4
-                         else preflight.online(profile))
+            if admission is None:
+                admission = (preflight.online(profile, core_baseline=True)
+                             if core_real or policy.is_text_core(profile)
+                             or profile['framework']['methodology'] == policy.METHODOLOGY_M4
+                             else preflight.online(profile))
+                store.record_admission(section, admission)
         except policy.CoreBaselineAuthorizationError:
             raise  # revocation/expiry is not a failed native admission probe
         except policy.CheckError as exc:
@@ -1911,20 +2211,20 @@ def run(profile, part=None):
             failure.update(ok=False, error=str(exc), profile_revision=config['profile_revision'])
             store.record_admission(section, failure)
             raise
-        store.record_admission(section, admission)
         preflight_dir = campaign / 'profile'
         revision = policy.digest(profile)
         profile_file = preflight_dir / (revision + '.json')
         if not profile_file.exists():
             store.put_json(profile_file, profile)
         store.put_json(preflight_dir / ('preflight-' + uuid.uuid4().hex + '.json'), admission)
-        tasks = {t['id']: t for t in fixture['tasks']}
         # Full-coverage precommitment: all required native context constructions
         # pass here — BEFORE the first scored generation is dispatched.
         if core_real:
             policy.require_core_baseline_activation(
                 profile, expected=admission['core_baseline_activation']['sha256'])
-        preprepared = _preprepare_required_context(profile, section, tasks, pending, revision)
+        live_text_rows = preflight.validate_text_reserve(profile, admission['echo']) if live_text else None
+        preprepared = _preprepare_required_context(profile, section, tasks, pending, revision,
+                                                   live_text_rows=live_text_rows)
         interruption = None
         stop_requested = False
 
@@ -1960,6 +2260,9 @@ def run(profile, part=None):
                         store.put_json(section / 'safety-stop.json',
                                        {'unit_id': uid, 'attempt_id': path.name, 'at': now()})
                         interruption = 'fatal accelerator condition'
+                        break
+                    if live_text and store.read_json(path / 'score.json')['execution'] != 'VALID':
+                        interruption = 'technical INVALID; no replacement dispatch authorized'
                         break
                 if interruption:
                     break
@@ -2068,6 +2371,7 @@ def status(campaign):
     state = policy.section_state(units, interrupted=stopped, blocked=blocked)
     remaining = [row['unit_id'] for row in records if row['pending']]
     return {'campaign': str(campaign), 'section': 'baseline',
+            **({'methodology': policy.METHODOLOGY_TEXT} if policy.is_text_core(config['profile']) else {}),
             'part': config.get('part', M1_PART), 'scope': config.get('scope', M1_SCOPE),
             'evidence_kind': config['profile']['evidence_kind'],
             'profile_id': config['profile']['profile_id'], 'profile_revision': config['profile_revision'],

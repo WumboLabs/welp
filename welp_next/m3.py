@@ -106,6 +106,8 @@ def baseline_evidence(campaign, profile=None):
     section = store.section_path(campaign)
     config, model = reporting.finalized_model_evidence(section)
     recorded = config['profile']
+    if policy.is_text_core(recorded) or config.get('methodology') == policy.METHODOLOGY_TEXT:
+        raise policy.CheckError('progression.baseline: Text Core cannot produce official witness decisions')
     fixture = store.read_json(section / 'fixture.json')
     core = policy.is_core_qualification(recorded) or policy.is_core_real_baseline(recorded)
     source = _core_witness_source(campaign, section, config, fixture) if core else {}
@@ -153,6 +155,8 @@ def decisions(campaign, inputs=None, *, persist=False, for_advanced=False):
 
 
 def _decision_record(evidence, inputs):
+    if evidence.get('methodology') == policy.METHODOLOGY_TEXT:
+        raise policy.CheckError('progression.baseline: Text Core cannot produce official witness decisions')
     from . import advancement
     value = {'methodology': advancement.WITNESS_VERSION, 'baseline': evidence,
              'inputs': inputs,
@@ -199,6 +203,8 @@ def _config(config, section, *, version=None):
 
 
 def _progression(campaign, profile, section, methodology=METHODOLOGY):
+    if policy.is_text_core(profile):
+        raise policy.CheckError('progression.baseline: Text Core cannot authorize Agentic progression')
     if policy.is_versioned_core(profile):
         revision = profile['framework']['methodology'].split('/')[1]
         raise policy.CheckError(f'progression.baseline: /{revision} witness decisions do not authorize Agentic progression')

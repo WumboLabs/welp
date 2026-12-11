@@ -314,6 +314,20 @@ coverage, rows, observed repeat data, and the partial receipt facet, with
 limitations in existing `quality.key_guardrails`. Historical complete receipts
 need no new field. Licensing, public-safety and owner holds still apply.
 
+### Text Core
+
+Prospective REAL_MODEL `model-baseline-text/1` results require a recorded
+`core_authorization.text_contract` of `text-core/1`, replay of the original
+campaign, an exact manifest-bound owner decision and private review source.
+All 58 capability identities and both performance workloads must be complete;
+there is no partial-performance route. Unresolved rubric review blocks
+acceptance; existing documented-unscorable limitations apply. SOFTWARE_TEST
+and historical private qualifications are ineligible; private holds remain
+effective. A detached export or `/4` authorization does not confer eligibility.
+Acceptance can produce WEBSITE_READY, not authority to publish: a separate owner
+authorization is required. Textual proxies do not establish native tool use
+or supply witness, Advanced, Agentic or canonical release credit.
+
 ## What never enters an export
 
 Credentials, private host paths/usernames or home directories, raw

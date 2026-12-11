@@ -101,6 +101,8 @@ def _core_source_evidence(source, recorded, *, replay_root=None):
 
 
 def _core_advancement_gate(profile, section, source, reference, *, replay_root=None):
+    if policy.is_text_core(profile):
+        _fail('coding.baseline', 'Text Core cannot authorize Advanced')
     if not policy.is_core_real_baseline(profile):
         _fail('coding.baseline', 'Core Advanced requires canonical REAL_MODEL evidence')
     prospective = profile['framework']['methodology'] == policy.METHODOLOGY_M4
@@ -113,6 +115,8 @@ def _core_advancement_gate(profile, section, source, reference, *, replay_root=N
         _fail('coding.baseline', 'recorded manifest identity mismatch')
     config = store.read_json(baseline / 'run.json')
     recorded = config['profile']
+    if policy.is_text_core(recorded) or config.get('methodology') == policy.METHODOLOGY_TEXT:
+        _fail('coding.baseline', 'Text Core cannot supply Advanced evidence')
     if not policy.compatible_profiles(recorded, profile):
         _fail('coding.baseline', 'incompatible scientific configuration')
     revision = policy.digest(profile)
@@ -226,6 +230,8 @@ def _advancement_gate(profile, section='coding', *, replay_root=None):
     referenced campaign by manifest-bound attribution (verified in place,
     never copied; same guarantees as the scored route's baseline reuse).
     Everything else blocks before any dispatch."""
+    if policy.is_text_core(profile):
+        _fail('coding.baseline', 'Text Core cannot authorize Advanced')
     if (profile['framework']['methodology'] == policy.METHODOLOGY_M4
             and not policy.is_core_real_baseline(profile)):
         _fail('coding.baseline', 'model-baseline/4 requires canonical REAL_MODEL evidence for Advanced planning')
@@ -250,6 +256,8 @@ def _advancement_gate(profile, section='coding', *, replay_root=None):
         if policy.file_sha(baseline_section / 'manifest.json') != reference['section_manifest_sha256']:
             _fail('coding.baseline', 'recorded manifest identity mismatch')
         config, model = reporting.finalized_model_evidence(baseline_section)
+        if policy.is_text_core(config['profile']) or config.get('methodology') == policy.METHODOLOGY_TEXT:
+            _fail('coding.baseline', 'Text Core cannot supply Advanced evidence')
         if not policy.compatible_profiles(config['profile'], profile):
             _fail('coding.baseline', 'incompatible scientific configuration')
         evidence = {'profile_id': config['profile']['profile_id'],
