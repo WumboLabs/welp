@@ -6,6 +6,7 @@ predicate is replaced by a test double.
 """
 import copy
 import json
+import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -161,15 +162,16 @@ def prepare_native_endpoint(h):
     return h.endpoint
 
 
-def finish_baseline(h):
+def finish_baseline(h, *, relative=False):
     result = runner.run(h.profile)
     if result['state'] not in ('COMPLETED', 'COMPLETED_PARTIAL'):
         raise AssertionError(result)
     section = store.section_path(h.campaign)
     apply_synthetic_reviews(section, h.work)
-    reporting.report_section(h.campaign)
+    campaign = Path(os.path.relpath(h.campaign)) if relative else h.campaign
+    reporting.report_section(campaign)
     reporting.report_campaign(h.campaign)
-    return m3.decisions(h.campaign, persist=True)
+    return m3.decisions(campaign, persist=True)
 
 
 class CoreV4Advanced(unittest.TestCase):
@@ -194,8 +196,8 @@ class CoreV4Advanced(unittest.TestCase):
             h.campaign, h.campaign.name,
             declared_utc=(now - timedelta(minutes=1)).isoformat(),
             core_authorization=cls.authorization)
-        decision = finish_baseline(h)
-        cls.witness_path = Path(decision['evidence_path'])
+        decision = finish_baseline(h, relative=True)
+        cls.witness_path = Path(decision['evidence_path']).resolve()
         analysis = decision['decisions']['candidate_analysis']
         for name in ('coding', 'reasoning', 'long-context', 'tool-use'):
             if analysis[name]['witness'] is not True or not analysis[name]['measurement_complete']:
@@ -340,6 +342,67 @@ class CoreV4Advanced(unittest.TestCase):
         self.set_authorization(original)
         self.__class__.authorization = original
 
+    def test_sealed_paths_and_pinned_gate(self):
+        h = self.h
+        sealed = store.read_json(self.witness_path)
+        self.assertEqual(m3.decisions(Path(os.path.relpath(h.campaign))), sealed)
+        self.assertEqual(m3.decisions(h.campaign), sealed)
+        gate = coding.plan(h.profile)['gate']
+        self.assertEqual(gate['witness_decision_sha256'], sealed['decision_sha256'])
+        with patch.dict(os.environ, WELP_BASELINE_REPLAY_ROOT=str(policy.PROJECT_ROOT),
+                        WELP_WORKSPACE_ROOT=str(h.work)):
+            self.assertEqual(coding.plan(h.profile)['gate'], gate)
+
+    def test_sealed_path_substitution_and_integrity(self):
+        h = self.h
+        section = store.section_path(h.campaign)
+        summary = section / 'model-summary.json'
+        original = store.read_json(summary)
+        manifest = section / 'manifest.json'
+        saved = manifest.read_bytes()
+        raw = section / 'evidence/Q01/0001/conditions.json'
+        data = raw.read_bytes()
+        try:
+            raw.write_bytes(data + b' ')
+            with self.assertRaisesRegex(policy.CheckError, 'manifest.files'):
+                coding.plan(h.profile)
+        finally:
+            raw.write_bytes(data)
+        for defect in ('attempt', 'outside', 'metric', 'judgment'):
+            with self.subTest(defect=defect):
+                changed = copy.deepcopy(original)
+                score = changed['effective_scores']['Q01']
+                if defect == 'attempt':
+                    score['path'] = changed['effective_scores']['Q03']['path']
+                elif defect == 'outside':
+                    changed['performance'][0]['evidence'] = str(h.work / 'conditions.json')
+                elif defect == 'metric':
+                    changed['performance'][0]['elapsed_seconds'] += 1
+                else:
+                    score['outcome'] = 'FAIL' if score['outcome'] == 'PASS' else 'PASS'
+                try:
+                    rewrite(summary, changed)
+                    reseal(section, summary, attempt=False)
+                    with self.assertRaisesRegex(policy.CheckError, 'cached scientific summary'):
+                        coding.plan(h.profile)
+                finally:
+                    rewrite(summary, original)
+                    manifest.write_bytes(saved)
+
+    def test_replay_identity_mismatches(self):
+        h = self.h
+        config = store.read_json(store.section_path(h.campaign) / 'run.json')
+        with self.assertRaisesRegex(policy.CheckError, 'manifest identity'):
+            coding._core_advancement_gate(h.profile, 'coding', h.campaign,
+                                          {'section_manifest_sha256': '0' * 64})
+        with self.assertRaisesRegex(policy.CheckError, 'progression.profile'):
+            m3.baseline_evidence(h.campaign, dict(h.profile, campaign_id='another'))
+        for tree in ('source', 'fixtures'):
+            broken = copy.deepcopy(config)
+            broken['execution_provenance']['observed_inventory'][tree]['snapshot_sha256'] = '0' * 64
+            with self.assertRaisesRegex(policy.CheckError, tree + ' inventory differs'):
+                coding._core_source_evidence(h.campaign, broken, replay_root=policy.PROJECT_ROOT)
+
     def test_ordinary_coding(self):
         self.exercise(coding, {'advanced-module-01': 'PASS',
             'advanced-repair-supplied-01': 'PASS', 'advanced-repair-multi-01': 'FAIL'})
@@ -369,6 +432,8 @@ class ScopedQualificationAdvanced(unittest.TestCase):
         provenance, record = h.provenance()
         rewrite(h.grant_path, h.grant_for(record))
         decision = finish_baseline(h)
+        relative = Path(os.path.relpath(h.campaign))
+        self.assertEqual(m3.decisions(relative), store.read_json(decision['evidence_path']))
         self.assertTrue(decision['decisions']['candidate_analysis']['coding']['witness'])
         saved = Path(decision['evidence_path'])
         for module in (coding, advanced_reasoning, long_context, advanced_tool_use):

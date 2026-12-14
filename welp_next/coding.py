@@ -90,6 +90,10 @@ def _core_source_evidence(source, recorded, *, replay_root=None):
     observed = runner.observed_inventory(root / 'welp_next', root / 'fixtures')
     saved = (recorded.get('execution_provenance') or {}).get('observed_inventory') or {}
     runner.verify_core_inventory(saved, observed)
+    # Older pinned verifiers reconstruct paths literally from their argument.
+    section = store.section_path(source)
+    sealed = store.read_json(section / 'model-summary.json')
+    source = reporting._summary_section(section, sealed).parent.parent
     try:
         return json.loads(subprocess.check_output([
             sys.executable, '-I', '-S', '-B', '-c',

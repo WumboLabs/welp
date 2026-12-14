@@ -148,7 +148,14 @@ software controls do not create model observations. The exact-package CPU
 regression and private evidence remain separate from the immutable public
 manifest and are not included in the package.
 
-## v1.7.0 candidate source scope
+## v1.7.1 maintenance candidate
+
+Baseline verification and Advanced planning reproduce the sealed summary
+using its original campaign path spelling. For a relative seal, replay from
+the original working directory. The path must identify the same campaign
+and Baseline; every summary field must match. For historical Advanced plans,
+set `WELP_BASELINE_REPLAY_ROOT` to a trusted extraction of the recorded
+implementation and fixtures. Do not rewrite the seal or profile.
 
 The explicit `model-baseline-text/1` Baseline retains 58 capabilities and two
 separate performance workloads. Its textual tool proxies are not native tool
@@ -175,9 +182,8 @@ release evidence. Qualification grants and private holds remain unchanged.
 Local lane-aware execution can select a trusted frozen candidate explicitly.
 
 The v1.6.0 SPEC §11.2 continuity provision is historical and does not transfer
-to this candidate. The available prior `/4` qualification recorded no
-ordinary-origin Baselines or authentic `/4` Advanced executions. Owner
-release approval and separate publication authority remain outstanding.
+to this candidate. Software qualification, scientific release validation,
+public release and operational promotion are separate decisions.
 
 ## Software verification
 

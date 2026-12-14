@@ -10,7 +10,7 @@ appear only where a section explicitly compares configurations for one model.
 
 WELP v1.0 was HUMAN_ACCEPTED on 2026-11-11 after end-to-end validation with three
 diverse real-model families and is published as `WumboLabs/welp` tag `v1.0.0`.
-This is the **v1.7.0 source candidate**, subject to release qualification and owner approval. It defaults new Core campaigns to
+This is the **v1.7.1 source candidate**, subject to release qualification and owner approval. It defaults new Core campaigns to
 `model-baseline/4`; `/2` and `/3` remain explicitly selectable and historical
 campaigns retain their pinned method. WELP produces reproducible findings
 for a tested deployment, not comprehensive measures or rankings of general

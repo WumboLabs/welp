@@ -342,6 +342,24 @@ def validate(section):
     return _validate(section, recorded_finalized=False)
 
 
+def _summary_section(section, sealed):
+    """Recover the writer's spelling, never a different evidence location."""
+    # One attempt is only a hint. Replay must still reproduce every path
+    # and value exactly, including the paths hashed into witnesses.
+    for score in sealed['effective_scores'].values():
+        if not score:
+            continue
+        path = Path(score['path'])
+        if len(path.parts) >= 5:
+            candidate = path.parents[2]
+            if (candidate.parts[-2:] == ('sections', 'baseline')
+                    and candidate.parent.parent.resolve() == section.parent.parent.resolve()
+                    and candidate.resolve() == section.resolve()):
+                return candidate
+        raise policy.CheckError('advancement.baseline: wrong summary evidence location')
+    return section
+
+
 def finalized_model_evidence(section):
     """Reconstruct finalized complete-baseline evidence and its sealed receipts.
 
@@ -359,8 +377,9 @@ def finalized_model_evidence(section):
     reconstructed = _validate(section, recorded_finalized=True)
     if reconstructed != receipt:
         raise policy.CheckError('advancement.baseline: validation receipt does not reproduce')
-    model = model_summary(section)
-    if model != store.read_json(section / 'model-summary.json'):
+    sealed = store.read_json(section / 'model-summary.json')
+    model = model_summary(_summary_section(section, sealed))
+    if model != sealed:
         raise policy.CheckError('advancement.baseline: cached scientific summary does not reproduce')
     return config, model
 
