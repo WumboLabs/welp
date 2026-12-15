@@ -7,6 +7,9 @@ predicate is replaced by a test double.
 import copy
 import json
 import os
+import shutil
+import subprocess
+import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,7 +23,7 @@ from test_advanced_long_context import CORRECT as CONTEXT_CORRECT, NEAR_MISS
 from test_advanced_tool_use import (AUTHORIZED_CALLS, AUTHORIZED_FINAL, DECOY_CALLS,
     DECOY_FINAL, RECOVERY_CALLS, RECOVERY_FINAL, tool_call_envelope)
 from welp_next import (advanced_reasoning, advanced_tool_use, baseline, coding,
-    long_context, m3, policy, preflight, release_validation, reporting, review,
+    long_context, m3, policy, preflight, publication, release_validation, reporting, review,
     runner, store)
 
 
@@ -162,12 +165,16 @@ def prepare_native_endpoint(h):
     return h.endpoint
 
 
-def finish_baseline(h, *, relative=False):
+def finish_baseline(h, *, relative=False, complete_reviews=False):
     result = runner.run(h.profile)
     if result['state'] not in ('COMPLETED', 'COMPLETED_PARTIAL'):
         raise AssertionError(result)
     section = store.section_path(h.campaign)
-    apply_synthetic_reviews(section, h.work)
+    if complete_reviews:
+        from test_release_validation import CanonicalV4Qualification
+        CanonicalV4Qualification.resolve_synthetic_reviews(h)
+    else:
+        apply_synthetic_reviews(section, h.work)
     campaign = Path(os.path.relpath(h.campaign)) if relative else h.campaign
     reporting.report_section(campaign)
     reporting.report_campaign(h.campaign)
@@ -418,6 +425,147 @@ class CoreV4Advanced(unittest.TestCase):
     def test_ordinary_tool_use(self):
         self.exercise(advanced_tool_use, {'advanced-tool-selection-01': 'FAIL',
             'advanced-tool-permission-01': 'PASS', 'advanced-tool-recovery-01': 'PASS'})
+
+
+class MixedVersionCampaign(GenericMeterBase):
+    """Create two real implementation inventories, not edited execution receipts."""
+
+    def test_relative_core_and_newer_coding(self):
+        from test_core_opt_in import acceptance_for
+        from test_observation import COLLECT
+
+        self.profile['deployment'] = {'observation': {
+            'command': [sys.executable, '-B', '-c', COLLECT], 'timeout_seconds': 2}}
+        self.addCleanup(prepare_native_endpoint(self).close)
+        now = datetime.now(timezone.utc)
+        revision = policy.digest(self.profile)
+
+        def implementation(root):
+            inventory = runner.observed_inventory(root / 'welp_next', root / 'fixtures')
+            return {k: inventory[k]['snapshot_sha256'] for k in ('source', 'fixtures')}
+
+        core = policy.PROJECT_ROOT
+        newer = self.work / 'newer'
+        for tree in ('welp_next', 'fixtures'):
+            shutil.copytree(core / tree, newer / tree)
+        (newer / 'welp_next/build.py').write_text('REVISION = 2\n')
+        auth = {'expires_utc': (now + timedelta(hours=1)).isoformat(),
+                'fixture_sha256': policy.PROSPECTIVE_CORE_FIXTURE_SHA256,
+                'implementation': implementation(core),
+                'sections': {'baseline': {'profile_revision': revision}}}
+        provenance = support.write_campaign_provenance(
+            self.campaign, self.campaign.name, core_authorization=auth,
+            declared_utc=(now - timedelta(minutes=1)).isoformat())
+        witness = finish_baseline(self, relative=True, complete_reviews=True)
+        gate = coding.plan(self.profile)['gate']
+        auth.update(implementation=implementation(newer), sections={
+            'coding': {'profile_revision': revision, 'gate_sha256': policy.digest(gate)}})
+        rewrite(provenance, {**store.read_json(provenance), 'core_authorization': auth})
+        self.enterContext(patch.dict(os.environ, WELP_WORKSPACE_ROOT=str(self.work),
+                                     WELP_BASELINE_REPLAY_ROOT=str(core),
+                                     WELP_CODING_REPLAY_ROOT=str(newer)))
+        subprocess.run([sys.executable, '-I', '-B', '-c', """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from welp_next import coding
+profile = json.load(sys.stdin)
+coding.run(profile)
+coding.report_section(profile['campaign_root'])
+""", str(newer)], input=policy.canonical(self.profile), check=True, timeout=120)
+        provenance.unlink()
+        self.endpoint.close()
+        (self.campaign / 'summaries/classification.json').unlink()
+        args = ['validate', '--campaign', self.campaign, '--json']
+        run = support.cli(args)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        record = support.cli_json(run)
+        self.assertTrue(record['all_finalized_sections_verified'])
+        base, advanced = record['sections']
+        self.assertEqual([base['units_replayed'], advanced['units_replayed']], [61, 3])
+        self.assertEqual(advanced['advancement_gate'], gate)
+        self.assertEqual(base['implementation_sha256'], implementation(core))
+        self.assertEqual(advanced['implementation_sha256'], implementation(newer))
+        self.assertNotEqual(base['implementation_sha256'], advanced['implementation_sha256'])
+        selected = support.cli([*args, '--section', 'coding'])
+        self.assertEqual(selected.returncode, 0, selected.stdout)
+        self.assertEqual(support.cli_json(selected), advanced)
+
+        export = publication.export_campaign(self.campaign)
+        self.assertEqual(export['disposition'], 'NOT_FOR_PUBLICATION')
+        self.assertEqual(export['canonical_evidence']['state'], 'PENDING_HUMAN_GATE')
+        self.assertEqual(export['welp']['classification'], 'NOT_ASSIGNED')
+        self.assertEqual(export['capability_advancement'][0]['decision_sha256'],
+                         witness['decision_sha256'])
+        for item, verified in zip(export['welp_sections'], record['sections'], strict=True):
+            self.assertEqual(item['manifest_sha256'], verified['manifest_sha256'])
+            self.assertEqual(item['implementation_sha256'], verified['implementation_sha256'])
+
+        source = self.work / 'synthetic-review-decision'
+        source.write_text('Synthetic decision for the mixed-version software test only.')
+        manifests = {row['section']: row['manifest_sha256'] for row in record['sections']}
+        receipt = acceptance_for(self.campaign, manifests, source)
+        accepted = publication.export_campaign(self.campaign, acceptance=receipt, review_source=source)
+        self.assertEqual(accepted['disposition'], 'WEBSITE_READY')
+        self.assertEqual(accepted['welp']['classification'], 'NOT_ASSIGNED')
+        self.assertEqual(accepted['welp_sections'], export['welp_sections'])
+        reviewed = next(row for row in accepted['welp_sections'][0]['units']
+                        if row['unit_id'] == 'linux-diagnosis-startup-invalid-config')
+        self.assertEqual((reviewed['original_outcome'], reviewed['outcome']), ('NOT_EVALUABLE', 'PASS'))
+        self.assertFalse((self.campaign / 'summaries/classification.json').exists())
+        wrong = {**receipt, 'section_manifests': {**manifests, 'coding': '0' * 64}}
+        with self.assertRaisesRegex(policy.CheckError, 'exact finalized sections'):
+            publication.export_campaign(self.campaign, acceptance=wrong, review_source=source)
+        visibility = self.campaign / 'summaries/website-publication.json'
+        held = store.read_json(visibility)
+        self.assertEqual(held['disposition'], 'NOT_FOR_PUBLICATION')
+        rewrite(visibility, {**held, 'reason': 'Explicit private hold'})
+        with self.assertRaisesRegex(policy.CheckError, 'explicit nonpublication hold'):
+            publication.export_campaign(self.campaign, acceptance=receipt, review_source=source)
+        visibility.unlink()
+        with self.assertRaisesRegex(policy.CheckError, 'website-publication.json'):
+            publication.export_campaign(self.campaign, acceptance=receipt, review_source=source)
+        rewrite(visibility, held)
+
+        # The recorded source_root still exists. It is not replay authority.
+        with patch.dict(os.environ):
+            del os.environ['WELP_CODING_REPLAY_ROOT']
+            self.assertEqual(support.cli(args).returncode, 2)
+            self.assertEqual(support.cli([*args, '--section', 'baseline']).returncode, 0)
+            with self.assertRaisesRegex(policy.CheckError, 'source inventory'):
+                publication.export_campaign(self.campaign)
+        for root in (str(newer), str(self.work / 'missing'), '.', str(self.campaign)):
+            with self.subTest(root=root), patch.dict(os.environ, WELP_BASELINE_REPLAY_ROOT=root):
+                self.assertEqual(support.cli([*args, '--section', 'baseline']).returncode, 2)
+        target = coding.section_path(self.campaign)
+        run_path, manifest = target / 'run.json', target / 'manifest.json'
+        original, sealed = run_path.read_bytes(), manifest.read_bytes()
+        for defect in ('campaign', 'profile', 'gate', 'authority'):
+            with self.subTest(defect=defect):
+                config = json.loads(original)
+                if defect == 'campaign':
+                    config['profile']['campaign_root'] = str(self.work)
+                    config['profile_revision'] = policy.digest(config['profile'])
+                elif defect == 'profile':
+                    config['profile_revision'] = '0' * 64
+                elif defect == 'gate':
+                    config['gate']['witness_decision_sha256'] = '0' * 64
+                else:
+                    grant = config['execution_provenance']['campaign_record']['core_authorization']
+                    grant['sections']['coding']['gate_sha256'] = '0' * 64
+                rewrite(run_path, config)
+                reseal(target, run_path, attempt=False)
+                with self.assertRaisesRegex(policy.CheckError, 'binding mismatch|gate mismatch|authorization'):
+                    release_validation.validate_campaign_section(self.campaign, 'coding')
+        run_path.write_bytes(original)
+        manifest.write_bytes(sealed)
+        marker = self.work / 'imported'
+        (newer / 'fixtures/extra').touch()
+        with self.assertRaisesRegex(policy.CheckError, 'fixtures inventory'):
+            release_validation.validate_campaign_section(self.campaign, 'coding')
+        (newer / 'welp_next/__init__.py').write_text(f'open({str(marker)!r}, "w").close()')
+        with self.assertRaisesRegex(policy.CheckError, 'source inventory'):
+            release_validation.validate_campaign_section(self.campaign, 'coding')
+        self.assertFalse(marker.exists())
 
 
 class ScopedQualificationAdvanced(unittest.TestCase):

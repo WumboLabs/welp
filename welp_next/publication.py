@@ -6,6 +6,7 @@ recorded, evidence-bound HUMAN_ACCEPTED review admits routine public-safe closeo
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -241,6 +242,8 @@ def export_campaign(campaign, *, acceptance=None, review_source=None):
     sections = []
     profiles = {}
     baseline_evidence = None
+    baseline_config = None
+    baseline_model = None
     qualification = False
     ordinary_core = False
     verified_text_core = False
@@ -283,7 +286,13 @@ def export_campaign(campaign, *, acceptance=None, review_source=None):
         profiles[profile['profile_id']] = profile
         model = None
         if section.name == 'baseline':
-            _, model = reporting.finalized_model_evidence(section)
+            # Pinned validation already reproduced the entire sealed model,
+            # not just its manifest. Older M2 still needs that second check.
+            if 'implementation_sha256' in record:
+                model = store.read_json(section / 'model-summary.json')
+            else:
+                _, model = reporting.finalized_model_evidence(section)
+            baseline_config, baseline_model = config, model
             resolved = model['effective_scores']
             baseline_evidence = (units, resolved)
         else:
@@ -350,7 +359,14 @@ def export_campaign(campaign, *, acceptance=None, review_source=None):
         sections.append(item)
     first = next(iter(profiles.values()))
     artifact = first['model']['artifact']
-    classification = store.read_json(campaign / 'summaries/classification.json').get('classification')
+    classification_path = campaign / 'summaries/classification.json'
+    if (not classification_path.exists() and baseline_model is not None
+            and disposition == 'NOT_FOR_PUBLICATION'):
+        # Section-only finalization need not have written a campaign summary.
+        # Acceptance changes visibility, not the verified classification.
+        classification = baseline_model['classification']
+    else:
+        classification = store.read_json(classification_path).get('classification')
     identity = {'model_id': first['model']['model_key'], 'profile_id': first['profile_id'],
                 'event_id': campaign.name, 'event_type': 'welp-recharacterization',
                 'event_date': first['profile_id'][-10:]}
@@ -452,7 +468,13 @@ def export_campaign(campaign, *, acceptance=None, review_source=None):
     for path in sorted((campaign / 'decisions').glob('*.json')):
         from . import m3
         saved = store.read_json(path)
-        reconstructed = m3.decisions(campaign, saved['inputs'])
+        replay = os.environ.get('WELP_BASELINE_REPLAY_ROOT')
+        if replay and baseline_config and policy.is_pinned_baseline(baseline_config['profile']):
+            from . import coding
+            reconstructed = coding._pinned_replay(
+                campaign, baseline_config, replay, inputs=saved['inputs'])
+        else:
+            reconstructed = m3.decisions(campaign, saved['inputs'])
         if saved != reconstructed:
             raise policy.CheckError('publication.advancement: decision does not reproduce')
         decisions.append({

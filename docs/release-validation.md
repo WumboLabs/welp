@@ -148,7 +148,38 @@ software controls do not create model observations. The exact-package CPU
 regression and private evidence remain separate from the immutable public
 manifest and are not included in the package.
 
-## v1.7.1 maintenance candidate
+## v1.7.2 maintenance candidate
+
+For a campaign spanning builds, select the trusted local verifier for each
+pinned section. Verify release provenance independently before use: a match
+to recorded hashes is not authority to run an unknown implementation.
+Use absolute paths outside the campaign containing `welp_next/` and
+`fixtures/`. Omit a root only if the running build is the correct verifier.
+For example, from the original working directory with this package on the
+Python import path and `WELP_WORKSPACE_ROOT` set to the evidence workspace:
+
+```sh
+export WELP_BASELINE_REPLAY_ROOT=/absolute/trusted-core-build
+export WELP_CODING_REPLAY_ROOT=/absolute/trusted-coding-build
+python3 -m welp_next validate --campaign "$campaign" --section coding --json
+python3 -m welp_next validate --campaign "$campaign" --json
+python3 -m welp_next.publication "$campaign" "$destination"
+```
+
+Other pinned Advanced targets use `WELP_ADVANCED_REASONING_REPLAY_ROOT`,
+`WELP_ADVANCED_LONG_CONTEXT_REPLAY_ROOT` or `WELP_ADVANCED_TOOL_USE_REPLAY_ROOT`.
+The source and fixture inventories must match before import. A selected
+Advanced section still requires its bound Baseline, witness and authorization.
+`--section` checks only the named section of one campaign; omit it for
+whole-campaign verification. It cannot be combined with `--qualification`.
+
+Export checks the whole campaign again. For a `NOT_FOR_PUBLICATION` campaign
+without `summaries/classification.json`, the verified Baseline supplies its
+original classification (null means `NOT_ASSIGNED`), including when applying
+a scientific receipt. The visibility record remains mandatory; no summary
+is created. All [acceptance and hold requirements](publication.md) still apply.
+Campaign replay never substitutes for candidate-specific Advanced execution
+in source-release qualification.
 
 Baseline verification and Advanced planning reproduce the sealed summary
 using its original campaign path spelling. For a relative seal, replay from

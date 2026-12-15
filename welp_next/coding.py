@@ -84,24 +84,53 @@ def _core_source_evidence(source, recorded, *, replay_root=None):
     replay = replay_root if replay_root is not None else os.environ.get('WELP_BASELINE_REPLAY_ROOT')
     if not replay:
         return m3.baseline_evidence(source)
-    # Only an operator-selected trusted local extraction, never a path from a
-    # profile or evidence file. Verify its inventory before importing anything.
+    return _pinned_replay(source, recorded, replay)
+
+
+_REPLAY_SCRIPT = """
+import json, sys
+root, campaign, section = sys.argv[1:]
+sys.path.append(root)
+from welp_next import policy
+try:
+    if section:
+        from welp_next import release_validation
+        result = release_validation.validate_section(campaign, section)
+    else:
+        from welp_next import m3
+        inputs = json.load(sys.stdin)
+        result = (m3.baseline_evidence(campaign) if inputs is None
+                  else m3.decisions(campaign, inputs))
+except (policy.CheckError, OSError) as exc:
+    sys.exit(str(exc))
+print(json.dumps(result))
+"""
+
+
+def _pinned_replay(source, recorded, replay, *, section=None, inputs=None):
+    """Only operator-selected builds; never import a recorded source_root."""
     root = Path(replay).resolve()
+    if (not Path(replay).is_absolute() or root.is_relative_to(Path(source).resolve())
+            or (root / 'welp_next').is_symlink() or (root / 'fixtures').is_symlink()):
+        _fail('validation.replay', 'trusted absolute replay root outside the campaign required')
     observed = runner.observed_inventory(root / 'welp_next', root / 'fixtures')
     saved = (recorded.get('execution_provenance') or {}).get('observed_inventory') or {}
     runner.verify_core_inventory(saved, observed)
-    # Older pinned verifiers reconstruct paths literally from their argument.
-    section = store.section_path(source)
-    sealed = store.read_json(section / 'model-summary.json')
-    source = reporting._summary_section(section, sealed).parent.parent
+    if section in (None, 'baseline'):
+        # Older pinned verifiers reconstruct paths literally from their argument.
+        target = store.section_path(source)
+        sealed = store.read_json(target / 'model-summary.json')
+        source = reporting._summary_section(target, sealed).parent.parent
     try:
+        # -B alone still reads unmeasured __pycache__ entries.
         return json.loads(subprocess.check_output([
-            sys.executable, '-I', '-S', '-B', '-c',
-            'import json, sys; sys.path.insert(0, sys.argv[1]); '
-            'from welp_next import m3; print(json.dumps(m3.baseline_evidence(sys.argv[2])))',
-            str(root), str(source)], timeout=120))
-    except (subprocess.SubprocessError, ValueError) as exc:
-        _fail('coding.baseline.replay', f'pinned verifier failed: {exc}')
+            sys.executable, '-I', '-S', '-B', '-X', 'pycache_prefix=/dev/null',
+            '-c', _REPLAY_SCRIPT, str(root), str(source), section or ''],
+            input=policy.canonical(inputs), stderr=subprocess.PIPE, timeout=120))
+    except subprocess.CalledProcessError as exc:
+        _fail('validation.replay', 'pinned verifier failed: ' + exc.stderr.decode(errors='replace').strip())
+    except (subprocess.TimeoutExpired, ValueError) as exc:
+        _fail('validation.replay', f'pinned verifier failed: {exc}')
 
 
 def _core_advancement_gate(profile, section, source, reference, *, replay_root=None):

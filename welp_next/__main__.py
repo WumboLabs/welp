@@ -52,7 +52,7 @@ def parser():
                                               'advanced-tool-use', 'helicopterbench',
                                               'runtime-performance',
                                               *m3.SECTIONS],
-                         default=None if name in ('status', 'report') else 'baseline')
+                         default=None if name in ('status', 'report', 'validate') else 'baseline')
         if name in ('plan', 'run'):
             sub.add_argument('--agentic-config', type=Path,
                              help='explicit per-task SOFTWARE_TEST configuration; no live model execution')
@@ -109,6 +109,13 @@ def main(argv=None):
             return 0
         if args.command == 'validate':
             from . import release_validation
+            if args.section is not None:
+                if args.qualification is not None or len(args.campaign) != 1:
+                    raise policy.CheckError('validation.section: select exactly one campaign')
+                value = release_validation.validate_campaign_section(args.campaign[0], args.section)
+                print(json.dumps(value, ensure_ascii=False, sort_keys=True,
+                                 indent=None if args.json else 2))
+                return 0 if value['verified'] else 2
             if args.qualification is not None:
                 value = release_validation.core_release_readiness(args.qualification)
                 print(json.dumps(value, ensure_ascii=False, sort_keys=True,

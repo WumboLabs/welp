@@ -5,7 +5,9 @@ import contextlib
 import copy
 import io
 import json
+import os
 import shutil
+import subprocess
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -132,6 +134,20 @@ class ReleaseValidation(unittest.TestCase):
         self.assertEqual(code, 0)
         record = json.loads(buffer.getvalue())
         self.assertTrue(record['all_finalized_sections_verified'])
+
+    def test_section_selection_is_not_aggregate_or_qualification(self):
+        campaign, _ = run_section(label='selected')
+        args = ['validate', '--campaign', campaign, '--json']
+        missing = support.cli([*args, '--section', 'coding'])
+        self.assertEqual(missing.returncode, 2)
+        self.assertEqual(support.cli_json(missing)['state'], 'NOT_RUN')
+        for target in (['--campaign', campaign, '--campaign', campaign],
+                       ['--qualification', campaign / 'unrelated.json']):
+            refused = support.cli(['validate', *target, '--section', 'baseline'])
+            self.assertEqual(refused.returncode, 2)
+            self.assertIn('validation.section', support.cli_json(refused)['check'])
+        self.assertFalse(release_validation.validate_campaign(
+            campaign / 'absent')['all_finalized_sections_verified'])
 
 
 class CoreReleaseQualification(unittest.TestCase):
@@ -616,6 +632,20 @@ class CanonicalV4Qualification(unittest.TestCase):
         self.assertEqual(value['advanced_coverage']['verified_routes'], ['advanced-reasoning', 'coding'])
         self.assertEqual(value['advanced'][0]['outcomes']['advanced-repair-multi-01'], 'FAIL')
         self.assertEqual(value['advanced'][1]['outcomes']['advanced-evidence-01'], 'FAIL')
+
+    def test_campaign_replay_root_cannot_supply_candidate_advanced_credit(self):
+        candidate = self.record_path.parent / 'candidate'
+        for name in ('welp_next', 'fixtures'):
+            shutil.copytree(policy.PROJECT_ROOT / name, candidate / name)
+        (candidate / 'welp_next/build.py').write_text('REVISION = 3\n')
+        CoreReleaseQualification.write(self.record_path, self.record)
+        env = dict(os.environ, WELP_CODING_REPLAY_ROOT=str(policy.PROJECT_ROOT),
+                   WELP_ADVANCED_REASONING_REPLAY_ROOT=str(policy.PROJECT_ROOT))
+        result = subprocess.run([sys.executable, '-B', '-m', 'welp_next', 'validate',
+                                 '--qualification', self.record_path, '--json'],
+                                cwd=candidate, env=env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('source inventory differs', support.cli_json(result)['check'])
 
     def test_mixed_origin_cohort_still_requires_three_verified_baselines(self):
         missing = {**self.record, 'baselines': self.record['baselines'][:2]}

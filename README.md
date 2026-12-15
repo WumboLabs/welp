@@ -10,7 +10,7 @@ appear only where a section explicitly compares configurations for one model.
 
 WELP v1.0 was HUMAN_ACCEPTED on 2026-11-11 after end-to-end validation with three
 diverse real-model families and is published as `WumboLabs/welp` tag `v1.0.0`.
-This is the **v1.7.1 source candidate**, subject to release qualification and owner approval. It defaults new Core campaigns to
+This is the **v1.7.2 source candidate**, subject to release qualification and owner approval. It defaults new Core campaigns to
 `model-baseline/4`; `/2` and `/3` remain explicitly selectable and historical
 campaigns retain their pinned method. WELP produces reproducible findings
 for a tested deployment, not comprehensive measures or rankings of general
@@ -160,7 +160,8 @@ python3 -m welp_next run    --profile PROFILE.json --section baseline
 python3 -m welp_next status --campaign CAMPAIGN --section baseline
 python3 -m welp_next resume --campaign CAMPAIGN --profile PROFILE.json
 python3 -m welp_next report --campaign CAMPAIGN --section baseline
-python3 -m welp_next validate --campaign CAMPAIGN [--campaign ...]
+python3 -m welp_next validate --campaign CAMPAIGN [--section SECTION]
+python3 -m welp_next validate --campaign CAMPAIGN --campaign ANOTHER_CAMPAIGN
 ```
 
 - `plan` checks the qualified deployment profile (§3 of SPEC) and freezes the
@@ -261,7 +262,10 @@ not become active, and retained receipts remain replayable without a grant.
 `capability-witness/2`, technical admission and scored Agentic restrictions
 are unchanged. Cross-campaign Advanced profiles identify the source Baseline
 and manifest with `deployment.reuse_baseline`; for an older Baseline build
-use its exact trusted `WELP_BASELINE_REPLAY_ROOT`. `validate --qualification`
+use its exact trusted `WELP_BASELINE_REPLAY_ROOT`. For campaigns spanning
+builds, select each [historical verifier](docs/release-validation.md#v172-maintenance-candidate)
+explicitly. Section-only verification is not whole-campaign validation.
+`validate --qualification`
 qualifies the framework offline without granting model-result publication.
 Ordinary `/3` and `/4` publication has the existing review and exact manifest gates;
 the qualification cohort remains private.

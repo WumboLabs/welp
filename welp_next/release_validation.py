@@ -21,6 +21,7 @@ negative outcomes remain admissible results; no live inference server is
 ever contacted.
 """
 import json
+import os
 from pathlib import Path
 
 from . import policy, reporting, runner, scoring_errata, store
@@ -75,6 +76,7 @@ def _ordinary_v4_advanced_tasks(target, section, config):
 
 
 def validate_section(campaign_root, section, *, baseline_replay_root=None):
+    """Local verifier. Source qualification must never delegate the target build."""
     target = Path(campaign_root) / 'sections' / section
     if not target.exists():
         return {'section': section, 'present': False, 'verified': False,
@@ -121,6 +123,10 @@ def validate_section(campaign_root, section, *, baseline_replay_root=None):
                     raise policy.CheckError('validation: Advanced/reused-baseline gate mismatch')
                 if policy.ordinary_core_run(config):
                     coding.verify_ordinary_advanced(config)
+                elif policy.is_versioned_core(profile):
+                    capture = config.get('execution_provenance') or {}
+                    runner.verify_core_inventory(capture.get('observed_inventory') or {},
+                                                 runner.observed_inventory())
             if reference:
                 result['baseline_reference'] = reference
     fixture_path = target / 'fixture.json'
@@ -293,11 +299,35 @@ def validate_section(campaign_root, section, *, baseline_replay_root=None):
     return result
 
 
+def validate_campaign_section(campaign_root, section):
+    """Campaign replay may select a different frozen build for each Core section."""
+    target = Path(campaign_root) / 'sections' / section
+    if (section not in ('baseline', *policy.ADVANCED_GATE_SECTIONS.values())
+            or not (target / 'manifest.json').is_file() or not (target / 'run.json').is_file()):
+        return validate_section(campaign_root, section)
+    config = store.read_json(target / 'run.json')
+    if not policy.is_pinned_baseline(config.get('profile') or {}):
+        return validate_section(campaign_root, section)
+
+    key = 'WELP_' + section.upper().replace('-', '_') + '_REPLAY_ROOT'
+    if key in os.environ:
+        from . import coding
+        result = coding._pinned_replay(campaign_root, config, os.environ[key], section=section)
+    else:
+        result = validate_section(campaign_root, section)
+    if result['verified']:
+        inventory = config['execution_provenance']['observed_inventory']
+        result['implementation_sha256'] = {k: inventory[k]['snapshot_sha256']
+                                           for k in ('source', 'fixtures')}
+        result['manifest_sha256'] = policy.file_sha(target / 'manifest.json')
+    return result
+
+
 def validate_campaign(campaign_root):
     campaign_root = Path(campaign_root)
     sections = sorted(p.name for p in (campaign_root / 'sections').iterdir()
                       if p.is_dir()) if (campaign_root / 'sections').exists() else []
-    results = [validate_section(campaign_root, name) for name in sections]
+    results = [validate_campaign_section(campaign_root, name) for name in sections]
     summaries = campaign_root / 'summaries'
     publication = None
     publication_file = summaries / 'website-publication.json'
@@ -308,8 +338,8 @@ def validate_campaign(campaign_root):
             publication = 'MALFORMED'
     return {'campaign': campaign_root.name, 'campaign_root': str(campaign_root),
             'sections': results,
-            'all_finalized_sections_verified': all(r.get('verified') is True
-                                                   for r in results if r['present']),
+            'all_finalized_sections_verified': bool(results) and all(
+                r.get('verified') is True for r in results),
             'publication_disposition': publication,
             'publication_disposition_emitted': publication is not None}
 
