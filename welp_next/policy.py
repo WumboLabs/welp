@@ -80,6 +80,8 @@ METHODOLOGY_AGENTIC = "agentic-offline/1"
 METHODOLOGY_AGENTIC_PRELIVE = "agentic-offline/2"
 METHODOLOGY_AGENTIC_PROPOSED = "agentic-offline/3"
 METHODOLOGY_DIAGNOSTIC = "deployment-diagnostic/1"
+METHODOLOGY_NATIVE_FIT_QUALIFICATION = "native-fit-qualification/1"
+NATIVE_FIT_QUALIFICATION_KIND = "NATIVE_FIT_QUALIFICATION"
 METHODOLOGY_CALIBRATION = "agentic-calibration/1"
 SCORED_METHODOLOGY = "agentic/3"
 SCHEMA_VERSION = 1
@@ -94,7 +96,8 @@ DEFAULT_TOP_P = 0.95
 #: it verbatim. It is not an admission vocabulary — no enumeration here, only
 #: a nonempty recorded identity.
 MODEL_EVIDENCE_KINDS = ("REAL_MODEL", "SOFTWARE_TEST")
-EVIDENCE_KINDS = (*MODEL_EVIDENCE_KINDS, "TECHNICAL_DIAGNOSTIC", "CALIBRATION")
+EVIDENCE_KINDS = (*MODEL_EVIDENCE_KINDS, "TECHNICAL_DIAGNOSTIC", "CALIBRATION",
+                  NATIVE_FIT_QUALIFICATION_KIND)
 REASONING_ARMS = ("ON", "OFF", "NOT_CONFIGURABLE")
 
 #: Explicit baseline-coverage precommitment carried in the profile under
@@ -337,6 +340,10 @@ def require_core_qualification(profile: dict, *, core_baseline=False) -> None:
 
 def is_diagnostic(profile: dict) -> bool:
     return profile.get("framework", {}).get("methodology") == METHODOLOGY_DIAGNOSTIC
+
+
+def is_native_fit_qualification(profile: dict) -> bool:
+    return profile.get("framework", {}).get("methodology") == METHODOLOGY_NATIVE_FIT_QUALIFICATION
 
 
 def is_calibration(profile: dict) -> bool:
@@ -969,9 +976,11 @@ def _validate_sampling(profile: dict) -> None:
     seed = _need(profile, "sampling.seed")
     if not _is_int(seed):
         _fail("sampling.seed", "must be an integer")
-    if not is_full_baseline(profile) and not is_diagnostic(profile) and not is_calibration(profile) and seed != M1_SEED:
+    configured = (is_full_baseline(profile) or is_diagnostic(profile)
+                  or is_calibration(profile) or is_native_fit_qualification(profile))
+    if not configured and seed != M1_SEED:
         _fail("sampling.seed", f"M1 methodology pins seed {M1_SEED}")
-    if is_full_baseline(profile) or is_diagnostic(profile) or is_calibration(profile) or float(temperature) != DEFAULT_TEMPERATURE or float(top_p) != DEFAULT_TOP_P:
+    if configured or float(temperature) != DEFAULT_TEMPERATURE or float(top_p) != DEFAULT_TOP_P:
         # Deviations from methodology defaults require recorded qualification
         # support: an explicit source path inside the sampling record.
         source = sampling.get("qualification_source")
@@ -1011,7 +1020,8 @@ def _validate_budgets(profile: dict) -> None:
     note = budgets.get("note")
     _nonempty_str(note, "budgets.note")
     overrides = budgets.get("by_category", {})
-    if not isinstance(overrides, dict) or (overrides and not is_full_baseline(profile)):
+    if (not isinstance(overrides, dict)
+            or (overrides and not (is_full_baseline(profile) or is_native_fit_qualification(profile)))):
         _fail("budgets.by_category", "M2 category budget object required")
     for category, values in overrides.items():
         if not isinstance(category, str) or not isinstance(values, dict):
@@ -1088,7 +1098,8 @@ def validate_profile(profile: dict, *, core_baseline=False) -> None:
         (FRAMEWORK_M2, METHODOLOGY_M3),
         (FRAMEWORK_M2, METHODOLOGY_M4),
         (FRAMEWORK_M2, METHODOLOGY_TEXT),
-        (FRAMEWORK_M2, METHODOLOGY_DIAGNOSTIC), (FRAMEWORK_M2, METHODOLOGY_CALIBRATION)
+        (FRAMEWORK_M2, METHODOLOGY_DIAGNOSTIC), (FRAMEWORK_M2, METHODOLOGY_CALIBRATION),
+        (FRAMEWORK_M2, METHODOLOGY_NATIVE_FIT_QUALIFICATION),
     ):
         _fail("framework.version", "unknown framework/methodology pair")
 
@@ -1099,6 +1110,10 @@ def validate_profile(profile: dict, *, core_baseline=False) -> None:
     real = evidence_kind == "REAL_MODEL"
     if (is_diagnostic(profile) != (evidence_kind == "TECHNICAL_DIAGNOSTIC")):
         _fail("evidence_kind", "technical diagnostics require their disjoint methodology/evidence kind")
+    if ((evidence_kind == NATIVE_FIT_QUALIFICATION_KIND and not is_native_fit_qualification(profile))
+            or (is_native_fit_qualification(profile)
+                and evidence_kind not in (NATIVE_FIT_QUALIFICATION_KIND, "SOFTWARE_TEST"))):
+        _fail("evidence_kind", "native-fit qualification cannot supply Model science or other diagnostics")
     if evidence_kind == "CALIBRATION" and not is_calibration(profile):
         _fail("evidence_kind", "calibration evidence requires its disjoint methodology")
     if is_calibration(profile) and evidence_kind not in ("CALIBRATION", "SOFTWARE_TEST"):
@@ -1202,9 +1217,9 @@ def validate_profile(profile: dict, *, core_baseline=False) -> None:
         _mapping(capabilities, "capabilities")
         meter = capabilities.get("context_meter")
         if isinstance(meter, dict):
-            if evidence_kind != "REAL_MODEL":
+            if evidence_kind not in ("REAL_MODEL", NATIVE_FIT_QUALIFICATION_KIND):
                 _fail("capabilities.context_meter",
-                      "a declared generic context meter requires REAL_MODEL evidence")
+                      "a declared generic context meter requires REAL_MODEL or native-fit qualification evidence")
             _validate_meter_declaration(meter)
     coverage = profile.get("coverage")
     if coverage is not None:

@@ -24,7 +24,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request
 import uuid
 
-from . import observation, policy, preflight, scoring, store
+from . import native_fit, observation, policy, preflight, scoring, store
 
 
 M1_PART = 'reliability'
@@ -1212,7 +1212,57 @@ def _prepare_failure(profile, task, path, revision, admission, budget, exc):
     return False
 
 
-def execute(profile, task, path, revision, admission, preprepared=None):
+def _fit_path(path, step):
+    return path / f'native-fit-{step:04d}.json'
+
+
+def _fit_usage_error(recon, receipt):
+    # Optional usage is not a substitute for native metering. When the
+    # generation route reports a count, a disagreement invalidates the trial.
+    prompt_tokens = (recon['usage'] or {}).get('prompt_tokens')
+    if prompt_tokens is not None and (
+            type(prompt_tokens) is not int or prompt_tokens != receipt['input_tokens']):
+        return 'native fit: generation prompt usage differs from the native meter'
+    return None
+
+
+def _guarded_native_exchange(profile, body, admission, config, path, step, timeout, *,
+                             qualified, check_grant=None, before_metadata=None, check_fit=None):
+    """One native measurement, then (only if admitted) one durable intent and send."""
+    technical = policy.is_native_fit_qualification(profile)
+    if technical and (check_grant is None or before_metadata is None or check_fit is None):
+        raise policy.CheckError('native_fit_qualification: missing qualification authority')
+    if check_grant is not None:
+        check_grant()
+    options = {} if before_metadata is None else {'before_metadata': before_metadata}
+    fit = native_fit.record(profile, body, admission, config, path, step,
+                            qualified=qualified, **options)
+    store.put_json(_fit_path(path, step), fit)
+    if check_fit is not None:
+        check_fit(fit)
+    if fit['decision'] != 'FIT':
+        return fit, None, None, False, None
+    intent = {'native_fit_sha256': policy.digest(fit)}
+    if check_grant is not None:
+        fresh = check_grant(dispatch=True) if technical else check_grant()
+        receipt = {'sha256': fresh['sha256'], 'checked_utc': fresh['checked_utc']}
+        if technical:
+            intent['technical_authority'] = receipt
+        else:
+            intent.update(authorization=receipt, section=config['section'])
+    store.generation_intent(path, body, **intent)
+    if check_grant is not None:
+        check_grant(dispatch=True) if technical else check_grant()
+    exchange = _http_exchange(profile, body, timeout)
+    recon = reconstruct_response(exchange['raw'], streaming=exchange['streaming'])
+    fatal = _fatal_condition(exchange['raw'], exchange['error'], recon['envelope'])
+    fit_error = None if fatal else _fit_usage_error(recon, fit)
+    return fit, exchange, recon, fatal, fit_error
+
+
+def execute(profile, task, path, revision, admission, preprepared=None, *, native_fit_config=None):
+    if policy.is_native_fit_qualification(profile):
+        raise policy.CheckError('native_fit_qualification: cannot execute scored tasks')
     text_only = policy.is_text_core(profile)
     live_text = policy.is_live_text(profile)
     core_real = policy.is_core_real_baseline(profile)
@@ -1226,6 +1276,15 @@ def execute(profile, task, path, revision, admission, preprepared=None):
                       and path.parent.name == task['id'] and path.parent.parent.name == 'evidence'
                       and target.resolve() == (Path(profile['campaign_root']) / 'sections' / scope).resolve())
     policy.require_core_qualification(profile, core_baseline=core_route)
+    if profile['evidence_kind'] == 'REAL_MODEL' and path.parents[2].name == 'advanced-tool-use':
+        from . import advanced_tool_use
+        fixture, tasks = advanced_tool_use.load_tasks()
+        if (native_fit_config is None or native_fit_config != store.read_json(path.parents[2] / 'run.json')
+                or native_fit_config.get('native_fit') != native_fit.VERSION
+                or native_fit_config.get('fixture_sha256') != policy.digest(fixture)
+                or tasks.get(task['id']) != task or preprepared is not None):
+            raise policy.CoreBaselineAuthorizationError(
+                'advanced-tool-use.authorization: requires the pinned native-fit task')
     if text_only and (
             revision != policy.digest(profile)
             or admission.get('profile_revision') != revision
@@ -1322,31 +1381,41 @@ def execute(profile, task, path, revision, admission, preprepared=None):
     calls_used = 0
     step = 0
     final = None
+    fit_stop = None
+    fit_error = None
+    fit_qualified = (native_fit.qualify(profile, admission) if native_fit_config is not None else None)
     observation.capture(profile, task, path, 'before')
     while True:
         step += 1
         body = request_body(profile, {**prepared, 'messages': messages})
-        if core_real:
-            fresh = check_grant()
-            intent_grant = {'sha256': fresh['sha256'], 'checked_utc': fresh['checked_utc']}
-            if scope == 'baseline':
-                store.generation_intent(path, body, authorization=intent_grant)
-            else:
-                store.generation_intent(path, body, authorization=intent_grant, section=scope)
-            # Revocation during the durable write must not result in a send.
-            check_grant()
-            if live_text:
-                expires = datetime.fromisoformat(fresh['grant']['core_authorization']['expires_utc'])
-                if (expires - datetime.now(timezone.utc)).total_seconds() <= budget['timeout_seconds']:
-                    raise policy.CoreBaselineAuthorizationError('text_core.authorization: dispatch cannot fit grant window')
-                store.put_json(path / f'generation-{step:04d}-dispatch.json', {
-                    'request_sha256': policy.digest(body), 'core_baseline_activation_sha256': fresh['sha256']})
-                check_grant()
+        if native_fit_config is not None:
+            fit, exchange, recon, fatal_stop, fit_error = _guarded_native_exchange(
+                profile, body, admission, native_fit_config, path, step, budget['timeout_seconds'],
+                qualified=fit_qualified, check_grant=check_grant if core_real else None)
+            if exchange is None:
+                fit_stop = {'exchange': step, 'fit_sha256': policy.digest(fit),
+                            'profile': profile, 'preflight': admission}
+                break
         else:
-            store.generation_intent(path, body)
-        exchange = _http_exchange(profile, body, budget['timeout_seconds'])
-        recon = reconstruct_response(exchange['raw'], streaming=exchange['streaming'],
-                                     text_only=text_only)
+            if core_real:
+                fresh = check_grant()
+                intent_grant = {'sha256': fresh['sha256'], 'checked_utc': fresh['checked_utc']}
+                store.generation_intent(path, body, authorization=intent_grant, section=scope)
+                # Revocation during the durable write must not result in a send.
+                check_grant()
+                if live_text:
+                    expires = datetime.fromisoformat(fresh['grant']['core_authorization']['expires_utc'])
+                    if (expires - datetime.now(timezone.utc)).total_seconds() <= budget['timeout_seconds']:
+                        raise policy.CoreBaselineAuthorizationError('text_core.authorization: dispatch cannot fit grant window')
+                    store.put_json(path / f'generation-{step:04d}-dispatch.json', {
+                        'request_sha256': policy.digest(body), 'core_baseline_activation_sha256': fresh['sha256']})
+                    check_grant()
+            else:
+                store.generation_intent(path, body)
+            exchange = _http_exchange(profile, body, budget['timeout_seconds'])
+            recon = reconstruct_response(exchange['raw'], streaming=exchange['streaming'],
+                                         text_only=text_only)
+            fatal_stop = _fatal_condition(exchange['raw'], exchange['error'], recon['envelope'])
         text_defect = (_text_exchange_defect(recon, exchange['error'],
                                              needs_history=step <= len(followups), authentic=live_text)
                        if text_only else None)
@@ -1374,16 +1443,13 @@ def execute(profile, task, path, revision, admission, preprepared=None):
             more = bool(asked and executor is not None and calls_used < tool_bound)
         else:
             more = False
-        fatal_stop = _fatal_condition(exchange['raw'], exchange['error'], envelope)
-        if fatal_stop or text_defect:
-            # Never continue after a fatal device/host condition or a
-            # Text protocol violation. Retain the original terminal exchange
-            # and reconstruct the same safety/technical disposition offline.
+        if fatal_stop or text_defect or fit_error:
             more = False
         if repetitions > 1:
             repeat_records.append({'repeat': step, 'envelope': envelope,
                                    'raw_sha256': recon['raw_sha256'], 'timings': timings})
-        if tools and assistant is not None and executor is not None and not (fatal_stop or text_defect):
+        if tools and assistant is not None and executor is not None and not (
+                fatal_stop or text_defect or fit_error):
             # Advance the frozen simulator BEFORE any evidence file is named:
             # an executor defect, a native-protocol violation, or the frozen
             # call bound terminates the attempt HERE, and a terminal exchange
@@ -1445,13 +1511,9 @@ def execute(profile, task, path, revision, admission, preprepared=None):
         elif repetitions > 1:
             pass  # identical rendered request; a genuinely independent response
 
-    body, exchange, recon, timings, usage = final
-    observation.capture(profile, task, path, 'after')
-    scored = recon['envelope']
-    if m2 and tools:
-        scored = {**(scored if isinstance(scored, dict) else {}),
-                  'tool_events': [{'tool': event['tool'], 'arguments': event['arguments'],
-                                   'result': event['result']} for event in tool_events]}
+    if fit_stop is None:
+        observation.capture(profile, task, path, 'after')
+    if m2 and tools and (fit_stop is None or step > 1):
         receipt = {'unit_id': task['id'], 'attempt_id': path.name,
                    'profile_revision': revision, 'events': tool_events}
         if protocol_error:
@@ -1461,6 +1523,18 @@ def execute(profile, task, path, revision, admission, preprepared=None):
         if unexecuted_requests:
             receipt['unexecuted_requests'] = unexecuted_requests
         store.put_json(path / 'tool-events.json', receipt)
+    if fit_stop is not None:
+        # Earlier exchanges keep their original turn records and intents. The
+        # rejected exchange has neither an intent nor a response/score.
+        store.put_json(path / 'native-fit-stop.json', fit_stop)
+        return False
+
+    body, exchange, recon, timings, usage = final
+    scored = recon['envelope']
+    if m2 and tools:
+        scored = {**(scored if isinstance(scored, dict) else {}),
+                  'tool_events': [{'tool': event['tool'], 'arguments': event['arguments'],
+                                   'result': event['result']} for event in tool_events]}
     if (m2 and 'sandbox' in (prepared.get('requires') or [])
             and not (text_only and (text_defect or fatal_stop))):
         record, submission_sha = _sandbox_record(prepared, recon['envelope'], budget)
@@ -1484,7 +1558,11 @@ def execute(profile, task, path, revision, admission, preprepared=None):
                   'http_status': exchange['status'], 'http_headers': exchange['headers'],
                   'transport_error': exchange['error'], 'client_deadline_exhausted': exchange['timed_out'],
                   'fatal_device_condition': False, 'timings': timings}
-    if tool_failure:
+    if fit_error:
+        conditions['native_fit_error'] = fit_error
+        score = {**scoring.invalid_score(fit_error), 'native_fit_error': fit_error}
+        fatal = False
+    elif tool_failure:
         # Genuine simulator integration defect: INVALID, never a model outcome.
         conditions['tool_integration_error'] = f'tool simulator: {tool_failure}'
         score = scoring.invalid_score(conditions['tool_integration_error'])
@@ -1519,19 +1597,21 @@ def _read_raw(path):
         raise policy.CheckError(f'replay.evidence.{Path(path).name}: {exc}') from exc
 
 
-def attempt_exchanges(path, phase):
+def attempt_exchanges(path, phase, *, without_terminal_response=False):
     """Ordered per-exchange ORIGINAL evidence for one attempt.
 
     Non-final exchanges live under ``<phase>-NN-`` prefixes; the final
     exchange is stored under the root file names (a single-exchange attempt
-    has root files only). Any missing auxiliary raises."""
+    has root files only). A pre-dispatch fit stop has no terminal response;
+    all earlier exchanges retain their original prefixes."""
     path = Path(path)
     numbers = []
     index = 1
     while (path / f'{phase}-{index:02d}-request.json').exists():
         numbers.append((index, False))
         index += 1
-    numbers.append((index, True))
+    if not without_terminal_response:
+        numbers.append((index, True))
     exchanges = []
     for number, final in numbers:
         prefix = '' if final else f'{phase}-{number:02d}-'
@@ -1566,7 +1646,8 @@ def conversation_messages(prepared, envelopes):
     return chains
 
 
-def _validate_tool_events(profile, task, prepared, exchanges, recons, receipt):
+def _validate_tool_events(profile, task, prepared, exchanges, recons, receipt, *,
+                          guarded=False, fit_stop=False, fit_error=False):
     """Replay the frozen simulator over the calls the RAW assistant messages
     actually requested and verify the record against the ACTUAL conversation
     chain.
@@ -1621,8 +1702,13 @@ def _validate_tool_events(profile, task, prepared, exchanges, recons, receipt):
         assistant = _assistant_message(recon['envelope'])
         calls = _message_tool_calls(assistant) if assistant is not None else []
         if exchange['final']:
-            final_calls = calls
+            final_calls = [] if fit_error else calls
             break
+        if guarded and (not calls or index >= _tool_bound(prepared)
+                        or _fatal_condition(exchange['raw'],
+                                            exchange['conditions'].get('transport_error'),
+                                            recon['envelope'])):
+            raise policy.CheckError('replay.native_fit: response could not lead to another tool exchange')
         if assistant is None:
             raise policy.CheckError(
                 f'replay.tools: exchange {exchange["index"]} of {task["id"]} '
@@ -1636,6 +1722,8 @@ def _validate_tool_events(profile, task, prepared, exchanges, recons, receipt):
             call_id = call.get('id') if isinstance(call, dict) else None
             name, arguments = _parse_tool_call(call)
             if (not isinstance(event, dict)
+                    or (guarded and (not isinstance(call_id, str) or not call_id
+                                     or index >= _tool_bound(prepared)))
                     or set(event) != {'tool', 'arguments', 'result', 'tool_call_id', 'message'}
                     or event.get('tool_call_id') != call_id
                     or event.get('tool') != name
@@ -1690,7 +1778,7 @@ def _validate_tool_events(profile, task, prepared, exchanges, recons, receipt):
         if excess:
             raise policy.CheckError(
                 f'replay.tools: unexecuted requests of {task["id"]} without requested calls')
-    return replayed
+    return messages if fit_stop else replayed
 
 
 def _validate_sandbox_record(prepared, recon, saved):
@@ -1806,7 +1894,64 @@ def validate_abandoned_text_attempt(profile, task, path, activation=None):
             messages = messages + [_assistant_message(recon['envelope']), followups[index - 1]]
 
 
+def _fit_run(path):
+    target = path.parent.parent.parent
+    config_path = target / 'run.json'
+    if target.name != 'advanced-tool-use' or not config_path.is_file():
+        return None
+    config = store.read_json(config_path)
+    if 'native_fit' not in config:
+        return None  # historical evidence keeps its original replay contract
+    if config['native_fit'] != native_fit.VERSION:
+        raise policy.CheckError('replay.native_fit: unsupported evidence contract')
+    return config
+
+
+def _verify_fit_files(path, exchanges, *, stopped):
+    steps = len(exchanges)
+    expected = {
+        *(f'native-fit-{i:04d}.json' for i in range(1, steps + 1 + stopped)),
+        *(f'generation-{i:04d}-intent.json' for i in range(1, steps + 1)),
+    }
+    actual = {p.name for pattern in ('native-fit-[0-9]*.json', 'generation-*.json')
+              for p in path.glob(pattern)}
+    if actual != expected:
+        raise policy.CheckError('replay.native_fit: fit/dispatch inventory mismatch')
+    turns = {p.name for p in path.glob('turn-*.json')} | {
+        p.name for p in path.glob('turn-*.raw')}
+    expected_turns = {f'{row["prefix"]}{suffix}' for row in exchanges if not row['final']
+                      for suffix in ('request.json', 'response.raw', 'conditions.json',
+                                     *(['reconstruction.json'] if row['request'].get('stream') else []))}
+    if turns != expected_turns:
+        raise policy.CheckError('replay.native_fit: original turn inventory mismatch')
+
+
+def verify_native_fit_stop(profile, task, path, config, admissions):
+    """Reconstruct a technical stop separately from the scored attempt inventory."""
+    path = Path(path)
+    marker = store.read_json(path / 'native-fit-stop.json')
+    if (not isinstance(marker, dict)
+            or set(marker) != {'exchange', 'fit_sha256', 'profile', 'preflight'}
+            or type(marker['exchange']) is not int or marker['exchange'] < 1
+            or not isinstance(marker['profile'], dict)
+            or not isinstance(marker['preflight'], dict)
+            or marker['preflight'] not in admissions
+            or config['profile'] != profile or _fit_run(path) != config
+            or not (path / 'trial-boundary.json').is_file()
+            or any((path / name).exists() for name in
+                   ('request.json', 'response.raw', 'conditions.json', 'score.json',
+                    'attempt.json', 'reconstruction.json'))):
+        raise policy.CheckError('replay.native_fit: invalid terminal pre-dispatch boundary')
+    actual = policy.recorded_profile(config, {**marker, 'profile_revision': policy.digest(marker['profile'])})
+    policy.validate_echo(actual, marker['preflight'].get('echo'))
+    return _replay_attempt(actual, task, path, config, fit_stop=marker)
+
+
 def replay_attempt(profile, task, path):
+    return _replay_attempt(profile, task, Path(path), _fit_run(Path(path)))
+
+
+def _replay_attempt(profile, task, path, fit_config, *, fit_stop=None):
     """Reconstruct one committed attempt's score from ORIGINAL evidence only.
 
     Reads preparation.json, per-exchange request/response.raw/conditions,
@@ -1825,18 +1970,17 @@ def replay_attempt(profile, task, path):
     assistant turn). Returns (score, fatal); raises policy.CheckError on any
     missing or inconsistent auxiliary, so a missing auxiliary fails
     validation."""
-    path = Path(path)
     policy.require_core_qualification(profile, core_baseline=True)
     methodology = profile['framework']['methodology']
     text_only = policy.is_text_core(profile)
     qualification = policy.is_pinned_baseline(profile)
-    if qualification and (
+    if qualification and fit_stop is None and (
             store.read_json(path / 'attempt.json').get('methodology') != methodology):
         raise policy.CheckError(f'replay.methodology: {methodology} attempt pin required')
     m2 = policy.is_full_baseline(profile)
     revision = policy.digest(profile)
     if m2:
-        conditions = store.read_json(path / 'conditions.json')
+        conditions = fit_stop if fit_stop is not None else store.read_json(path / 'conditions.json')
         core_real = policy.is_core_real_baseline(profile)
         if core_real:
             scope = path.parents[2].name
@@ -1851,10 +1995,12 @@ def replay_attempt(profile, task, path):
         before_fatal = before_path.exists() and store.read_json(before_path).get('fatal')
         after_fatal = after_path.exists() and store.read_json(after_path).get('fatal')
         if conditions.get('preparation_error'):
+            if fit_config is not None:
+                raise policy.CheckError('replay.native_fit: preparation failure cannot be a finalized trial')
             return scoring.invalid_score(conditions['preparation_error'], host=bool(before_fatal)), bool(before_fatal)
         if after_fatal:
             return scoring.invalid_score('post-request accelerator safety failure', host=True), True
-        if conditions.get('tool_integration_error'):
+        if conditions.get('tool_integration_error') and fit_config is None:
             return scoring.invalid_score(conditions['tool_integration_error']), False
         saved = store.read_json(path / 'preparation.json')
         prepared = saved.get('prepared_task')
@@ -1863,7 +2009,7 @@ def replay_attempt(profile, task, path):
                 or saved.get('profile_revision') != revision
                 or saved.get('prepared_sha256') != policy.digest(prepared)):
             raise policy.CheckError('replay.preparation: identity mismatch')
-        if qualification:
+        if qualification or fit_config is not None:
             from . import baseline
             baseline.validate_preparation(profile, task, prepared, saved.get('construction_evidence'))
     else:
@@ -1881,7 +2027,10 @@ def replay_attempt(profile, task, path):
     else:
         expected_count = None  # the frozen protocol decides the exchange count
     phase = 'repeat' if repetitions > 1 else 'turn'
-    exchanges = attempt_exchanges(path, phase)
+    exchanges = attempt_exchanges(path, phase, without_terminal_response=fit_stop is not None)
+    if fit_config is not None:
+        _verify_fit_files(path, exchanges, stopped=fit_stop is not None)
+        fit_qualified = native_fit.qualify(profile, conditions['preflight'])
     binding = {'unit_id': task['id'], 'attempt_id': path.name, 'profile_revision': revision}
 
     def check_binding(saved, label):
@@ -1890,6 +2039,7 @@ def replay_attempt(profile, task, path):
 
     recons = []
     text_defect = None
+    fit_error = None
     for exchange in exchanges:
         if m2 and core_real:
             intent = store.read_json(path / f'generation-{exchange["index"]:04d}-intent.json')
@@ -1904,6 +2054,19 @@ def replay_attempt(profile, task, path):
                     raise policy.CheckError('replay.authorization: mismatched Text dispatch boundary')
         elif text_only:
             _verify_text_intent(path, exchange['index'], exchange['request'])
+        if fit_config is not None:
+            index = exchange['index']
+            receipt = store.read_json(_fit_path(path, index))
+            fit = native_fit.verify(profile, exchange['request'], conditions['preflight'],
+                                    fit_config, path, index, receipt, qualified=fit_qualified)
+            if fit['decision'] != 'FIT':
+                raise policy.CheckError('replay.native_fit: dispatched a rejected exchange')
+            if not core_real:
+                intent = store.read_json(path / f'generation-{index:04d}-intent.json')
+            if (intent.get('request') != exchange['request']
+                    or intent.get('accounting') != policy.ATTEMPT_ACCOUNTING
+                    or intent.get('native_fit_sha256') != policy.digest(receipt)):
+                raise policy.CheckError('replay.native_fit: mismatched dispatch intent')
         if text_only:
             request_path = path / (exchange['prefix'] + 'request.json')
             if _read_raw(request_path) != policy.canonical(exchange['request']) + b'\n':
@@ -1918,6 +2081,12 @@ def replay_attempt(profile, task, path):
                 f'replay.timings: exchange {exchange["index"]} of {task["id"]} '
                 'misattributes the transport mode')
         recon = reconstruct_response(exchange['raw'], streaming=streaming, text_only=text_only)
+        if fit_config is not None:
+            fatal = _fatal_condition(exchange['raw'], exchange['conditions'].get('transport_error'),
+                                     recon['envelope'])
+            fit_error = None if fatal else _fit_usage_error(recon, fit)
+            if fit_error and not exchange['final']:
+                raise policy.CheckError('replay.native_fit: dispatch continued after meter disagreement')
         if text_only:
             error = exchange['conditions'].get('transport_error')
             text_defect = _text_exchange_defect(recon, error,
@@ -1970,6 +2139,32 @@ def replay_attempt(profile, task, path):
                 'TTFT observation outside the exchange')
         recons.append(recon)
 
+    if fit_stop is not None:
+        step = len(exchanges) + 1
+        if fit_stop['exchange'] != step or step > _tool_bound(prepared) + 1:
+            raise policy.CheckError('replay.native_fit: rejected exchange index mismatch')
+        if exchanges:
+            receipt = store.read_json(path / 'tool-events.json')
+            check_binding(receipt, 'tools')
+            messages = _validate_tool_events(profile, task, prepared, exchanges, recons,
+                                             receipt, guarded=True, fit_stop=True)
+        else:
+            if (path / 'tool-events.json').exists():
+                raise policy.CheckError('replay.native_fit: tool events without a dispatch')
+            messages = prepared['messages']
+        body = request_body(profile, {**prepared, 'messages': messages})
+        receipt = store.read_json(_fit_path(path, step))
+        fit = native_fit.verify(profile, body, conditions['preflight'], fit_config, path, step,
+                                receipt, qualified=fit_qualified)
+        if fit_stop['fit_sha256'] != policy.digest(receipt) or fit['decision'] == 'FIT':
+            raise policy.CheckError('replay.native_fit: terminal fit decision mismatch')
+        return fit['decision']
+
+    if fit_config is not None:
+        if conditions.get('native_fit_error') != fit_error:
+            raise policy.CheckError('replay.native_fit: false generation parity attribution')
+        if conditions.get('tool_integration_error') and not fit_error:
+            return scoring.invalid_score(conditions['tool_integration_error']), False
     root = exchanges[-1]
     scored = recons[-1]['envelope']
     extras = {}
@@ -2042,7 +2237,11 @@ def replay_attempt(profile, task, path):
         receipt = store.read_json(path / 'tool-events.json')
         check_binding(receipt, 'tools')
         extras['tool_events'] = _validate_tool_events(profile, task, prepared,
-                                                      exchanges, recons, receipt)
+                                                      exchanges, recons, receipt,
+                                                      guarded=fit_config is not None,
+                                                      fit_error=bool(fit_error))
+        if fit_error:
+            return {**scoring.invalid_score(fit_error), 'native_fit_error': fit_error}, False
     if sandbox_required:
         saved = store.read_json(path / 'sandbox-execution.json')
         check_binding(saved, 'sandbox')

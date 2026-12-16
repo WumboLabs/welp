@@ -265,6 +265,8 @@ def _advancement_gate(profile, section='coding', *, replay_root=None):
     Everything else blocks before any dispatch."""
     if policy.is_text_core(profile):
         _fail('coding.baseline', 'Text Core cannot authorize Advanced')
+    if policy.is_native_fit_qualification(profile):
+        _fail('coding.baseline', 'technical native-fit qualification cannot authorize Advanced')
     if (profile['framework']['methodology'] == policy.METHODOLOGY_M4
             and not policy.is_core_real_baseline(profile)):
         _fail('coding.baseline', 'model-baseline/4 requires canonical REAL_MODEL evidence for Advanced planning')

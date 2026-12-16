@@ -216,6 +216,26 @@ The v1.6.0 SPEC §11.2 continuity provision is historical and does not transfer
 to this candidate. Software qualification, scientific release validation,
 public release and operational promotion are separate decisions.
 
+## Advanced Tool Use native-fit qualification
+
+Prospective exchanges require the exact native prompt and unchanged reserve
+to fit the qualified slot before generation intent. The separate technical
+qualification route is for a bound private first request, correlated tool
+continuation, exact-capacity request, and one-token overflow denial. It does
+not use ordinary Advanced authorization. The operator binds the original
+deployment, technical profile, request inventory, resource admission,
+implementation digests, and limits to an independent authority digest.
+No tool is invoked by this route; representative feedback is precommitted
+input, not a new observation attributed to the model.
+
+Use `python3 -m welp_next.native_fit_qualification run <private-bundle>
+--authority-sha256 <digest>` only after fresh deployment and device admission.
+Use `verify <evidence-root>` with the same digest offline. Retire the live
+authority and independently reconcile metadata, native starts, original
+responses, and handback. Do not resume an interrupted qualification or count
+it as scored work. An engineering or historical replay result does not
+substitute for candidate-specific scientific execution.
+
 ## Software verification
 
 From a prepared source tree (standard library only):

@@ -46,9 +46,26 @@ class CannedNativeEndpoint(MeterEndpoint):
                 receipt = outer.lookup.record_post(uid, raw)
                 outer._count('chat/completions')
                 status, body = outer.lookup.payload_for(uid)
+                if uid and uid.startswith('advanced-tool-') and status == 200:
+                    request = json.loads(raw)
+                    prompt = outer.render(request)
+                    count = len(outer.tokenize({'content': prompt, 'add_special': True})['tokens'])
+                    response = json.loads(body)
+                    response['usage']['prompt_tokens'] = count
+                    response['usage']['total_tokens'] = count + response['usage']['completion_tokens']
+                    body = policy.canonical(response)
                 outer.lookup.complete_post(receipt, status, body)
                 return outer._send(self, status, body)
         return Handler
+
+    def configuration(self):
+        return {**super().configuration(), 'backend': self.profile['runtime']['backend']}
+
+    def render(self, body):
+        prompt = super().render(body)
+        if 'tools' in body:
+            prompt += json.dumps(body, sort_keys=True)
+        return prompt
 
 
 def sequence(*envelopes):
@@ -162,6 +179,26 @@ def prepare_native_endpoint(h):
             payloads[uid] = (200, wire(multi))
     h.endpoint = CannedNativeEndpoint(h.profile, tasks, payloads, render=h.RENDER)
     h.profile['runtime']['serve']['endpoint'] = h.endpoint.url('')
+    # Qualify the same full-schema renderer used by Advanced Tool Use with a
+    # genuine assistant/tool continuation and matching retained native usage.
+    witness = next(w for w in h.profile['capabilities']['context_meter']['witnesses']
+                   if w['class'] == 'tool_continuation')
+    request_path = Path(witness['request']['path'])
+    response_path = Path(witness['response']['path'])
+    request = store.read_json(request_path)
+    request['messages'].extend([
+        {'role': 'assistant', 'content': None, 'tool_calls': [{
+            'id': 'call_witness', 'type': 'function',
+            'function': {'name': 'read_file', 'arguments': '{}'}}]},
+        {'role': 'tool', 'tool_call_id': 'call_witness', 'content': 'witness result'}])
+    request_path.write_bytes(policy.canonical(request) + b'\n')
+    count = len(h.endpoint.tokenize({'content': h.endpoint.render(request),
+                                     'add_special': True})['tokens'])
+    response_path.write_bytes(b'data: ' + policy.canonical({
+        'usage': {'prompt_tokens': count}}) + b'\n\ndata: [DONE]\n\n')
+    witness['request']['sha256'] = support.sha256_file(request_path)
+    witness['response']['sha256'] = support.sha256_file(response_path)
+    witness['meter_tokens'] = count
     return h.endpoint
 
 
@@ -272,6 +309,16 @@ class CoreV4Advanced(unittest.TestCase):
                 self.assertEqual(h.endpoint.counts, before_routes)
                 self.assertFalse((target / 'run.json').exists())
         self.set_authorization(original)
+        if module is advanced_tool_use:
+            execute = runner.execute
+            def substitute_prompt(profile, task, *args, **kwargs):
+                return execute(profile, {**task, 'messages': [{'role': 'user', 'content': 'Private control'}]},
+                               *args, **kwargs)
+            with patch.object(runner, 'execute', side_effect=substitute_prompt), \
+                 self.assertRaisesRegex(policy.CoreBaselineAuthorizationError, 'pinned native-fit task'):
+                module.run(h.profile)
+            self.assertFalse(list(target.rglob('generation-*-intent.json')))
+            self.assertEqual(h.endpoint.lookup.post_count(), before)
         if module is advanced_reasoning:
             # Interrupt only after the real runner has committed its first
             # scored attempt. Recovery must not repeat that observation.

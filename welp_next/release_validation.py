@@ -171,6 +171,36 @@ def validate_section(campaign_root, section, *, baseline_replay_root=None):
             if not fixture_file.exists():
                 raise policy.CheckError('validation.tool_use: fixture missing')
             tool_tasks = _advanced_tool_tasks(config, _read(fixture_file))
+        terminal_native_fit = {}
+        if section == 'advanced-tool-use':
+            from . import advanced_tool_use
+            try:
+                summary_path = target / 'summary.json'
+                summary = (store.read_json(summary_path)
+                           if summary_path.exists() or 'native_fit' in config else None)
+                terminal_native_fit = advanced_tool_use.verify_native_fit_stops(
+                    target, config, units, v4_tasks if v4_tasks is not None else tool_tasks,
+                    summary, replay_all=True)
+                if 'native_fit' in config:
+                    if summary.get('remaining_units'):
+                        raise policy.CheckError('validation.tool_use: sealed pending work')
+                    result['technical_stops'] = terminal_native_fit
+                    result['state'] = summary['state']
+                    result['scientific_validation'] = advanced_tool_use.scientific_validation(summary)
+                    receipt = store.read_json(target / 'validation.json')
+                    if receipt != {'disposition': 'PASS', 'methodology': config['methodology'],
+                                   'evidence_kind': config['profile']['evidence_kind'],
+                                   'scientific_validation': result['scientific_validation']}:
+                        raise policy.CheckError('validation.tool_use: scientific validation mismatch')
+                    result.update(inventory_identities=len(units),
+                                  units_replayed=sum(policy.resolved_attempt(rows) is not None
+                                                     for rows in units.values()),
+                                  technical_not_run_verified=[uid for uid in terminal_native_fit
+                                                              if not units[uid]],
+                                  replay_failures=[], verified=True)
+                    return result
+            except policy.CheckError as exc:
+                replay_failures.append(str(exc))
         replayed = 0
         for uid, rows in units.items():
             resolved = policy.resolved_attempt(rows)

@@ -693,6 +693,21 @@ default). The per-task executed-call bound is frozen fixture content
 task's declared `simulator.executor` dotted path (pinned science modules
 only); undeclared tasks keep the pinned recovery simulator unchanged.
 
+**Prospective native-fit admission:** measure the exact native request,
+including tool schemas, tool choice, reasoning controls, assistant calls and
+correlated feedback. Before each generation intent and dispatch, the native
+prompt plus the unchanged completion reserve must fit the qualified effective
+per-slot context. Unsupported, inconsistent or unavailable metering and
+insufficient context are technical dispositions. A rejected exchange is not
+a trial; genuine earlier exchanges and completed units are preserved.
+Offline verification reconstructs the decision and its dispatch boundary.
+Sealed historical runs retain their recorded verifier and evidence contract.
+
+Private technical native-fit qualification uses the same guard under a distinct,
+time-limited authority and exact non-scored request inventory. The resulting
+evidence only qualifies the tested dispatch mechanism and deployment. It is
+not an advancement witness, scored observation, or release-cohort execution.
+
 **Gate:** recorded `tool-use` ADVANCE or attributed EXPLORATORY, computed
 from the campaign baseline (in-campaign or reuse attribution; the unchanged
 standard eligibility is preserved alongside any human-directed selection).

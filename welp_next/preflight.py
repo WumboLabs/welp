@@ -160,8 +160,11 @@ def _http_get_json(url, data=None):
     return status, parsed, hashlib.sha256(raw).hexdigest(), len(raw)
 
 
-def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=None):
+def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=None,
+           before_metadata=None):
     evidence = offline(profile, core_baseline=core_baseline or advanced_section is not None)
+    if policy.is_native_fit_qualification(profile) and before_metadata is None:
+        raise CheckError("native_fit_qualification: bounded metadata authority required")
     live_text = policy.is_live_text(profile)
     if policy.is_text_core(profile):
         from . import sandbox
@@ -217,6 +220,8 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
             policy.require_text_request(payload)
         if activation is not None:
             check_grant(expected=activation["sha256"])
+        if before_metadata is not None:
+            before_metadata(path, payload, GET_TIMEOUT_SECONDS)
         metadata_count += 1
         status, body, sha, size = _http_get_json(base + path, None if payload is None else policy.canonical(payload))
         observed[path] = {"status": status, "body": body, "raw_sha256": sha, "raw_bytes": size}

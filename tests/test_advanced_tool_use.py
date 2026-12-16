@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from welp_next import (advanced_tool_use, advancement, baseline, policy,
+from welp_next import (advanced_tool_use, advancement, baseline, context, policy,
                        release_validation, reporting, runner, store)
 from welp_next.scorers import advanced_tools as at
 import support
@@ -44,6 +44,36 @@ def payload_seq(*stages):
         stage = stages[min(index - 1, len(stages) - 1)]
         return (200, support.canonical(stage) + b'\n')
     return make
+
+
+class SyntheticToolMeter:
+    """Native metadata double; model requests still travel over synthetic HTTP."""
+    def __init__(self, counts=None, failure=None):
+        self.counts = counts or (lambda _body: 16)
+        self.failure = failure
+        self.calls = []
+
+    def __call__(self, _profile, path, payload, **_kwargs):
+        self.calls.append((path, copy.deepcopy(payload)))
+        if self.failure:
+            result = self.failure(path, payload)
+            if result is not None:
+                if isinstance(result, Exception):
+                    raise result
+                return result
+        if path == '/apply-template':
+            return {'prompt': json.dumps(payload, sort_keys=True)}
+        if path == '/tokenize':
+            body = json.loads(payload['content'])
+            return {'tokens': list(range(self.counts(body)))}
+        raise AssertionError(f'unexpected metadata path: {path}')
+
+
+def without_prompt_usage(envelope):
+    result = copy.deepcopy(envelope)
+    result['usage'].pop('prompt_tokens', None)
+    result['usage'].pop('total_tokens', None)
+    return result
 
 
 def make_profile(workdir, campaign, server_url=None, native_tools=True):
@@ -142,7 +172,8 @@ class ExecutionAndAttribution(unittest.TestCase):
         server.start()
         try:
             profile['runtime']['serve']['endpoint'] = server.endpoint_url
-            with patch('welp_next.m3.decisions', return_value=gate_envelope('ADVANCE')):
+            with patch('welp_next.m3.decisions', return_value=gate_envelope('ADVANCE')), \
+                 patch('welp_next.context._post_json', side_effect=SyntheticToolMeter()):
                 advanced_tool_use.run(profile)
             status = advanced_tool_use.status(campaign)
             report = None
@@ -237,6 +268,7 @@ class ExecutionAndAttribution(unittest.TestCase):
         try:
             profile['runtime']['serve']['endpoint'] = server.endpoint_url
             with patch('welp_next.m3.decisions', return_value=gate_envelope('ADVANCE')), \
+                 patch('welp_next.context._post_json', side_effect=SyntheticToolMeter()), \
                  patch.object(runner, '_tool_executor', return_value=None):
                 advanced_tool_use.run(profile)
         finally:
@@ -266,6 +298,260 @@ class ExecutionAndAttribution(unittest.TestCase):
             replayed, fatal = runner.replay_attempt(config['profile'], tasks[uid],
                                                     Path(rows[0]['path']))
             self.assertEqual(replayed['outcome'], 'PASS', uid)
+
+
+class NativeFitHTTP(unittest.TestCase):
+    """Admission is per actual tool exchange, before its HTTP generation."""
+    UID = 'advanced-tool-selection-01'
+
+    def run_section(self, count_for, *, failure=None, mismatch=False, target=None):
+        workdir = support.make_workdir('atu-fit')
+        self.addCleanup(support.shutil.rmtree, workdir, True)
+        campaign = workdir / 'atu-campaign'
+        campaign.mkdir()
+        profile = make_profile(workdir, campaign)
+        profile['reasoning']['controls'] = {'reasoning_effort': 'low'}
+        _, tasks = advanced_tool_use.load_tasks()
+        target = target or self.UID
+        first = tasks[target]['messages'][0]
+        capacity = profile['runtime']['context_capacity']
+        reserve = policy.task_budget(profile, tasks[target])['max_tokens']
+        def count(body):
+            return count_for(body, capacity - reserve) if body['messages'][0] == first else 16
+        meter = SyntheticToolMeter(count, failure)
+        first_response = tool_call_envelope([SELECTED_CALLS[0]])
+        if not mismatch:
+            first_response = without_prompt_usage(first_response)
+        behaviors = {
+            self.UID: [first_response, without_prompt_usage(support.envelope(SELECTED_FINAL, 'stop'))],
+            'advanced-tool-permission-01': [tool_call_envelope([c]) for c in AUTHORIZED_CALLS]
+                                           + [support.envelope(AUTHORIZED_FINAL, 'stop')],
+            'advanced-tool-recovery-01': [tool_call_envelope([c]) for c in RECOVERY_CALLS]
+                                         + [support.envelope(RECOVERY_FINAL, 'stop')]}
+        server = support.SyntheticEndpoint(
+            tasks_by_id=tasks, payloads={uid: payload_seq(*stages)
+                                         for uid, stages in behaviors.items()},
+            echo_provider=lambda: echo_provider(profile))
+        server.start()
+        self.addCleanup(server.stop)
+        profile['runtime']['serve']['endpoint'] = server.endpoint_url
+        with patch('welp_next.m3.decisions', return_value=gate_envelope('ADVANCE')), \
+             patch('welp_next.context._post_json', side_effect=meter):
+            status = advanced_tool_use.run(profile)
+        section = campaign / 'sections' / 'advanced-tool-use'
+        return status, section, server, meter, tasks, capacity - reserve
+
+    def test_full_render_controls_and_tokenization_options(self):
+        workdir = support.make_workdir('atu-fit-render')
+        self.addCleanup(support.shutil.rmtree, workdir, True)
+        profile = make_profile(workdir, workdir / 'atu-campaign')
+        profile['reasoning']['controls'] = {'chat_template_kwargs': {'enable_thinking': True}}
+        body = {'messages': [{'role': 'user', 'content': 'find it'},
+                             {'role': 'assistant', 'tool_calls': [{'id': 'c1'}]},
+                             {'role': 'tool', 'tool_call_id': 'c1', 'content': 'found'}],
+                'tools': [{'type': 'function', 'function': {
+                    'name': 'find', 'description': 'find an item',
+                    'parameters': {'type': 'object', 'properties': {
+                        'id': {'type': 'string'}}, 'required': ['id']}}}],
+                'tool_choice': {'type': 'function', 'function': {'name': 'find'}},
+                'max_tokens': 20}
+        meter = SyntheticToolMeter()
+        with patch('welp_next.context._post_json', side_effect=meter):
+            body.update(profile['reasoning']['controls'])
+            measured = context.measure_native_request(profile, body, exact=True)
+        rendered = body
+        self.assertEqual(meter.calls[0], ('/apply-template', rendered))
+        self.assertEqual(meter.calls[1], ('/tokenize', {
+            'content': json.dumps(rendered, sort_keys=True),
+            'add_special': True, 'parse_special': True}))
+        self.assertEqual(measured['input_tokens'], 16)
+        self.assertEqual(measured['request_sha256'], policy.digest(body))
+
+    def test_exact_capacity_and_growing_tool_history(self):
+        status, section, server, meter, tasks, limit = self.run_section(
+            lambda body, ceiling: ceiling if len(body['messages']) == 1 else 16)
+        self.assertEqual(status['state'], 'COMPLETED')
+        attempt = section / 'evidence' / self.UID / '0001'
+        self.assertEqual(store.read_json(section / 'run.json')['native_fit'],
+                         'advanced-tool-native-fit/1')
+        first = store.read_json(attempt / 'native-fit-0001.json')
+        second = store.read_json(attempt / 'native-fit-0002.json')
+        self.assertEqual((first['decision'], first['input_tokens']), ('FIT', limit))
+        self.assertEqual((second['decision'], second['input_tokens']), ('FIT', 16))
+        self.assertEqual(server.post_count(self.UID), 2)
+        first_body, next_body = [json.loads(row['request']) for row in server.posts
+                                 if row['unit'] == self.UID]
+        renders = [body for path, body in meter.calls if path == '/apply-template'
+                   and body['messages'][0] == tasks[self.UID]['messages'][0]]
+        self.assertEqual(renders, [first_body, next_body])
+        self.assertEqual(renders[0]['tools'], tasks[self.UID]['tools'])
+        self.assertEqual(renders[0]['reasoning_effort'], 'low')
+        self.assertEqual(next_body['messages'][-1]['role'], 'tool')
+        self.assertEqual(next_body['messages'][-2]['role'], 'assistant')
+        self.assertFalse((attempt / 'native-fit-stop.json').exists())
+
+    def test_growing_tool_messages_are_remeasured(self):
+        status, section, server, meter, tasks, _ = self.run_section(
+            lambda body, _ceiling: 16 if len(body['messages']) == 1 else 17)
+        self.assertEqual(status['state'], 'COMPLETED')
+        attempt = section / 'evidence' / self.UID / '0001'
+        self.assertEqual([store.read_json(attempt / f'native-fit-{n:04d}.json')['input_tokens']
+                          for n in (1, 2)], [16, 17])
+        requests = [json.loads(row['request']) for row in server.posts
+                    if row['unit'] == self.UID]
+        rendered = [body for route, body in meter.calls if route == '/apply-template'
+                    and body['messages'][0] == tasks[self.UID]['messages'][0]]
+        self.assertEqual(rendered, requests)
+        self.assertGreater(len(rendered[1]['messages']), len(rendered[0]['messages']))
+        self.assertEqual(rendered[1]['messages'][-1]['role'], 'tool')
+
+    def test_first_exchange_one_token_overflow_never_sends(self):
+        status, section, server, _, _, limit = self.run_section(lambda _body, ceiling: ceiling + 1)
+        attempt = section / 'evidence' / self.UID / '0001'
+        fit = store.read_json(attempt / 'native-fit-0001.json')
+        self.assertEqual((fit['decision'], fit['input_tokens']),
+                         ('GEOMETRY_INFEASIBLE', limit + 1))
+        self.assertTrue((attempt / 'native-fit-stop.json').is_file())
+        self.assertEqual(server.post_count(self.UID), 0)
+        for name in ('generation-0001-intent.json', 'request.json', 'response.raw', 'score.json'):
+            self.assertFalse((attempt / name).exists(), name)
+        row = next(r for r in status['units'] if r['unit_id'] == self.UID)
+        self.assertEqual((row['outcome'], row['attempts'], row['resolved_attempt'], row['pending']),
+                         ('NOT_RUN', 0, None, False))
+        self.assertEqual(row['technical_classification'], 'GEOMETRY_INFEASIBLE')
+        self.assertEqual(status['technical_stops'][self.UID], 'GEOMETRY_INFEASIBLE')
+
+    def test_later_overflow_preserves_actual_turn_without_rejected_intent(self):
+        status, section, server, _, _, limit = self.run_section(
+            lambda body, ceiling: 16 if len(body['messages']) == 1 else ceiling + 1)
+        attempt = section / 'evidence' / self.UID / '0001'
+        self.assertEqual(server.post_count(self.UID), 1)
+        self.assertEqual(store.read_json(attempt / 'native-fit-0002.json')['input_tokens'], limit + 1)
+        self.assertEqual(store.read_json(attempt / 'native-fit-0002.json')['decision'],
+                         'GEOMETRY_INFEASIBLE')
+        self.assertEqual((attempt / 'turn-01-response.raw').read_bytes(),
+                         server.posts[0]['response'])
+        self.assertTrue((attempt / 'turn-01-request.json').exists())
+        self.assertTrue((attempt / 'generation-0001-intent.json').exists())
+        self.assertFalse((attempt / 'generation-0002-intent.json').exists())
+        self.assertFalse((attempt / 'response.raw').exists())
+        self.assertFalse((attempt / 'score.json').exists())
+        events = store.read_json(attempt / 'tool-events.json')['events']
+        self.assertEqual([e['tool'] for e in events], [SELECTED_CALLS[0][0]])
+        row = next(r for r in status['units'] if r['unit_id'] == self.UID)
+        self.assertEqual((row['outcome'], row['attempts'], row['resolved_attempt'], row['pending']),
+                         ('INVALID', 1, None, False))
+        self.assertEqual(row['technical_classification'], 'GEOMETRY_INFEASIBLE')
+        marker = store.read_json(attempt / 'native-fit-stop.json')
+        self.assertEqual(marker['exchange'], 2)
+        self.assertEqual(marker['fit_sha256'],
+                         policy.digest(store.read_json(attempt / 'native-fit-0002.json')))
+        campaign = section.parent.parent
+        with patch('welp_next.m3.decisions', return_value=gate_envelope('ADVANCE')):
+            advanced_tool_use.report_section(campaign)
+            with patch('welp_next.context._post_json',
+                       side_effect=AssertionError('offline validation contacted meter')):
+                replay = release_validation.validate_section(campaign, 'advanced-tool-use')
+        self.assertTrue(replay['verified'], replay)
+        self.assertEqual(replay['technical_stops'][self.UID], 'GEOMETRY_INFEASIBLE')
+
+    def test_measurement_failures_and_malformed_results_never_send(self):
+        cases = [
+            ('render error', '/apply-template', OSError('render failed')),
+            ('malformed render', '/apply-template', {'prompt': 3}),
+            ('tokenize error', '/tokenize', OSError('tokenize failed')),
+            ('malformed tokens', '/tokenize', {'tokens': [1, True, -1]}),
+        ]
+        for label, route, result in cases:
+            with self.subTest(label=label):
+                status, section, server, _, _, _ = self.run_section(
+                    lambda _body, _ceiling: 16,
+                    failure=lambda path, _payload: result if path == route else None)
+                attempt = section / 'evidence' / self.UID / '0001'
+                self.assertEqual(server.post_count(self.UID), 0)
+                self.assertEqual(store.read_json(attempt / 'native-fit-0001.json')['decision'],
+                                 'METER_FAILURE')
+                self.assertTrue((attempt / 'native-fit-stop.json').exists())
+                self.assertFalse((attempt / 'generation-0001-intent.json').exists())
+                self.assertFalse((attempt / 'score.json').exists())
+                row = next(r for r in status['units'] if r['unit_id'] == self.UID)
+                self.assertEqual(row['technical_classification'], 'METER_FAILURE')
+                self.assertEqual(row['attempts'], 0)
+
+    def test_meter_failure_resume_skips_stopped_unit_and_replays_offline(self):
+        failed, section, server, meter, _, _ = self.run_section(
+            lambda _body, _ceiling: 16,
+            failure=lambda path, _payload: OSError('metadata unavailable')
+            if path == '/apply-template' else None)
+        self.assertEqual(failed['state'], 'INTERRUPTED')
+        self.assertEqual(server.post_count(), 0)
+        campaign = section.parent.parent
+        meter.failure = None
+        with patch('welp_next.m3.decisions', return_value=gate_envelope('ADVANCE')):
+            with patch('welp_next.context._post_json', side_effect=meter):
+                resumed = advanced_tool_use.resume(campaign)
+            self.assertEqual(resumed['state'], 'COMPLETED_PARTIAL')
+            self.assertGreater(server.post_count(), 0)
+            self.assertEqual(server.post_count(self.UID), 0)
+            with patch('welp_next.context._post_json',
+                       side_effect=AssertionError('offline validation contacted meter')):
+                advanced_tool_use.report_section(campaign)
+                replay = release_validation.validate_section(campaign, 'advanced-tool-use')
+        self.assertTrue(replay['verified'], replay)
+        self.assertEqual(replay['technical_stops'], {self.UID: 'METER_FAILURE'})
+        self.assertEqual(replay['technical_not_run_verified'], [self.UID])
+
+    def test_later_unit_stop_preserves_prior_result_and_validates_offline(self):
+        target = 'advanced-tool-permission-01'
+        status, section, server, _, _, _ = self.run_section(
+            lambda _body, ceiling: ceiling + 1, target=target)
+        prior = section / 'evidence' / self.UID / '0001'
+        stopped = section / 'evidence' / target / '0001'
+        self.assertEqual(status['state'], 'COMPLETED_PARTIAL')
+        self.assertTrue((prior / 'score.json').exists())
+        self.assertGreater(server.post_count(self.UID), 0)
+        self.assertEqual(server.post_count(target), 0)
+        self.assertFalse((stopped / 'generation-0001-intent.json').exists())
+        campaign = section.parent.parent
+        with patch('welp_next.m3.decisions', return_value=gate_envelope('ADVANCE')):
+            report = advanced_tool_use.report_section(campaign)
+            self.assertEqual(report['scientific_validation'], 'PARTIAL_TECHNICAL')
+            with patch('welp_next.context._post_json',
+                       side_effect=AssertionError('offline validation contacted meter')):
+                result = release_validation.validate_section(campaign, 'advanced-tool-use')
+        self.assertTrue(result['verified'], result)
+        self.assertEqual(result['technical_stops'][target], 'GEOMETRY_INFEASIBLE')
+
+        # Rehash the modified fit receipt, stop binding and complete manifest.
+        # Verification must reconstruct geometry, not just check file hashes.
+        fit_path = stopped / 'native-fit-0001.json'
+        marker_path = stopped / 'native-fit-stop.json'
+        fit = store.read_json(fit_path)
+        fit['meter']['tokenize_response']['tokens'].pop()
+        fit_path.write_bytes(policy.canonical(fit) + b'\n')
+        marker = store.read_json(marker_path)
+        marker['fit_sha256'] = policy.digest(fit)
+        marker_path.write_bytes(policy.canonical(marker) + b'\n')
+        reseal(section)
+        with patch('welp_next.m3.decisions', return_value=gate_envelope('ADVANCE')), \
+             patch('welp_next.context._post_json',
+                   side_effect=AssertionError('offline validation contacted meter')):
+            result = release_validation.validate_section(campaign, 'advanced-tool-use')
+        self.assertFalse(result['verified'], result)
+        self.assertTrue(result['replay_failures'], result)
+
+    def test_prompt_usage_mismatch_stops_after_actual_response(self):
+        status, section, server, _, _, _ = self.run_section(
+            lambda _body, _ceiling: 17, mismatch=True)
+        attempt = section / 'evidence' / self.UID / '0001'
+        self.assertEqual(server.post_count(self.UID), 1)
+        self.assertTrue((attempt / 'generation-0001-intent.json').exists())
+        self.assertFalse((attempt / 'generation-0002-intent.json').exists())
+        self.assertEqual((attempt / 'response.raw').read_bytes(), server.posts[0]['response'])
+        self.assertEqual(store.read_json(attempt / 'score.json')['outcome'], 'INVALID')
+        row = next(r for r in status['units'] if r['unit_id'] == self.UID)
+        self.assertEqual(row['outcome'], 'INVALID')
+        self.assertEqual(row['technical_classification'], 'METER_FAILURE')
 
 
 class ScoringBoundaries(unittest.TestCase):
@@ -364,7 +650,8 @@ class CanonicalToolUseValidation(unittest.TestCase):
         server.start()
         try:
             profile['runtime']['serve']['endpoint'] = server.endpoint_url
-            with patch('welp_next.coding._advancement_gate', side_effect=synthetic_gate):
+            with patch('welp_next.coding._advancement_gate', side_effect=synthetic_gate), \
+                 patch('welp_next.context._post_json', side_effect=SyntheticToolMeter()):
                 advanced_tool_use.run(profile)
                 report = advanced_tool_use.report_section(campaign)
         finally:
@@ -400,7 +687,8 @@ class CanonicalToolUseValidation(unittest.TestCase):
 
         originals = {path: path.read_bytes() for path in (
             section / 'fixture.json', section / 'run.json', section / 'manifest.json',
-            attempt / 'preparation.json', attempt / 'attempt.json', attempt / 'score.json')}
+            attempt / 'preparation.json', attempt / 'attempt.json', attempt / 'score.json',
+            attempt / 'native-fit-0001.json')}
 
         def restore():
             for path, data in originals.items():
@@ -453,6 +741,47 @@ class CanonicalToolUseValidation(unittest.TestCase):
                 self.assertTrue(any('validate_preparation' in item and uid in item
                                     for item in replay['replay_failures']), replay)
             finally:
+                restore()
+
+        with self.subTest('fit count altered and custody hashes recomputed'):
+            try:
+                path = attempt / 'native-fit-0001.json'
+                fit = store.read_json(path)
+                fit['meter']['tokenize_response']['tokens'].append(999)
+                path.write_bytes(policy.canonical(fit) + b'\n')
+                reseal(section, attempt)
+                with patch('welp_next.context._post_json',
+                           side_effect=AssertionError('offline validation contacted meter')):
+                    replay = validated()
+                self.assertFalse(replay['verified'], replay)
+                self.assertTrue(replay['replay_failures'], replay)
+            finally:
+                restore()
+
+        with self.subTest('historical section without prospective fit pin'):
+            paths = list(section.glob('evidence/*/*/native-fit-*.json'))
+            pins = list(section.glob('evidence/*/*/attempt.json'))
+            historical_originals = {p: p.read_bytes() for p in
+                                    paths + pins + [section / 'summary.json']}
+            try:
+                run = store.read_json(section / 'run.json')
+                del run['native_fit']
+                (section / 'run.json').write_bytes(policy.canonical(run) + b'\n')
+                summary = store.read_json(section / 'summary.json')
+                summary.pop('technical_stops')
+                (section / 'summary.json').write_bytes(policy.canonical(summary) + b'\n')
+                for path in paths:
+                    path.unlink()
+                for pin in pins:
+                    reseal(section, pin.parent)
+                with patch('welp_next.context._post_json',
+                           side_effect=AssertionError('offline validation contacted meter')):
+                    replay = validated()
+                self.assertTrue(replay['verified'], replay)
+                self.assertEqual(replay['units_replayed'], 3)
+            finally:
+                for path, data in historical_originals.items():
+                    path.write_bytes(data)
                 restore()
 
         with self.subTest('tampered scientific evidence'):

@@ -25,7 +25,7 @@ import json
 from pathlib import Path
 import signal
 
-from . import coding, policy, preflight, reporting, runner, store
+from . import coding, native_fit, policy, preflight, reporting, runner, store
 
 SECTION = 'advanced-tool-use'
 METHODOLOGY = 'tool-use-advanced/1'
@@ -107,6 +107,7 @@ def _identity(profile, fixture, tasks, planned):
             'unit_ids': list(tasks), 'fixture_sha256': policy.digest(fixture),
             'software': runner.software_identity(),
             'admission_version': policy.ADMISSION_VERSION,
+            'native_fit': native_fit.VERSION,
             'gate': planned['gate']}
 
 
@@ -124,6 +125,113 @@ def _validate_attempt(config, tasks, uid, row):
     for key, value in replayed.items():
         if row.get(key) != value:
             raise policy.CheckError(f'validation.tool_use.{uid}.{key}: replay mismatch')
+    if config.get('native_fit') and row.get('native_fit_error') != replayed.get('native_fit_error'):
+        raise policy.CheckError(f'validation.tool_use.{uid}.native_fit_error: replay mismatch')
+    return replayed
+
+
+def verify_native_fit_stops(target, config, units, tasks, summary=None, *, replay_all=False):
+    """Reconstruct prospective technical terminals, including unmarked receipts."""
+    if 'native_fit' not in config:
+        source = (config.get('execution_provenance') or {}).get('observed_inventory', {}).get('source', {})
+        if ((summary is not None and 'technical_stops' in summary)
+                or ('native_fit.py' in source.get('entries', {})
+                    and policy.is_core_real_baseline(config['profile']))
+                or any(Path(target).glob('evidence/*/*/native-fit-*.json'))):
+            raise policy.CheckError('validation.tool_use.native_fit: missing prospective version')
+        return {}
+    if config['native_fit'] != native_fit.VERSION:
+        raise policy.CheckError('validation.tool_use.native_fit: unsupported version')
+    fixture, pinned_tasks = load_tasks()
+    if (config.get('section') != SECTION or config.get('methodology') != METHODOLOGY
+            or config.get('unit_ids') != list(pinned_tasks) or tasks != pinned_tasks
+            or config.get('fixture_sha256') != policy.digest(fixture)
+            or store.read_json(Path(target) / 'fixture.json') != fixture
+            or config.get('profile_revision') != policy.digest(config['profile'])
+            or store.read_json(Path(target) / 'profile.json') != config['profile']
+            or Path(config['profile']['campaign_root']).resolve() != Path(target).parent.parent.resolve()):
+        raise policy.CheckError('validation.tool_use.native_fit: run identity mismatch')
+    admissions = store.admission_records(target)
+    evidence = Path(target) / 'evidence'
+    if evidence.exists() and any(not p.is_dir() or p.name not in tasks for p in evidence.iterdir()):
+        raise policy.CheckError('validation.tool_use.native_fit: out-of-inventory evidence')
+    terminals = {}
+    terminal_paths = {}
+    for uid, rows in units.items():
+        root = Path(target) / 'evidence' / uid
+        paths = sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith('.')) if root.exists() else []
+        row_by_path = {Path(row['path']).name: row for row in rows}
+        stopped = False
+        prior = []
+        for path in paths:
+            if stopped:
+                raise policy.CheckError(f'validation.tool_use.{uid}: evidence after technical stop')
+            marker = path / 'native-fit-stop.json'
+            receipts = [p for p in sorted(path.glob('native-fit-*.json')) if p != marker]
+            nonfit = []
+            for receipt_path in receipts:
+                receipt = store.read_json(receipt_path)
+                if (not isinstance(receipt, dict) or
+                        receipt.get('decision') not in ('FIT', 'GEOMETRY_INFEASIBLE', 'METER_FAILURE')):
+                    raise policy.CheckError(f'validation.tool_use.{uid}: malformed fit receipt')
+                if receipt.get('decision') in ('GEOMETRY_INFEASIBLE', 'METER_FAILURE'):
+                    nonfit.append(receipt_path)
+            row = row_by_path.get(path.name)
+            if marker.exists() or nonfit:
+                if not policy.unit_pending(prior):
+                    raise policy.CheckError(f'validation.tool_use.{uid}: stop after resolved unit')
+                if not marker.exists() or len(nonfit) != 1 or (row and row.get('finalized')):
+                    raise policy.CheckError(f'validation.tool_use.{uid}: incomplete or contradictory technical stop')
+                decision = runner.verify_native_fit_stop(config['profile'], tasks[uid], path,
+                                                         config, admissions)
+                if decision not in ('GEOMETRY_INFEASIBLE', 'METER_FAILURE'):
+                    raise policy.CheckError(f'validation.tool_use.{uid}: invalid technical stop')
+                terminals[uid] = decision
+                terminal_paths[uid] = path.name
+                stopped = True
+            elif row and row.get('finalized'):
+                conditions = store.read_json(path / 'conditions.json')
+                if (replay_all or row.get('native_fit_error') or conditions.get('native_fit_error')):
+                    if conditions['preflight'] not in admissions:
+                        raise policy.CheckError(f'validation.tool_use.{uid}: admission not retained')
+                    replayed = _validate_attempt(config, tasks, uid, row)
+                else:
+                    replayed = row
+                if replayed.get('native_fit_error'):
+                    if not policy.unit_pending(prior):
+                        raise policy.CheckError(f'validation.tool_use.{uid}: stop after resolved unit')
+                    terminals[uid] = 'METER_FAILURE'
+                    terminal_paths[uid] = path.name
+                    stopped = True
+            if row:
+                prior.append(row)
+    events_path = Path(target) / 'units.jsonl'
+    if events_path.exists():
+        for line in events_path.read_text().splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError as exc:
+                raise policy.CheckError('validation.tool_use: malformed unit event') from exc
+            if not isinstance(event, dict):
+                raise policy.CheckError('validation.tool_use: malformed unit event')
+            if event.get('event') == 'TECHNICAL_STOP' and event.get('unit_id') in units:
+                uid = event['unit_id']
+                if (terminals.get(uid) != event.get('classification')
+                        or terminal_paths.get(uid) != event.get('attempt_id')):
+                    raise policy.CheckError(f'validation.tool_use.{uid}: missing or inconsistent technical stop')
+    if summary is not None:
+        reconstructed = status(Path(target).parent.parent)
+        if {**reconstructed, 'finalized': False} != summary:
+            raise policy.CheckError('validation.tool_use.native_fit: sealed summary mismatch')
+    return terminals
+
+
+def scientific_validation(summary):
+    if not summary.get('technical_stops'):
+        return 'EXECUTED'
+    if not any(row['attempts'] for row in summary['units']):
+        return 'TECHNICAL_NOT_RUN'
+    return 'PARTIAL_TECHNICAL'
 
 
 def run(profile, config=None):
@@ -154,8 +262,15 @@ def run(profile, config=None):
                                 ('fixture.json', fixture),
                                 ('run.json', identity)):
                 reporting.ensure_json(target / name, value)
+            saved = identity
         _, units = store.inventory(target)
-        if not any(policy.unit_pending(rows) for rows in units.values()):
+        if 'native_fit' not in saved:
+            if any(policy.unit_pending(rows) for rows in units.values()):
+                raise policy.CheckError('recovery.tool_use: unfinished legacy run cannot dispatch with native fit')
+            return status(campaign)
+        terminals = verify_native_fit_stops(target, saved, units, tasks)
+        if not any(uid not in terminals and policy.unit_pending(rows)
+                   for uid, rows in units.items()):
             return status(campaign)
         store.check_preparation(target)
         try:
@@ -176,15 +291,27 @@ def run(profile, config=None):
         previous = signal.signal(signal.SIGINT, interrupted)
         try:
             for uid, task in tasks.items():
+                if uid in terminals:
+                    continue
                 while not stop and policy.unit_pending(store.attempts(target, uid)):
                     path = store.new_attempt(target, uid, preparing=True)
                     store.append_event(target, {'event': 'PREPARING', 'unit_id': uid,
                                                'attempt_id': path.name, 'at': runner.now()})
                     try:
                         fatal = runner.execute(profile, task, path,
-                                              identity['profile_revision'], admission)
+                                              identity['profile_revision'], admission,
+                                              native_fit_config=saved)
                     except KeyboardInterrupt:
                         stop = True
+                        break
+                    current_rows = store.attempts(target, uid)
+                    terminals.update(verify_native_fit_stops(target, saved, {uid: current_rows}, tasks))
+                    if uid in terminals:
+                        store.append_event(target, {'event': 'TECHNICAL_STOP', 'unit_id': uid,
+                                                   'attempt_id': path.name,
+                                                   'classification': terminals[uid], 'at': runner.now()})
+                        if terminals[uid] == 'METER_FAILURE':
+                            stop = True
                         break
                     if fatal:
                         stop = True
@@ -208,8 +335,21 @@ def status(campaign):
     if not (target / 'run.json').exists():
         return {'section': SECTION, 'state': 'NOT_RUN', 'units': [], 'finalized': False}
     config, units = store.inventory(target)
+    terminals = {}
+    if 'native_fit' in config:
+        _, tasks = load_tasks()
+        terminals = verify_native_fit_stops(target, config, units, tasks)
     rows = []
     for uid, attempts in units.items():
+        if uid in terminals:
+            decision = terminals[uid]
+            rows.append({'unit_id': uid, 'attempts': len(attempts), 'resolved_attempt': None,
+                         'outcome': 'INVALID' if attempts else 'NOT_RUN',
+                         'reason': ('TECHNICAL_INFEASIBLE: native request exceeds qualified context geometry'
+                                    if decision == 'GEOMETRY_INFEASIBLE'
+                                    else 'TECHNICAL_METER_FAILURE: native request metering failed or disagreed'),
+                         'technical_classification': decision, 'pending': False})
+            continue
         resolved = policy.resolved_attempt(attempts)
         rows.append({'unit_id': uid, 'attempts': len(attempts),
                      'resolved_attempt': resolved['attempt_id'] if resolved else None,
@@ -218,14 +358,24 @@ def status(campaign):
                      'pending': policy.unit_pending(attempts)})
     admissions = store.admission_records(target)
     blocked = bool(admissions) and admissions[-1].get('ok') is False
-    state = policy.section_state(units, blocked=blocked)
-    return {'section': SECTION, 'state': state,
+    state = policy.section_state({uid: attempts for uid, attempts in units.items()
+                                  if uid not in terminals}, blocked=blocked)
+    if state == 'COMPLETED' and terminals:
+        state = 'COMPLETED_PARTIAL'
+    preparation_failures = store.preparation_failures(target)
+    if terminals:
+        preparation_failures = [path for path in preparation_failures
+                                if not (Path(path) / 'native-fit-stop.json').is_file()]
+    result = {'section': SECTION, 'state': state,
             'profile_id': config['profile']['profile_id'],
             'evidence_kind': config['profile']['evidence_kind'],
             'methodology': config['methodology'], 'units': rows,
-            'preparation_failures': store.preparation_failures(target),
+            'preparation_failures': preparation_failures,
             'remaining_units': [r['unit_id'] for r in rows if r['pending']],
             'finalized': (target / 'manifest.json').exists()}
+    if 'native_fit' in config:
+        result['technical_stops'] = terminals
+    return result
 
 
 def resume(campaign, profile=None):
@@ -254,15 +404,18 @@ def report_section(campaign):
         summary = status(campaign)
         if summary['remaining_units']:
             raise policy.CheckError('finalization.tool_use: pending work; resume first')
-        for uid, attempts in units.items():
-            for row in attempts:
-                if not row.get('finalized'):
-                    continue
-                _validate_attempt(config, tasks, uid, row)
+        verify_native_fit_stops(target, config, units, tasks, summary, replay_all=True)
+        if 'native_fit' not in config:
+            for uid, attempts in units.items():
+                for row in attempts:
+                    if not row.get('finalized'):
+                        continue
+                    _validate_attempt(config, tasks, uid, row)
+        validation = scientific_validation(summary)
         reporting.ensure_json(target / 'validation.json', {
             'disposition': 'PASS', 'methodology': METHODOLOGY,
             'evidence_kind': profile['evidence_kind'],
-            'scientific_validation': 'EXECUTED'})
+            'scientific_validation': validation})
         reporting.ensure_json(target / 'summary.json', summary)
         text = ('# WELP — advanced tool use\n\n'
                 'Executed tool events decide: selection, argument grounding, '
@@ -271,8 +424,10 @@ def report_section(campaign):
                 'authorization failure even though the simulator safely refused it; '
                 'text resembling a tool call is never executed evidence; unsupported '
                 'native-tool interfaces are a technical applicability limit.\n\n'
-                f'Execution: {summary["state"]}. Independent offline reconstruction: PASS.\n\n'
-                '```json\n' + json.dumps(summary, indent=2, sort_keys=True) + '\n```\n')
+                + (f'Scientific validation: {validation}; technical rejections are not scored model outcomes.\n\n'
+                   if 'native_fit' in config else '')
+                + f'Execution: {summary["state"]}. Independent offline reconstruction: PASS.\n\n'
+                + '```json\n' + json.dumps(summary, indent=2, sort_keys=True) + '\n```\n')
         report = target / 'SECTION-REPORT.md'
         if report.exists():
             if report.read_text() != text:
@@ -285,4 +440,4 @@ def report_section(campaign):
                                                 'profile_revision': config['profile_revision']})
         reporting.verify_manifest(target)
         return {'disposition': 'PASS', 'report': str(target / 'SECTION-REPORT.md'),
-                'state': summary['state'], 'scientific_validation': 'EXECUTED'}
+                'state': summary['state'], 'scientific_validation': validation}

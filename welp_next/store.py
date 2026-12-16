@@ -147,13 +147,18 @@ def preparation_only(path):
             and not any(path.glob('generation-*-intent.json')))
 
 
-def generation_intent(path, request, *, authorization=None, section="baseline"):
+def generation_intent(path, request, *, authorization=None, section="baseline",
+                      native_fit_sha256=None, technical_authority=None):
     """Durable BEFORE possible dispatch. Unknown sends remain original trials."""
     path = Path(path)
     number = len(list(path.glob('generation-*-intent.json'))) + 1
     intent = {'request': request, 'epoch': time.time(), 'accounting': policy.ATTEMPT_ACCOUNTING}
     if authorization is not None:
         intent[policy.core_activation_key(section)] = authorization
+    if native_fit_sha256 is not None:
+        intent['native_fit_sha256'] = native_fit_sha256
+    if technical_authority is not None:
+        intent['technical_authority'] = technical_authority
     put_json(path / f'generation-{number:04d}-intent.json', intent)
     if number == 1 and path.parent.parent.name == 'evidence':
         append_event(path.parents[2], {'event':'STARTED','unit_id':path.parent.name,

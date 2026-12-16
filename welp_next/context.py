@@ -39,12 +39,14 @@ Scientific honesty rules implemented here:
 Stdlib only (hashlib, json, math); raises welp_next.policy.CheckError.
 """
 import hashlib
+import http.client
 import json
 import math
 import time
+import urllib.error
 import urllib.request
 
-from . import policy
+from . import policy, preflight
 from .scorers import context_family_a, context_multidocument
 
 SCHEDULE_VERSION = "practical-context/3"
@@ -74,7 +76,7 @@ _CONTENT_HEAD_KEY = "content_head"  # /3 Family A controlled-span head probe
 _MEASURE_TIMEOUT_SECONDS = 30
 
 
-def _post_json(profile: dict, path: str, payload: dict, *, deadline=None):
+def _post_json(profile: dict, path: str, payload: dict, *, deadline=None, same_origin=False):
     """One metadata POST to the qualified serving endpoint (no inference).
 
     /apply-template renders and /tokenize counts; both are native metadata
@@ -89,7 +91,8 @@ def _post_json(profile: dict, path: str, payload: dict, *, deadline=None):
         _MEASURE_TIMEOUT_SECONDS, deadline-time.monotonic())
     if timeout <= 0:
         raise TimeoutError("task deadline exhausted before native metadata")
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    open_request = preflight.open_request if same_origin else urllib.request.urlopen
+    with open_request(request, timeout=timeout) as response:
         raw = response.read()
     if deadline is not None and time.monotonic() >= deadline:
         raise TimeoutError("task deadline exhausted during native metadata")
@@ -262,27 +265,65 @@ def token_client(profile: dict):
     return render, tokenize
 
 
-def measure_native_request(profile: dict, body: dict, *, deadline=None) -> dict:
-    """Meter the exact Agentic conversation AND tools; no generation or edits."""
-    payload = {"messages": body["messages"], "add_generation_prompt": True,
-               **profile["reasoning"]["controls"]}
-    for key in ("tools", "tool_choice"):
-        if key in body:
-            payload[key] = body[key]
-    timeout = {} if deadline is None else {"deadline": deadline}
-    rendered = _post_json(profile, "/apply-template", payload, **timeout)
-    if not isinstance(rendered, dict) or not isinstance(rendered.get("prompt"), str):
+def measure_native_request(profile: dict, body: dict, *, deadline=None, exact=False,
+                           before_metadata=None) -> dict:
+    """Meter a native request without generation.
+
+    The historical Agentic projection is retained by default.  Exact mode
+    sends the actual generation body to the native parser, preserving each
+    returned object even when it cannot be used for the next stage.
+    """
+    if exact:
+        payload = body
+    else:
+        payload = {"messages": body["messages"], "add_generation_prompt": True,
+                   **profile["reasoning"]["controls"]}
+        for key in ("tools", "tool_choice"):
+            if key in body:
+                payload[key] = body[key]
+    transport = {} if deadline is None else {"deadline": deadline}
+    if exact:
+        transport["same_origin"] = True
+    evidence = {"method": "native_apply_template_tokenize_with_tools",
+                "request_sha256": policy.digest(body), "render_request": payload,
+                "render_response": None, "tokenize_request": None,
+                "tokenize_response": None, "input_tokens": None,
+                "context_capacity": profile["runtime"]["context_capacity"]}
+    if before_metadata is not None:
+        before_metadata("/apply-template", payload, _MEASURE_TIMEOUT_SECONDS)
+    try:
+        rendered = _post_json(profile, "/apply-template", payload, **transport)
+    except (OSError, http.client.HTTPException, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        if exact:
+            exc.native_measurement = evidence
+            exc.native_stage = "render"
+        raise
+    evidence["render_response"] = rendered
+    if (not isinstance(rendered, dict) or not isinstance(rendered.get("prompt"), str)
+            or (exact and (not rendered["prompt"] or "error" in rendered))):
+        if exact:
+            return evidence
         raise policy.CheckError("calibration.context: native rendered prompt unavailable")
     token_request = {"content": rendered["prompt"], "add_special": True, "parse_special": True}
-    tokenized = _post_json(profile, "/tokenize", token_request, **timeout)
+    evidence["tokenize_request"] = token_request
+    if before_metadata is not None:
+        before_metadata("/tokenize", token_request, _MEASURE_TIMEOUT_SECONDS)
+    try:
+        tokenized = _post_json(profile, "/tokenize", token_request, **transport)
+    except (OSError, http.client.HTTPException, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        if exact:
+            exc.native_measurement = evidence
+            exc.native_stage = "tokenize"
+        raise
+    evidence["tokenize_response"] = tokenized
     ids = tokenized.get("tokens") if isinstance(tokenized, dict) else None
-    if not isinstance(ids, list) or any(type(n) is not int or n < 0 for n in ids):
+    if (not isinstance(ids, list) or (exact and (not ids or "error" in tokenized))
+            or any(type(n) is not int or n < 0 for n in ids)):
+        if exact:
+            return evidence
         raise policy.CheckError("calibration.context: native token IDs unavailable")
-    return {"method": "native_apply_template_tokenize_with_tools",
-            "request_sha256": policy.digest(body), "render_request": payload,
-            "render_response": rendered, "tokenize_request": token_request,
-            "tokenize_response": tokenized, "input_tokens": len(ids),
-            "context_capacity": profile["runtime"]["context_capacity"]}
+    evidence["input_tokens"] = len(ids)
+    return evidence
 
 
 def _fixture_digest(relpath: str) -> str:

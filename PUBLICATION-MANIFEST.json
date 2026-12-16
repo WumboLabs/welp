@@ -1,6 +1,6 @@
 {
   "schema": "welp-public-source-manifest/1",
-  "release": "WELP v1.7.2",
+  "release": "WELP v1.7.3",
   "legacy_reference_commit": "228dfe6cd0785470d7e4f778f0e3f08ca413bbc7",
   "license": "Apache-2.0",
   "files": [
@@ -24,15 +24,15 @@
     },
     {
       "path": "README.md",
-      "bytes": 24288,
+      "bytes": 24584,
       "mode": 420,
-      "sha256": "05bbcfd186721debdfb53a28fd2bc8d2e49b3f1ccbe3e619a8a1b0d3e14fd3f5"
+      "sha256": "916a643d3a3c2cc21ee7bb916462664e1ed3fd110cd09d94ec762b9b64e62f07"
     },
     {
       "path": "SPEC.md",
-      "bytes": 149826,
+      "bytes": 150811,
       "mode": 420,
-      "sha256": "c6d9e08dd2a32e52f3a05ecb42781914739fea41e7f6e578eeee5fde2d67c98a"
+      "sha256": "e73d82852a64e0dc6f7dd20c1ebff1b6150e7d98fee1a59d34db5e4c7e67ae84"
     },
     {
       "path": "docs/publication.md",
@@ -42,9 +42,9 @@
     },
     {
       "path": "docs/release-validation.md",
-      "bytes": 14354,
+      "bytes": 15549,
       "mode": 420,
-      "sha256": "625515afd03cf72c5e3fe4360cfbf816108b4d022a5a2723da0283490fe8181f"
+      "sha256": "aba61465b2753f39924dab68f9ce75c541d02504cb979df037120a6053567ea7"
     },
     {
       "path": "fixtures/agentic/calibration/manifest.json",
@@ -732,9 +732,9 @@
     },
     {
       "path": "tests/test_advanced_tool_use.py",
-      "bytes": 26289,
+      "bytes": 45750,
       "mode": 420,
-      "sha256": "84f9a809c882b71a881d97cf5207567fd1be7b14994ea4bd782ad937a66d98d6"
+      "sha256": "22122a28c0dac494e659890c2527bf99c9dfd8c92187d54ea317ac4ea33b8581"
     },
     {
       "path": "tests/test_advancement.py",
@@ -804,9 +804,9 @@
     },
     {
       "path": "tests/test_core_v4_advanced.py",
-      "bytes": 33344,
+      "bytes": 36131,
       "mode": 420,
-      "sha256": "e7a9253c6a35a20da7cf684b87bb0fdf49b26bc6d2ec4eff6beffbafd509e0d6"
+      "sha256": "0bf1add8d245bd2f35de50ea2f82791c70186121e0ac58df670b1766dea4a025"
     },
     {
       "path": "tests/test_core_v4_live.py",
@@ -873,6 +873,12 @@
       "bytes": 59786,
       "mode": 420,
       "sha256": "e4d3c11e972307933e03b765d51eb1d31e63ed4f67a1c99be74d2b7ea39cc8a5"
+    },
+    {
+      "path": "tests/test_native_fit_qualification.py",
+      "bytes": 10589,
+      "mode": 420,
+      "sha256": "dcbde639b291a4c0c539435250c45f2ff21c1b4e6593fd3d66ec6b96e4a1d76e"
     },
     {
       "path": "tests/test_observation.py",
@@ -1002,9 +1008,9 @@
     },
     {
       "path": "welp_next/advanced_tool_use.py",
-      "bytes": 14431,
+      "bytes": 23750,
       "mode": 420,
-      "sha256": "e6bf447926d3bbecc87f5490200a3605e076ccc60c1b662a1a935dc008758965"
+      "sha256": "852f3999b38e5fe5cd5b0c41d6b5ea3fa58d230b315489031fc481b74aac3e6e"
     },
     {
       "path": "welp_next/advancement.py",
@@ -1068,15 +1074,15 @@
     },
     {
       "path": "welp_next/coding.py",
-      "bytes": 30406,
+      "bytes": 30555,
       "mode": 420,
-      "sha256": "1b16013830026613e8bb6777252b8fa1abcf77ff4c34bd44dd41eb6ff8666b53"
+      "sha256": "d1d96b94488d24b3a6f3597d14150c23adeba1954033ebf58fefdafd7f12a73f"
     },
     {
       "path": "welp_next/context.py",
-      "bytes": 49479,
+      "bytes": 51122,
       "mode": 420,
-      "sha256": "bd8a718301756ad221947bee4384db9d93b1657f8b0f3727bce4c05b96b71922"
+      "sha256": "01ed827a601c79d291c867a49623831efb22299ba98996fad28effd299accd81"
     },
     {
       "path": "welp_next/diagnostic.py",
@@ -1121,6 +1127,18 @@
       "sha256": "e9ab9d66b02e4cced8e3a245c8673e614434ed647798f098878df0b2284d5a0b"
     },
     {
+      "path": "welp_next/native_fit.py",
+      "bytes": 15666,
+      "mode": 420,
+      "sha256": "e732cff27f66ca505cbcc0e38c077f20ab2bafa80bca6971b540f27bc35d90ed"
+    },
+    {
+      "path": "welp_next/native_fit_qualification.py",
+      "bytes": 19694,
+      "mode": 420,
+      "sha256": "a2b0708127933b3d109e4069a2e8799d218ccbeadba9c4a633eddc6495ce6229"
+    },
+    {
       "path": "welp_next/observation.py",
       "bytes": 6721,
       "mode": 420,
@@ -1140,15 +1158,15 @@
     },
     {
       "path": "welp_next/policy.py",
-      "bytes": 124979,
+      "bytes": 125862,
       "mode": 420,
-      "sha256": "f8899d6a2b8837cb07675a0ce6cf18a88df682a09b47a6593ece0d5fbbbd538e"
+      "sha256": "4bcc5ee34fa626d86f637b9cf4b789ea7d7817255ff3ef757b065fe5b7312b65"
     },
     {
       "path": "welp_next/preflight.py",
-      "bytes": 21223,
+      "bytes": 21530,
       "mode": 420,
-      "sha256": "e4e2b4f1bbc27b2b93eb53628f496ba1043939aa3b9e70dfe5d9bdf85cef4049"
+      "sha256": "b1037ff7cf2be16611032b4705b66fb24b45d170bfe29ee6c1d8389b0f937b62"
     },
     {
       "path": "welp_next/publication.py",
@@ -1164,9 +1182,9 @@
     },
     {
       "path": "welp_next/release_validation.py",
-      "bytes": 36295,
+      "bytes": 38344,
       "mode": 420,
-      "sha256": "17c40224dabff72b96e7559009e15a074afc093f79410c66910ad4d6b8de52b0"
+      "sha256": "7ff601cc6374975dd445f69251ac3ec5ca82e847a3a39ca208e718a6330f71df"
     },
     {
       "path": "welp_next/remote.py",
@@ -1188,9 +1206,9 @@
     },
     {
       "path": "welp_next/runner.py",
-      "bytes": 127208,
+      "bytes": 138877,
       "mode": 420,
-      "sha256": "7e71aea1ae21a6ef5e3163b943e00a67d990322fe182ded405a090fed7dfb8af"
+      "sha256": "a7b20a48e8a55ac703ca98474cf2fe1394f9bc2f58109f42e8980ed78059e741"
     },
     {
       "path": "welp_next/runtime_performance.py",
@@ -1296,9 +1314,9 @@
     },
     {
       "path": "welp_next/store.py",
-      "bytes": 9398,
+      "bytes": 9664,
       "mode": 420,
-      "sha256": "ceda11a1f483942979fa84ee9f76034a174a910f4c53fb27c0b3c114677446b3"
+      "sha256": "56d64941e1f0e3a6ee9dbca584e74e84778c35acfe822666e71457c4e631e440"
     }
   ],
   "exclusions": [
