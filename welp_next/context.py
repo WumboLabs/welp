@@ -85,13 +85,14 @@ def _post_json(profile: dict, path: str, payload: dict, *, deadline=None, same_o
     """
     url = profile["runtime"]["serve"]["endpoint"].rstrip("/") + path
     body = policy.canonical(payload)
+    headers = preflight.runtime_headers(profile)
     request = urllib.request.Request(
-        url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+        url, data=body, headers={"Content-Type": "application/json", **headers}, method="POST")
     timeout = _MEASURE_TIMEOUT_SECONDS if deadline is None else min(
         _MEASURE_TIMEOUT_SECONDS, deadline-time.monotonic())
     if timeout <= 0:
         raise TimeoutError("task deadline exhausted before native metadata")
-    open_request = preflight.open_request if same_origin else urllib.request.urlopen
+    open_request = preflight.open_request if same_origin or headers else urllib.request.urlopen
     with open_request(request, timeout=timeout) as response:
         raw = response.read()
     if deadline is not None and time.monotonic() >= deadline:
@@ -117,7 +118,7 @@ def _locate(ids: list, target: list) -> int:
 
 
 def measure_factory(profile: dict, messages: list, markers: dict, client=None,
-                    probe_prefixes: dict | None = None):
+                    probe_prefixes: dict | None = None, *, request=None):
     """Build the native measure callback and its retained identity metadata.
 
     ``messages`` is the task's frozen message list with the LAST user entry
@@ -126,14 +127,10 @@ def measure_factory(profile: dict, messages: list, markers: dict, client=None,
     ``probe_prefixes`` optionally overrides the legacy-frozen ``" "``
     locate prefix per marker (the /3 Family A content-tail anchor is
     probed raw because the fixture's own newline precedes it in content).
-    The returned measure(content) renders the exact request messages (the
-    profile's reasoning controls ride along, exactly as request_body merges
-    them), tokenizes the rendered stream, and returns
-    (total_tokens, {marker: token_start}).
-
-    ``client`` optionally substitutes the (render, tokenize) pair for
-    offline construction regression; production always uses the endpoint
-    via :func:`token_client`.
+    The returned measure(content) meters the native stream and returns
+    (total_tokens, {marker: token_start}). Paired metering gets the full
+    generation request with only the constructed content substituted.
+    ``client`` optionally substitutes the legacy render/tokenize pair.
 
     measure_meta is bound to the profile HERE — engine identity, artifact
     sha-256 and template sha-256 are copied from the profile, so construction
@@ -141,7 +138,19 @@ def measure_factory(profile: dict, messages: list, markers: dict, client=None,
     use. validate_construction re-checks that equality offline.
     """
     engine = profile["runtime"]["engine"]
-    render, tokenize = client if client is not None else token_client(profile)
+    paired = policy.paired_meter(profile)
+    if paired:
+        def post(path, payload):
+            return _post_json(profile, path, payload, same_origin=True)
+
+        def tokenize(text, add_special=False):
+            response = post("/tokenize", policy.meter_token_request(text, add_special=add_special))
+            ids = policy.paired_token_ids(profile, response)
+            if not ids:
+                raise policy.CheckError("measure: native marker token IDs unavailable")
+            return ids
+    else:
+        render, tokenize = client if client is not None else token_client(profile)
     prefix_ids = {name: tokenize((probe_prefixes or {}).get(name, _MARKER_PREFIX) + marker,
                                  add_special=False)
                   for name, marker in markers.items()}
@@ -149,25 +158,31 @@ def measure_factory(profile: dict, messages: list, markers: dict, client=None,
     def measure(content: str):
         rendered_messages = [dict(m) for m in messages]
         rendered_messages[-1] = {**rendered_messages[-1], "content": content}
-        prompt = render(rendered_messages)
-        ids = tokenize(prompt)
+        if paired:
+            observation = observe_prompt(profile, {**request, "messages": rendered_messages}, post)
+            ids = policy.meter_observation_ids(profile, observation)
+            if ids is None:
+                raise policy.CheckError("measure: paired native prompt or token geometry unavailable")
+        else:
+            prompt = render(rendered_messages)
+            ids = tokenize(prompt)
+            observation = {
+                "render_request": {"messages": rendered_messages, **profile["reasoning"]["controls"]},
+                "render_response": {"prompt": prompt},
+                "tokenize_request": policy.meter_token_request(prompt),
+                "tokenize_response": {"tokens": ids}}
         offsets = {name: _locate(ids, target) for name, target in prefix_ids.items()}
-        meta["final_measurement"] = {
-            "render_request": {"messages": rendered_messages, **profile["reasoning"]["controls"]},
-            "render_response": {"prompt": prompt},
-            "tokenize_request": {"content": prompt, "add_special": True, "parse_special": True},
-            "tokenize_response": {"tokens": ids},
-            "marker_tokens": prefix_ids}
+        meta["final_measurement"] = {**observation, "marker_tokens": prefix_ids}
         return len(ids), offsets
 
     meta = {
-        "method": _MEASURE_METHOD,
+        "method": policy.PAIRED_METER_CONTRACT if paired else _MEASURE_METHOD,
         "engine": f"{engine['name']}/{engine['version']}",
         "model_sha256": profile["model"]["artifact"]["sha256"],
         "template_sha256": profile["model"]["tokenizer_chat_template"]["sha256"],
-        "apply_template_path": "/apply-template",
+        "apply_template_path": None if paired else "/apply-template",
         "tokenize_path": "/tokenize",
-        "tokenize_add_special": True,
+        "tokenize_add_special": not paired,
         "tokenize_parse_special": True,
         "marker_locate_prefix": _MARKER_PREFIX,
         "marker_probe_ids": dict(prefix_ids),
@@ -175,7 +190,7 @@ def measure_factory(profile: dict, messages: list, markers: dict, client=None,
     return measure, meta
 
 
-def measure_factory_controlled(profile: dict, messages: list, client=None):
+def measure_factory_controlled(profile: dict, messages: list, client=None, *, request=None):
     """Build the practical-context/3 Family A controlled-span measure callback.
 
     Identical native metadata discipline as :func:`measure_factory` (the
@@ -209,11 +224,10 @@ def measure_factory_controlled(profile: dict, messages: list, client=None):
         raise policy.CheckError(
             "measure: the content-head probe must strip exactly the fact "
             "sentence's terminal punctuation")
-    render, tokenize = client if client is not None else token_client(profile)
     measure, meta = measure_factory(
         profile, messages,
         {**markers, _TAIL_ANCHOR_KEY: anchor, _CONTENT_HEAD_KEY: head_probe_text},
-        client=client, probe_prefixes={_TAIL_ANCHOR_KEY: "", _CONTENT_HEAD_KEY: " "})
+        client=client, probe_prefixes={_TAIL_ANCHOR_KEY: "", _CONTENT_HEAD_KEY: " "}, request=request)
     prefix_ids = meta["marker_probe_ids"]
     anchor_ids = prefix_ids[_TAIL_ANCHOR_KEY]
     head_ids = prefix_ids[_CONTENT_HEAD_KEY]
@@ -227,21 +241,10 @@ def measure_factory_controlled(profile: dict, messages: list, client=None):
     anchor_len = len(anchor_ids)
 
     def measure_controlled(content: str):
-        rendered_messages = [dict(m) for m in messages]
-        rendered_messages[-1] = {**rendered_messages[-1], "content": content}
-        prompt = render(rendered_messages)
-        ids = tokenize(prompt)
-        offsets_all = {name: _locate(ids, target) for name, target in prefix_ids.items()}
-        observation = {
-            "render_request": {"messages": rendered_messages, **profile["reasoning"]["controls"]},
-            "render_response": {"prompt": prompt},
-            "tokenize_request": {"content": prompt, "add_special": True, "parse_special": True},
-            "tokenize_response": {"tokens": ids},
-            "marker_tokens": dict(prefix_ids)}
-        meta["final_measurement"] = observation
-        return (len(ids), {name: offsets_all[name] for name in markers},
-                offsets_all[_TAIL_ANCHOR_KEY], anchor_len,
-                offsets_all[_CONTENT_HEAD_KEY], observation)
+        total, offsets = measure(content)
+        return (total, {name: offsets[name] for name in markers},
+                offsets[_TAIL_ANCHOR_KEY], anchor_len,
+                offsets[_CONTENT_HEAD_KEY], meta["final_measurement"])
 
     return measure_controlled, meta
 
@@ -265,15 +268,29 @@ def token_client(profile: dict):
     return render, tokenize
 
 
+def observe_prompt(profile: dict, payload: dict, post, *, observation=None, strict=True):
+    """Retain the paired response once, or the two legacy metadata exchanges."""
+    if observation is None:
+        observation = {"render_request": payload, "render_response": None,
+                       "tokenize_request": None, "tokenize_response": None}
+    rendered = observation["render_response"] = post(policy.meter_prompt_path(profile), payload)
+    if not policy.paired_meter(profile) and isinstance(rendered, dict) and isinstance(rendered.get("prompt"), str):
+        if not strict or (rendered["prompt"] and "error" not in rendered):
+            token_request = observation["tokenize_request"] = policy.meter_token_request(rendered["prompt"])
+            observation["tokenize_response"] = post("/tokenize", token_request)
+    return observation
+
+
 def measure_native_request(profile: dict, body: dict, *, deadline=None, exact=False,
                            before_metadata=None) -> dict:
     """Meter a native request without generation.
 
-    The historical Agentic projection is retained by default.  Exact mode
-    sends the actual generation body to the native parser, preserving each
-    returned object even when it cannot be used for the next stage.
+    Paired or exact metering sends the actual generation body. The legacy
+    non-exact path retains its historical projection. Exact mode preserves
+    partial evidence for fit-failure replay.
     """
-    if exact:
+    paired = policy.paired_meter(profile)
+    if exact or paired:
         payload = body
     else:
         payload = {"messages": body["messages"], "add_generation_prompt": True,
@@ -282,43 +299,29 @@ def measure_native_request(profile: dict, body: dict, *, deadline=None, exact=Fa
             if key in body:
                 payload[key] = body[key]
     transport = {} if deadline is None else {"deadline": deadline}
-    if exact:
+    if exact or paired:
         transport["same_origin"] = True
-    evidence = {"method": "native_apply_template_tokenize_with_tools",
+    evidence = {"method": policy.PAIRED_METER_CONTRACT if paired else "native_apply_template_tokenize_with_tools",
                 "request_sha256": policy.digest(body), "render_request": payload,
                 "render_response": None, "tokenize_request": None,
                 "tokenize_response": None, "input_tokens": None,
                 "context_capacity": profile["runtime"]["context_capacity"]}
-    if before_metadata is not None:
-        before_metadata("/apply-template", payload, _MEASURE_TIMEOUT_SECONDS)
+
+    def post(path, value):
+        if before_metadata is not None:
+            before_metadata(path, value, _MEASURE_TIMEOUT_SECONDS)
+        return _post_json(profile, path, value, **transport)
+
     try:
-        rendered = _post_json(profile, "/apply-template", payload, **transport)
+        observe_prompt(profile, payload, post, observation=evidence, strict=exact)
     except (OSError, http.client.HTTPException, UnicodeDecodeError, json.JSONDecodeError) as exc:
         if exact:
             exc.native_measurement = evidence
-            exc.native_stage = "render"
+            exc.native_stage = "tokenize" if evidence["tokenize_request"] is not None else "render"
         raise
-    evidence["render_response"] = rendered
-    if (not isinstance(rendered, dict) or not isinstance(rendered.get("prompt"), str)
-            or (exact and (not rendered["prompt"] or "error" in rendered))):
-        if exact:
-            return evidence
-        raise policy.CheckError("calibration.context: native rendered prompt unavailable")
-    token_request = {"content": rendered["prompt"], "add_special": True, "parse_special": True}
-    evidence["tokenize_request"] = token_request
-    if before_metadata is not None:
-        before_metadata("/tokenize", token_request, _MEASURE_TIMEOUT_SECONDS)
-    try:
-        tokenized = _post_json(profile, "/tokenize", token_request, **transport)
-    except (OSError, http.client.HTTPException, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        if exact:
-            exc.native_measurement = evidence
-            exc.native_stage = "tokenize"
-        raise
-    evidence["tokenize_response"] = tokenized
-    ids = tokenized.get("tokens") if isinstance(tokenized, dict) else None
-    if (not isinstance(ids, list) or (exact and (not ids or "error" in tokenized))
-            or any(type(n) is not int or n < 0 for n in ids)):
+    ids = policy.meter_observation_ids(profile, evidence)
+    tokenized = evidence["tokenize_response"]
+    if ids is None or (exact and (not ids or isinstance(tokenized, dict) and "error" in tokenized)):
         if exact:
             return evidence
         raise policy.CheckError("calibration.context: native token IDs unavailable")
@@ -559,11 +562,13 @@ def validate_construction(profile: dict, original_task: dict, prepared_task: dic
         raise policy.CheckError(f"{name}: fixture identity mismatch for {family}")
 
     meta = evidence.get("measure_meta") or {}
-    if meta.get("method") != _MEASURE_METHOD:
-        raise policy.CheckError(
-            f"{name}: measure_meta.method must be {_MEASURE_METHOD} "
-            "(native /apply-template + /tokenize metadata; approximate word counts "
-            "are never accepted as tokenized context)")
+    paired = policy.paired_meter(profile)
+    method = policy.PAIRED_METER_CONTRACT if paired else _MEASURE_METHOD
+    if meta.get("method") != method:
+        raise policy.CheckError(f"{name}: measure_meta.method must be {method}")
+    if paired:
+        from . import runner
+        request_body = runner.request_body(profile, original_task)
     for field in ("engine", "model_sha256", "template_sha256"):
         value = meta.get(field)
         if not isinstance(value, str) or not value.strip():
@@ -799,17 +804,11 @@ def validate_construction(profile: dict, original_task: dict, prepared_task: dic
         if not probe_messages:
             raise policy.CheckError(f"{name}: head-probe render request missing messages")
         probe_messages[-1] = {**probe_messages[-1], "content": expected_probe}
-        expected_probe_request = {"messages": probe_messages,
-                                  **profile["reasoning"]["controls"]}
-        probe_ids = probe_observation.get("tokenize_response", {}).get("tokens") \
-            if isinstance(probe_observation.get("tokenize_response"), dict) else None
+        expected_probe_request = ({"messages": probe_messages, **profile["reasoning"]["controls"]}
+                                  if not paired else {**request_body, "messages": probe_messages})
+        probe_ids = policy.meter_observation_ids(profile, probe_observation)
         if (probe_observation.get("render_request") != expected_probe_request
-                or not isinstance(probe_observation.get("render_response", {}).get("prompt"), str)
-                or probe_observation.get("tokenize_request") !=
-                {"content": probe_observation.get("render_response", {}).get("prompt"),
-                 "add_special": True, "parse_special": True}
-                or not isinstance(probe_ids, list) or len(probe_ids) != probe.get("total_tokens")
-                or any(type(token) is not int or token < 0 for token in probe_ids)):
+                or probe_ids is None or len(probe_ids) != probe.get("total_tokens")):
             raise policy.CheckError(f"{name}: the head-probe native observation is missing "
                                     "or inconsistent")
         fact_probes = probe_observation.get("marker_tokens") or {}
@@ -847,14 +846,13 @@ def validate_construction(profile: dict, original_task: dict, prepared_task: dic
     if construction_block != expected_block:
         raise policy.CheckError(f"{name}: prepared construction metadata differs from observed geometry")
     observed = meta.get("final_measurement", {})
-    ids = observed.get("tokenize_response", {}).get("tokens")
-    render_request = {"messages": prepared_task["messages"], **profile["reasoning"]["controls"]}
-    prompt = observed.get("render_response", {}).get("prompt")
-    if (observed.get("render_request") != render_request or not isinstance(prompt, str)
-            or observed.get("tokenize_request") != {"content": prompt, "add_special": True, "parse_special": True}
-            or not isinstance(ids, list) or len(ids) != rendered
-            or any(type(token) is not int or token < 0 for token in ids)):
+    ids = policy.meter_observation_ids(profile, observed)
+    render_request = ({"messages": prepared_task["messages"], **profile["reasoning"]["controls"]}
+                      if not paired else {**request_body, "messages": prepared_task["messages"]})
+    if observed.get("render_request") != render_request or ids is None or len(ids) != rendered:
         raise policy.CheckError(f"{name}: original final rendered/tokenized observation missing or inconsistent")
+    if paired and rendered + request_body["max_tokens"] > policy.usable_context_capacity(profile):
+        raise policy.CheckError(f"{name}: native prompt plus fixed generation reserve exceeds usable capacity")
     targets = observed.get("marker_tokens", {})
     if span_relative:
         # The retained probes must cover every fact, the content-tail anchor

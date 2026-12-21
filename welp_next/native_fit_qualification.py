@@ -232,10 +232,15 @@ def _admission_routes(profile, admission):
     declaration = policy.context_meter_declaration(profile)
     if declaration is not None:
         probe = echo['meter_probe']
-        rows.extend([('/apply-template', probe['request']), ('/tokenize', probe['tokenize_request']),
-                     ('/apply-template', probe['request']), ('/tokenize', probe['repeat_tokenize_request'])])
-        rows.extend(pair for witness in probe['witness_replay'] for pair in (
-            ('/apply-template', witness['render_request']), ('/tokenize', witness['tokenize_request'])))
+        route = policy.meter_prompt_path(profile)
+        pairs = [(probe['request'], probe['tokenize_request']), (probe['request'], probe['repeat_tokenize_request'])]
+        pairs.extend((witness['render_request'], witness['tokenize_request']) for witness in probe['witness_replay'])
+        for request, tokens in pairs:
+            rows.append((route, request))
+            if tokens is not None:
+                rows.append(('/tokenize', tokens))
+        if policy.native_configuration(profile) and 'controls_contrast' in profile['reasoning']:
+            rows.append((route, echo['contrast_probe']['render_request']))
     elif profile['runtime']['engine']['name'] == 'llama.cpp':
         probe = echo['template_probe']
         rows.extend([('/apply-template', probe['request']), ('/tokenize', {
@@ -279,7 +284,7 @@ def _reconstruct(root, expected_sha256):
         fit = native_fit.verify(profile, body, admission, config, path, 1,
                                 store.read_json(fit_path), qualified=qualified)
         if fit['meter'] is not None:
-            meter_routes.append((name, '/apply-template', policy.digest(body)))
+            meter_routes.append((name, policy.meter_prompt_path(profile), policy.digest(body)))
             token_request = fit['meter']['tokenize_request']
             if token_request is not None:
                 meter_routes.append((name, '/tokenize', policy.digest(token_request)))

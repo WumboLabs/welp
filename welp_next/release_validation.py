@@ -76,7 +76,10 @@ def _ordinary_v4_advanced_tasks(target, section, config):
 
 
 def validate_section(campaign_root, section, *, baseline_replay_root=None):
-    """Local verifier. Source qualification must never delegate the target build."""
+    return _validate_section(campaign_root, section, baseline_replay_root=baseline_replay_root)
+
+
+def _validate_section(campaign_root, section, *, baseline_replay_root, historical_replay=False):
     target = Path(campaign_root) / 'sections' / section
     if not target.exists():
         return {'section': section, 'present': False, 'verified': False,
@@ -117,7 +120,7 @@ def validate_section(campaign_root, section, *, baseline_replay_root=None):
             if v4:
                 v4_tasks, digest = _ordinary_v4_advanced_tasks(target, section, config)
                 gate = coding._bind_planned_gate(gate, config['methodology'], digest)
-                coding._verify_saved_gate(config, gate)
+                coding._verify_saved_gate(config, gate, historical_replay=historical_replay)
             else:
                 if gate != config.get('gate'):
                     raise policy.CheckError('validation: Advanced/reused-baseline gate mismatch')
@@ -590,9 +593,22 @@ def _qualified_advanced(root, section, accepted, baselines):
                                == accepted['implementation'][tree],
                                f'{root}: original Advanced {tree} identity mismatch')
         implementation[tree] = digest
-    # The shared section verifier checks the exact /4 target fixture, reconstructs
-    # the ordinary ADVANCE gate, and validates saved authority and admission.
-    result = validate_section(root, section, baseline_replay_root=replay_root)
+    attribution = {}
+    if 'replay_root' in accepted:
+        from . import coding
+
+        _require_qualification(method == policy.METHODOLOGY_M4,
+                               'historical Advanced reuse requires ordinary /4 evidence')
+        original = coding._pinned_replay(root, config, _qualification_path(accepted['replay_root']),
+                                        section=section, baseline_replay_root=replay_root)
+        _require_qualification(original['verified'], f'{root}/{section}: original Advanced replay failed')
+        # The pinned verifier already checked the exact execution inventory.
+        # Candidate replay independently checks the same fixture, grant, admission and outcomes.
+        result = _validate_section(root, section, baseline_replay_root=replay_root, historical_replay=True)
+        _require_qualification(result == original, f'{root}/{section}: incompatible candidate replay')
+        attribution['qualification_basis'] = 'historical-advanced-replay'
+    else:
+        result = validate_section(root, section, baseline_replay_root=replay_root)
     _require_qualification(result['verified'] and result['units_replayed'] == len(config['unit_ids']) > 0,
                            f'{root}/{section}: missing or invalid Advanced execution')
     summary = _read(target / 'summary.json')
@@ -607,7 +623,7 @@ def _qualified_advanced(root, section, accepted, baselines):
             'manifest_sha256': accepted['manifest_sha256'], 'fixture_sha256': config['fixture_sha256'],
             'profile_revision': config['profile_revision'], 'implementation': implementation,
             'baseline_manifest_sha256': baseline['manifest_sha256'], 'gate_sha256': accepted['gate_sha256'],
-            'state': summary['state'], 'verified': True, 'outcomes': outcomes}
+            'state': summary['state'], 'verified': True, 'outcomes': outcomes, **attribution}
 
 
 def core_release_readiness(record_path):
@@ -648,7 +664,14 @@ def core_release_readiness(record_path):
     sources = {row['baseline_manifest_sha256'] for row in advanced.values()}
     routes = {row['section'] for row in advanced.values()}
     v4 = policy.METHODOLOGY_M4 in methods
-    return {'qualification_sha256': policy.file_sha(record_path),
+    compatibility = {}
+    if any('qualification_basis' in row for row in advanced.values()):
+        observed = runner.observed_inventory()
+        _require_qualification(all(observed[key]['complete'] for key in ('source', 'fixtures')),
+                               'incomplete candidate implementation inventory')
+        compatibility['candidate_replay_implementation'] = {
+            key: observed[key]['snapshot_sha256'] for key in ('source', 'fixtures')}
+    return {'qualification_sha256': policy.file_sha(record_path), **compatibility,
             'ready': len(baselines) >= 3 and len(sources) >= 2 and len(routes) >= 2,
             'baseline_coverage': {'required': 3, 'verified': len(baselines)},
             'witness_coverage': {'required': 3, 'verified': len(baselines)},

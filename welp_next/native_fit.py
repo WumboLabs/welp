@@ -97,7 +97,7 @@ def qualify(profile, admission):
                 return False
         if policy.protocol_defects(profile, echo):
             return False
-        if isinstance(configuration, dict):
+        if isinstance(configuration, dict) and not policy.native_configuration(profile):
             expected = policy.expected_echo(profile)
             if any(configuration.get(key) != expected[key] for key in ('engine', 'backend')):
                 return False
@@ -118,10 +118,6 @@ def qualify(profile, admission):
                 or policy.meter_evidence_defects(profile)):
             return False
         probe = echo['meter_probe']
-        prompt = probe['render_response']['prompt']
-        if probe.get('repeat_tokenize_request') != {
-                'content': prompt, 'add_special': True, 'parse_special': True}:
-            return False
         witnesses = declaration['witnesses']
         replay = probe['witness_replay']
         if len(replay) != len(witnesses):
@@ -133,10 +129,8 @@ def qualify(profile, admission):
         for witness in witnesses:
             row = rows[witness['name']]
             request = json.loads(Path(witness['request']['path']).read_bytes())
-            ids = row['tokenize_response']['tokens']
-            if (row.get('render_request') != request
-                    or not isinstance(ids, list) or not ids
-                    or any(type(n) is not int or n < 0 for n in ids)
+            ids = policy.meter_observation_ids(profile, row)
+            if (row.get('render_request') != request or not ids
                     or len(ids) != witness['meter_tokens'] or row.get('live_tokens') != len(ids)):
                 return False
             if witness['class'] == 'tool_continuation':
@@ -172,7 +166,7 @@ def _exception_evidence(exc):
     return {'kind': 'transport', 'detail': str(exc)}
 
 
-def _result(bindings, meter, error, qualified):
+def _result(profile, bindings, meter, error, qualified):
     """Validate native stages and derive the only permissible decision."""
     if not qualified:
         if meter is not None or error != {'stage': 'qualification', 'kind': 'unsupported'}:
@@ -182,7 +176,9 @@ def _result(bindings, meter, error, qualified):
             'method', 'request_sha256', 'render_request', 'render_response',
             'tokenize_request', 'tokenize_response', 'input_tokens', 'context_capacity'}:
         _fail('malformed meter evidence')
-    if (meter['method'] != 'native_apply_template_tokenize_with_tools'
+    paired = policy.paired_meter(profile)
+    method = policy.PAIRED_METER_CONTRACT if paired else 'native_apply_template_tokenize_with_tools'
+    if (meter['method'] != method
             or meter['request_sha256'] != bindings['request_sha256']
             or policy.digest(meter['render_request']) != bindings['request_sha256']
             or meter['context_capacity'] != bindings['context_capacity']):
@@ -192,7 +188,7 @@ def _result(bindings, meter, error, qualified):
     token_request = meter['tokenize_request']
     tokenized = meter['tokenize_response']
     if error is not None:
-        if not isinstance(error, dict) or error.get('stage') not in ('render', 'tokenize'):
+        if not isinstance(error, dict) or error.get('stage') not in (('render',) if paired else ('render', 'tokenize')):
             _fail('malformed meter error')
         kind = error.get('kind')
         if kind == 'transport':
@@ -240,28 +236,29 @@ def _result(bindings, meter, error, qualified):
                     or token_request != {'content': prompt, 'add_special': True, 'parse_special': True}))):
             _fail('inconsistent failed meter stage')
         return None, 'METER_FAILURE'
-    if not isinstance(prompt, str) or not prompt or (isinstance(rendered, dict) and 'error' in rendered):
+    if paired:
+        if token_request is not None or tokenized is not None:
+            _fail('paired meter must not retain a separate tokenize exchange')
+    elif not isinstance(prompt, str) or not prompt or (isinstance(rendered, dict) and 'error' in rendered):
         if token_request is not None or tokenized is not None or meter['input_tokens'] is not None:
             _fail('inconsistent malformed render')
         return None, 'METER_FAILURE'
-    if policy.canonical(token_request) != policy.canonical(
-            {'content': prompt, 'add_special': True, 'parse_special': True}):
+    elif policy.canonical(token_request) != policy.canonical(policy.meter_token_request(prompt)):
         _fail('tokenizer request mismatch')
-    ids = tokenized.get('tokens') if isinstance(tokenized, dict) else None
-    if (not isinstance(ids, list) or not ids or (isinstance(tokenized, dict) and 'error' in tokenized)
-            or any(type(n) is not int or n < 0 for n in ids)):
+    ids = policy.meter_observation_ids(profile, meter)
+    if not ids or (isinstance(tokenized, dict) and 'error' in tokenized):
         if meter['input_tokens'] is not None:
             _fail('inconsistent malformed tokens')
         return None, 'METER_FAILURE'
     count = len(ids)
     if type(meter['input_tokens']) is not int or meter['input_tokens'] != count:
         _fail('native token count mismatch')
-    return count, ('FIT' if count + bindings['submission_reserve'] <= bindings['context_capacity']
+    return count, ('FIT' if count + bindings['submission_reserve'] <= policy.usable_context_capacity(profile)
                    else 'GEOMETRY_INFEASIBLE')
 
 
-def _receipt(bindings, meter, error, qualified):
-    count, decision = _result(bindings, meter, error, qualified)
+def _receipt(profile, bindings, meter, error, qualified):
+    count, decision = _result(profile, bindings, meter, error, qualified)
     return {'version': VERSION, **bindings, 'meter': meter, 'error': error,
             'input_tokens': count, 'decision': decision}
 
@@ -274,7 +271,7 @@ def record(profile, body, admission, config, path, step, *, qualified=None,
     if type(qualified) is not bool:
         _fail('invalid precomputed qualification')
     if not qualified:
-        return _receipt(bindings, None, {'stage': 'qualification', 'kind': 'unsupported'}, False)
+        return _receipt(profile, bindings, None, {'stage': 'qualification', 'kind': 'unsupported'}, False)
     try:
         options = {} if before_metadata is None else {'before_metadata': before_metadata}
         meter = context.measure_native_request(profile, body, exact=True, **options)
@@ -282,7 +279,7 @@ def record(profile, body, admission, config, path, step, *, qualified=None,
     except _TRANSPORT as exc:
         meter = exc.native_measurement
         error = {'stage': exc.native_stage, **_exception_evidence(exc)}
-    return _receipt(bindings, meter, error, True)
+    return _receipt(profile, bindings, meter, error, True)
 
 
 def verify(profile, body, admission, config, path, step, receipt, *, qualified=None):
@@ -293,7 +290,7 @@ def verify(profile, body, admission, config, path, step, receipt, *, qualified=N
         qualified = qualify(profile, admission)
     if type(qualified) is not bool:
         _fail('invalid precomputed qualification')
-    expected = _receipt(bindings, receipt.get('meter'), receipt.get('error'), qualified)
+    expected = _receipt(profile, bindings, receipt.get('meter'), receipt.get('error'), qualified)
     if policy.canonical(receipt) != policy.canonical(expected):
         _fail('receipt binding or derived decision mismatch')
     return receipt

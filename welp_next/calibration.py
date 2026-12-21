@@ -450,7 +450,7 @@ def exchange_turn(profile, body, remaining, path, target, saved, started, cell, 
     cap = request.get('max_tokens')
     if type(cap) is not int or not 0 < cap <= cell['limits']['max_tokens']:
         return {'raw':b'','calibration_stop':'HARNESS_FAILURE','error':'per-response cap substituted'}
-    if meter['input_tokens'] > INPUT_CAP or meter['input_tokens']+cap > profile['runtime']['context_capacity']:
+    if meter['input_tokens'] > INPUT_CAP or meter['input_tokens']+cap > policy.usable_context_capacity(profile):
         return {'raw':b'','calibration_stop':'HARNESS_FAILURE' if n==1 else 'CONTEXT_LIMIT',
                 'error':'initial geometry invalid' if n==1 else 'original conversation exhausted context budget'}
     charged = _assert_cost(target,saved,started)
@@ -572,10 +572,12 @@ def report(campaign):
             if meter_path.exists():
                 meter = store.read_json(meter_path)
                 payload = meter['render_request']
+                ids = policy.meter_observation_ids(profile, meter)
                 if (meter['request_sha256']!=policy.digest(request) or payload['messages']!=request['messages']
+                        or (policy.paired_meter(profile) and payload != request)
                         or payload.get('tools')!=request.get('tools')
                         or any(payload.get(k)!=v for k,v in profile['reasoning']['controls'].items())
-                        or meter['input_tokens']!=len(meter['tokenize_response']['tokens'])):
+                        or ids is None or meter['input_tokens']!=len(ids)):
                     raise policy.CheckError('calibration.report: native meter/tool binding changed')
             accounting = path/(prefix+'-accounting.json')
             if accounting.exists():
@@ -587,7 +589,7 @@ def report(campaign):
                         or (env.get('__verbose') or {}).get('truncated') is not False
                         or env.get('model') != request['model']
                         or meter['input_tokens'] > INPUT_CAP
-                        or meter['input_tokens']+request['max_tokens'] > profile['runtime']['context_capacity']):
+                        or meter['input_tokens']+request['max_tokens'] > policy.usable_context_capacity(profile)):
                     raise policy.CheckError('calibration.report: native accounting/geometry/identity changed')
         results[cell['id']]={'outcome':score['outcome'],'reason':score.get('reason'),
                              'partial_progress':score.get('evaluation',{}).get('partial_progress',[]),

@@ -246,6 +246,13 @@ survive interruption; finalized reporting is offline/idempotent. These profiles
 cannot run Model inventories or supply advancement evidence. Diagnostic
 containment caps are not scientific task budgets or readiness thresholds.
 
+The opt-in `context-meter-paired/1` transport takes the exact OpenAI request
+and returns the runtime's prepared prompt and exact input IDs together. It
+verifies native capacity and margin, preserving the prescribed completion
+reserve. Historical paired witnesses are replayed from their hash-bound
+original request bytes. The two-route `context-meter/1` and historical evidence
+contracts are retained. Neither metering transport grants dispatch authority.
+
 New native diagnostic and calibration requests ask for both `return_tokens`
 and `verbose` so the native witness is present when not emitted by default.
 Token accounting includes reasoning. Incomplete responses that exhaust the
@@ -2142,6 +2149,25 @@ only when it does not source Advanced execution. Definitive Advanced executions
 must reconstruct from their exact evidence and standard gates across two
 distinct eligible deployments and two distinct routes. This does not change
 qualification grants, original receipts, or private holds.
+
+For maintenance, a reviewed `/4` record may name an absolute trusted
+`replay_root` on each reused Advanced row. Verify the complete original on
+that exact build, then reproduce its section result on the candidate using
+the same pinned Baseline and original authority, fixtures and evidence.
+Credit it as historical execution and candidate replay compatibility, not
+as a new execution. Omit `replay_root` for execution on the candidate; the
+exact implementation binding remains mandatory there and for live grants.
+A changed source digest alone does not require new science.
+
+Review the changes against the scientific and execution contracts of the
+evidence being reused, including behavior not observable in offline replay.
+Complete the candidate software suite separately. Use authentic technical
+evidence for materially changed runtime behavior when it exercises the
+affected contract; this evidence is not scientific execution. Require fresh
+scientific evidence for affected claims if changes materially alter their
+measurement or interpretation and equivalence cannot be established. Do not
+repeat unaffected work. Reuse preserves original attribution, reviewer
+limitations, and integrity and authorization checks; no evidence is rewritten.
 
 The following provision was approved for v1.6.0 only. It does not by itself
 authorize continuity or release credit for v1.7.0 or any later candidate.

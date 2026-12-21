@@ -896,12 +896,16 @@ def prepare_task(profile: dict, task: dict, *, client=None) -> tuple[dict, dict 
     family = task["family"]
     checkpoint = task["context_checkpoint"]
     seed = task["seed"]
+    request = None
+    if policy.paired_meter(profile):
+        from . import runner
+        request = runner.request_body(profile, task)
     if family == "family_a":
-        measure, meta = context_prep.measure_factory_controlled(profile, task["messages"], client)
+        measure, meta = context_prep.measure_factory_controlled(profile, task["messages"], client, request=request)
     else:
         documents = context_multidocument._load_fixture()["construction"]["documents"]
         markers = {d["id"]: d["offset_marker"] for d in documents}
-        measure, meta = context_prep.measure_factory(profile, task["messages"], markers, client)
+        measure, meta = context_prep.measure_factory(profile, task["messages"], markers, client, request=request)
     result = context_prep.construct_context_unit(family, checkpoint, seed, measure)
     prepared = {**task,
                 "messages": [dict(task["messages"][0]),

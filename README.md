@@ -10,7 +10,7 @@ appear only where a section explicitly compares configurations for one model.
 
 WELP v1.0 was HUMAN_ACCEPTED on 2026-11-11 after end-to-end validation with three
 diverse real-model families and is published as `WumboLabs/welp` tag `v1.0.0`.
-This is the **v1.7.3 source candidate**, subject to release qualification and owner approval. It defaults new Core campaigns to
+This is the **v1.7.4 maintenance candidate**, subject to release qualification and owner approval. It defaults new Core campaigns to
 `model-baseline/4`; `/2` and `/3` remain explicitly selectable and historical
 campaigns retain their pinned method. WELP produces reproducible findings
 for a tested deployment, not comprehensive measures or rankings of general
@@ -28,6 +28,28 @@ New Advanced Tool Use exchanges require the exact native prompt plus the
 unchanged completion reserve to fit the qualified slot before dispatch.
 Insufficient context or an unavailable meter is a technical disposition, not
 a scored failure; sealed historical runs retain their recorded verifier.
+
+## Paired native metering and authenticated runtimes
+
+An eligible profile can select `capabilities.context_meter.contract:
+"context-meter-paired/1"` with an integer `context_margin`. The serving
+endpoint's `POST /tokenize` takes the OpenAI chat request and returns its
+native `prompt`, `tokens`, `count`, `max_model_len`, `context_slack`, and
+`remaining_context_tokens`. WELP uses those exact IDs, not a retokenization of
+the displayed prompt. Raw marker probes send `content`, `add_special: false`,
+and `parse_special: true` to the same route. The verified margin is subtracted
+from native capacity without changing the completion reserve. The existing
+two-route `context-meter/1` contract and historical replay remain supported.
+
+For bearer authentication set `runtime.serve.auth` to `bearer-env` and supply
+`WELP_RUNTIME_BEARER_TOKEN` in the process environment, not in a profile or
+evidence. Authenticated requests use the configured loopback origin without
+proxies or redirects. A paired profile can select
+`runtime.serve.configuration: "native-properties"` and an origin-relative
+`echo_path`, such as `/props`. WELP verifies the reported model alias and path,
+template, context, sampler defaults, and presence of build information. Declare
+native contrast controls when using configurable reasoning. The model artifact
+digest and backend identity remain operator-established provenance.
 
 ## Text Core — explicit, full-coverage Baseline
 

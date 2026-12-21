@@ -148,6 +148,15 @@ software controls do not create model observations. The exact-package CPU
 regression and private evidence remain separate from the immutable public
 manifest and are not included in the package.
 
+## v1.7.4 maintenance candidate
+
+The opt-in paired meter preserves literal-token handling and native geometry.
+Authenticated loopback transport and direct native properties support runtimes
+that do not implement the legacy configuration echo. The maintenance scope
+does not change fixtures, scoring, completion reserves, evidence ownership, or
+scientific and operating authorization. Technical admission is not scored
+execution or a substitute for the formal release qualification record.
+
 ## v1.7.2 maintenance candidate
 
 For a campaign spanning builds, select the trusted local verifier for each
@@ -178,8 +187,21 @@ without `summaries/classification.json`, the verified Baseline supplies its
 original classification (null means `NOT_ASSIGNED`), including when applying
 a scientific receipt. The visibility record remains mandatory; no summary
 is created. All [acceptance and hold requirements](publication.md) still apply.
-Campaign replay never substitutes for candidate-specific Advanced execution
-in source-release qualification.
+
+For `/4` source qualification (SPEC §11.2), use the existing reviewed record.
+An Advanced row with `replay_root` names the exact trusted execution build.
+`validate --qualification` verifies the original there and checks that the
+candidate reconstructs the same result. The receipt distinguishes historical
+Advanced execution from candidate replay and identifies both implementations.
+Without `replay_root`, the original execution must match the candidate build.
+Campaign replay environment selectors alone do not select release evidence.
+
+Review the actual change scope: use the candidate software suite for software
+compatibility, authentic technical evidence for changed runtime behavior, and
+fresh science only where a material impact on the affected observations cannot
+be ruled out. A passing replay cannot establish equivalence of unobserved live
+behavior. Preserve the original scientific evidence and its limitations.
+Release and Stable promotion remain separate.
 
 Baseline verification and Advanced planning reproduce the sealed summary
 using its original campaign path spelling. For a relative seal, replay from

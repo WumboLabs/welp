@@ -107,7 +107,7 @@ print(json.dumps(result))
 """
 
 
-def _pinned_replay(source, recorded, replay, *, section=None, inputs=None):
+def _pinned_replay(source, recorded, replay, *, section=None, inputs=None, baseline_replay_root=None):
     """Only operator-selected builds; never import a recorded source_root."""
     root = Path(replay).resolve()
     if (not Path(replay).is_absolute() or root.is_relative_to(Path(source).resolve())
@@ -126,7 +126,9 @@ def _pinned_replay(source, recorded, replay, *, section=None, inputs=None):
         return json.loads(subprocess.check_output([
             sys.executable, '-I', '-S', '-B', '-X', 'pycache_prefix=/dev/null',
             '-c', _REPLAY_SCRIPT, str(root), str(source), section or ''],
-            input=policy.canonical(inputs), stderr=subprocess.PIPE, timeout=120))
+            input=policy.canonical(inputs), stderr=subprocess.PIPE, timeout=120,
+            env=(None if baseline_replay_root is None else
+                 dict(os.environ, WELP_BASELINE_REPLAY_ROOT=str(baseline_replay_root)))))
     except subprocess.CalledProcessError as exc:
         _fail('validation.replay', 'pinned verifier failed: ' + exc.stderr.decode(errors='replace').strip())
     except (subprocess.TimeoutExpired, ValueError) as exc:
@@ -201,7 +203,7 @@ def _require_live_advanced_method(profile, gate):
         _fail('methodology.scope', 'model-baseline/4 qualification source is offline planning only')
 
 
-def _verify_saved_gate(config, gate):
+def _verify_saved_gate(config, gate, *, historical_replay=False):
     _require_live_advanced_method(config['profile'], gate)
     if policy.is_versioned_core(config['profile']) and config.get('gate') != gate:
         _fail('coding.advancement', 'recorded Core Advanced gate mismatch')
@@ -213,10 +215,10 @@ def _verify_saved_gate(config, gate):
             or config['fixture_sha256'] != gate['target_fixture_sha256']):
         _fail('coding.advancement', 'ordinary /4 Advanced target binding mismatch')
     if policy.ordinary_core_run(config):
-        verify_ordinary_advanced(config)
+        verify_ordinary_advanced(config, historical_replay=historical_replay)
 
 
-def verify_ordinary_advanced(config):
+def verify_ordinary_advanced(config, *, historical_replay=False):
     capture = config['execution_provenance']
     record = capture['campaign_record']
     gate = policy.digest(config['gate'])
@@ -226,7 +228,8 @@ def verify_ordinary_advanced(config):
         _fail('validation.authorization', 'invalid recorded ordinary Advanced authorization')
     if config['profile']['framework']['methodology'] == policy.METHODOLOGY_M4:
         runner.verify_prospective_grant(receipt, capture)
-    runner.verify_core_inventory(capture['observed_inventory'], runner.observed_inventory())
+    if not historical_replay:
+        runner.verify_core_inventory(capture['observed_inventory'], runner.observed_inventory())
 
 
 def _require_advanced_execution(profile, section, gate):

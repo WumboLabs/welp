@@ -109,12 +109,10 @@ REASONING_ARMS = ("ON", "OFF", "NOT_CONFIGURABLE")
 COVERAGE_REQUIREMENTS = ("full", "partial")
 
 #: Generic qualified context-meter contract (any qualified engine; the native
-#: llama.cpp ``/props`` route keeps its own historical contract). A declared
-#: meter must expose the two native metadata routes — POST /apply-template
-#: and POST /tokenize with llama.cpp-compatible semantics — on the serving
-#: endpoint, bind hashed adapter/geometry/witness evidence files, and witness
-#: token counts against the ORIGINAL retained native responses.
+#: llama.cpp ``/props`` route keeps its own historical contract). Both
+#: declared transports bind adapter, geometry and original usage witnesses.
 CONTEXT_METER_CONTRACT = "context-meter/1"
+PAIRED_METER_CONTRACT = "context-meter-paired/1"
 METER_WITNESS_CLASSES = ("serialization", "literal_protection", "tool_continuation")
 
 #: Facet vocabularies (SPEC §5.1). Exactly these values, nothing else.
@@ -265,7 +263,8 @@ def text_admission_metadata_count(profile):
     # qualified witness, history (and optional reasoning contrast), 8
     # Context and 5 Coding render/reserve pairs. No generations here.
     witnesses = context_meter_declaration(profile)["witnesses"]
-    return 34 + 2 * len(witnesses) + ("controls_contrast" in profile["reasoning"])
+    trips = 1 if paired_meter(profile) else 2
+    return 2 + trips * (16 + len(witnesses)) + ("controls_contrast" in profile["reasoning"])
 
 
 def is_supported_text_run(config):
@@ -391,7 +390,7 @@ def task_applicability(profile: dict, task: dict) -> tuple[bool, str]:
     checkpoint = task.get("context_checkpoint")
     if checkpoint is not None:
         headroom = task_budget(profile, task)["max_tokens"]
-        if checkpoint + headroom > profile["runtime"]["context_capacity"]:
+        if checkpoint + headroom > usable_context_capacity(profile):
             return False, "UNSUPPORTED: checkpoint plus fixed generation reserve exceeds qualified capacity"
     return True, ""
 
@@ -543,18 +542,75 @@ def context_meter_declaration(profile: dict) -> dict | None:
     return declaration if isinstance(declaration, dict) else None
 
 
+def paired_meter(profile: dict) -> bool:
+    return (context_meter_declaration(profile) or {}).get("contract") == PAIRED_METER_CONTRACT
+
+
+def native_configuration(profile: dict) -> bool:
+    return profile["runtime"]["serve"].get("configuration") == "native-properties"
+
+
+def usable_context_capacity(profile: dict) -> int:
+    capacity = profile["runtime"]["context_capacity"]
+    return capacity - context_meter_declaration(profile)["context_margin"] if paired_meter(profile) else capacity
+
+
+def meter_prompt_path(profile: dict) -> str:
+    return "/tokenize" if paired_meter(profile) else "/apply-template"
+
+
+def meter_token_request(prompt: str, *, add_special=True) -> dict:
+    return {"content": prompt, "add_special": add_special, "parse_special": True}
+
+
+def paired_token_ids(profile: dict, response: object) -> list[int] | None:
+    """Check the native token vector and geometry without treating `fits` as authority."""
+    if not isinstance(response, dict) or "error" in response:
+        return None
+    ids = response.get("tokens")
+    if (not isinstance(ids, list) or any(type(n) is not int or n < 0 for n in ids)
+            or type(response.get("count")) is not int or response["count"] != len(ids)
+            or type(response.get("max_model_len")) is not int
+            or response["max_model_len"] != profile["runtime"]["context_capacity"]
+            or type(response.get("context_slack")) is not int
+            or response["context_slack"] != context_meter_declaration(profile)["context_margin"]):
+        return None
+    return ids
+
+
+def meter_observation_ids(profile: dict, observation: dict, *, response_key="render_response") -> list[int] | None:
+    """Read the native vector from a retained paired or two-route observation."""
+    rendered = observation.get(response_key)
+    if not isinstance(rendered, dict) or not isinstance(rendered.get("prompt"), str):
+        return None
+    request, response = observation.get("tokenize_request"), observation.get("tokenize_response")
+    if paired_meter(profile):
+        if request is not None or response is not None or not rendered["prompt"]:
+            return None
+        ids = paired_token_ids(profile, rendered)
+        room = rendered.get("remaining_context_tokens")
+        return ids if ids and type(room) is int and room == max(0, usable_context_capacity(profile) - len(ids)) else None
+    if request != meter_token_request(rendered["prompt"]) or not isinstance(response, dict):
+        return None
+    ids = response.get("tokens")
+    return ids if isinstance(ids, list) and all(type(n) is int and n >= 0 for n in ids) else None
+
+
 def _validate_file_reference(value: Any, field: str) -> None:
     ref = _mapping(value, field)
     _abs_path(ref.get("path"), field + ".path")
     _hex64(ref.get("sha256"), field + ".sha256")
 
 
-def _validate_meter_declaration(declaration: dict) -> None:
-    """Structural validation only (stable for historical reconstruction);
-    content verification runs at admission in meter_evidence_defects."""
-    if declaration.get("contract") != CONTEXT_METER_CONTRACT:
-        _fail("capabilities.context_meter.contract",
-              f"must be {CONTEXT_METER_CONTRACT!r}")
+def _validate_meter_declaration(declaration: dict, capacity: int) -> None:
+    """Structural validation; content verification runs at admission."""
+    contracts = (CONTEXT_METER_CONTRACT, PAIRED_METER_CONTRACT)
+    if declaration.get("contract") not in contracts:
+        _fail("capabilities.context_meter.contract", f"must be one of {contracts}")
+    if declaration["contract"] == PAIRED_METER_CONTRACT:
+        margin = declaration.get("context_margin")
+        if type(margin) is not int or not 0 <= margin < capacity:
+            _fail("capabilities.context_meter.context_margin", "must be an integer below native capacity")
     for key in ("adapter", "geometry_evidence"):
         _validate_file_reference(declaration.get(key),
                                  f"capabilities.context_meter.{key}")
@@ -647,7 +703,7 @@ def meter_evidence_defects(profile: dict) -> list[str]:
         if not ok:
             defects.append("meter." + name)
 
-    check("contract", declaration.get("contract") == CONTEXT_METER_CONTRACT)
+    check("contract", declaration.get("contract") in (CONTEXT_METER_CONTRACT, PAIRED_METER_CONTRACT))
     for key in ("adapter", "geometry_evidence"):
         defects.extend(_meter_file_defects(declaration.get(key), key))
     witnesses = declaration.get("witnesses")
@@ -796,7 +852,7 @@ def geometry_coverage_defects(profile: dict, fixture: dict) -> list[str]:
             qualified.setdefault(row["unit_id"], row)
     defects = []
     from . import baseline
-    capacity = profile["runtime"]["context_capacity"]
+    capacity = usable_context_capacity(profile)
     for uid, task in sorted(required.items()):
         row = qualified.get(uid)
         if row is None:
@@ -1047,6 +1103,12 @@ def _validate_serve(profile: dict) -> None:
     serve = _mapping(_need(profile, "runtime.serve"), "runtime.serve")
     endpoint = _nonempty_str(serve.get("endpoint"), "runtime.serve.endpoint")
     _validate_local_endpoint(endpoint)
+    if serve.get("auth") not in (None, "bearer-env"):
+        _fail("runtime.serve.auth", "only bearer-env is supported")
+    if serve.get("configuration") not in (None, "native-properties"):
+        _fail("runtime.serve.configuration", "only native-properties is supported")
+    if native_configuration(profile) and not paired_meter(profile):
+        _fail("runtime.serve.configuration", "native-properties requires paired metering")
     _nonempty_str(serve.get("model_id"), "runtime.serve.model_id")
     echo_path = _nonempty_str(serve.get("echo_path"), "runtime.serve.echo_path")
     if not echo_path.startswith("/") or echo_path.startswith("//"):
@@ -1220,7 +1282,7 @@ def validate_profile(profile: dict, *, core_baseline=False) -> None:
             if evidence_kind not in ("REAL_MODEL", NATIVE_FIT_QUALIFICATION_KIND):
                 _fail("capabilities.context_meter",
                       "a declared generic context meter requires REAL_MODEL or native-fit qualification evidence")
-            _validate_meter_declaration(meter)
+            _validate_meter_declaration(meter, capacity)
     coverage = profile.get("coverage")
     if coverage is not None:
         _mapping(coverage, "coverage")
@@ -1240,7 +1302,7 @@ def validate_profile(profile: dict, *, core_baseline=False) -> None:
 def _validate_supported_text_profile(profile):
     meter = context_meter_declaration(profile)
     if meter is None:
-        _fail("capabilities.context_meter", "live Text requires qualified context-meter/1 evidence")
+        _fail("capabilities.context_meter", "live Text requires qualified native-meter evidence")
     if profile["capabilities"].get("native_tools") is not False:
         _fail("capabilities.native_tools", "live Text must declare native tools disabled")
     names = [w["name"] for w in meter["witnesses"]]
@@ -1429,7 +1491,8 @@ def _generic_meter_defects(profile: dict, echo: object) -> list[str]:
     probe = echo.get("meter_probe")
     if not isinstance(configuration, dict) or not isinstance(probe, dict):
         return ["serve.meter.observations.missing"]
-    native_props = configuration.get("native_props")
+    direct = native_configuration(profile)
+    native_props = configuration if direct else configuration.get("native_props")
     settings = (native_props or {}).get("default_generation_settings") if \
         isinstance(native_props, dict) else None
     check("template.identity", isinstance(native_props, dict)
@@ -1442,19 +1505,34 @@ def _generic_meter_defects(profile: dict, echo: object) -> list[str]:
     expected_request = {"messages": [{"role": "user",
                                       "content": "WELP preflight template rendering only."}],
                         **profile["reasoning"]["controls"]}
-    prompt = (probe.get("render_response") or {}).get("prompt")
-    tokens = (probe.get("tokenize_response") or {}).get("tokens")
+    rendered = probe.get("render_response")
+    prompt = rendered.get("prompt") if isinstance(rendered, dict) else None
+    tokens = meter_observation_ids(profile, probe)
     check("render.echo", probe.get("request") == expected_request
           and isinstance(prompt, str) and bool(prompt))
-    check("tokenize", isinstance(tokens, list) and bool(tokens)
-          and all(type(token) is int for token in tokens)
-          and probe.get("tokenize_request") == {"content": prompt,
-                                                "add_special": True, "parse_special": True})
-    repeat_prompt = (probe.get("repeat_render_response") or {}).get("prompt")
-    repeat_tokens = (probe.get("repeat_tokenize_response") or {}).get("tokens")
-    check("determinism", probe.get("repeat_render_response") is not None
-          and probe.get("repeat_tokenize_response") is not None
-          and repeat_prompt == prompt and repeat_tokens == tokens)
+    check("tokenize", bool(tokens))
+    if direct:
+        check("model.identity", native_props.get("model_alias") == profile["runtime"]["serve"]["model_id"]
+              and native_props.get("model_path") == profile["model"]["artifact"]["path"])
+        build = native_props.get("build_info")
+        check("build", isinstance(build, str) and bool(build.strip()))
+        params = settings.get("params") if isinstance(settings, dict) else None
+        for key, want in sampling_settings(profile).items():
+            check("sampling." + key, isinstance(params, dict) and _native_sampler_matches(params.get(key), want))
+        if profile["reasoning"]["controls"] and not is_live_text(profile):
+            controls = profile["reasoning"].get("controls_contrast")
+            alternate = echo.get("contrast_probe") or {}
+            response = alternate.get("render_response")
+            check("reasoning", controls is not None
+                  and alternate.get("render_request") == {**expected_request, **controls}
+                  and bool(meter_observation_ids(profile, alternate))
+                  and response["prompt"] != prompt)
+    repeat = {key: probe.get("repeat_" + key)
+              for key in ("render_response", "tokenize_request", "tokenize_response")}
+    repeated = repeat["render_response"]
+    repeat_prompt = repeated.get("prompt") if isinstance(repeated, dict) else None
+    check("determinism", bool(tokens) and repeat_prompt == prompt
+          and meter_observation_ids(profile, repeat) == tokens)
     witnesses = (context_meter_declaration(profile) or {}).get("witnesses") or []
     replay = probe.get("witness_replay")
     check("witness.replay", isinstance(replay, list) and len(replay) == len(witnesses))
@@ -1468,16 +1546,14 @@ def _generic_meter_defects(profile: dict, echo: object) -> list[str]:
             name = row.get("name") if isinstance(row.get("name"), str) else None
             seen.add(name)
             witness = declared.get(name)
-            row_prompt = (row.get("render_response") or {}).get("prompt")
-            row_tokens = (row.get("tokenize_response") or {}).get("tokens")
+            row_rendered = row.get("render_response")
+            row_prompt = row_rendered.get("prompt") if isinstance(row_rendered, dict) else None
+            row_tokens = meter_observation_ids(profile, row)
             check(f"witness.replay.{name}", witness is not None
                   and row.get("request_sha256") == (witness.get("request") or {}).get("sha256")
                   and isinstance(row_prompt, str) and bool(row_prompt)
-                  and isinstance(row_tokens, list) and bool(row_tokens)
-                  and all(type(token) is int for token in row_tokens)
-                  and row.get("tokenize_request") == {"content": row_prompt,
-                                                      "add_special": True, "parse_special": True}
-                  and row.get("live_tokens") == witness.get("meter_tokens"))
+                  and bool(row_tokens)
+                  and len(row_tokens) == row.get("live_tokens") == witness.get("meter_tokens"))
         check("witness.replay.names", seen == set(declared))
     return defects
 
@@ -1493,14 +1569,16 @@ def text_history_probe(profile):
 
 def _authentic_text_protocol_defects(profile, echo):
     config = echo.get("configuration") or {}
-    props = config.get("native_props") or {}
+    direct = native_configuration(profile)
+    props = config if direct else config.get("native_props") or {}
     history = echo.get("text_history") or {}
     probe = text_history_probe(profile)
     prompt = (history.get("response") or {}).get("prompt")
-    tokens = (history.get("tokenize_response") or {}).get("tokens")
+    tokens = meter_observation_ids(profile, history, response_key="response")
     defects = []
-    if (not isinstance(props, dict) or props.get("build_info") != profile["runtime"]["engine"]["version"]
-            or props.get("model_alias") != profile["runtime"]["serve"]["model_id"]):
+    if not direct and (not isinstance(props, dict)
+                       or props.get("build_info") != profile["runtime"]["engine"]["version"]
+                       or props.get("model_alias") != profile["runtime"]["serve"]["model_id"]):
         defects.append("serve.text.native_identity")
     prefixes = context_meter_declaration(profile)["text_history_prefixes"]
     fragments = [prefixes[m["role"]] + m["content"] for m in probe["messages"]]
@@ -1512,9 +1590,7 @@ def _authentic_text_protocol_defects(profile, echo):
         if at < 0 or prompt.count(message["content"]) != 1:
             return defects + ["serve.text.native_history"]
         cursor = at + len(fragment)
-    if (history.get("request") != probe
-            or history.get("tokenize_request") != {"content": prompt, "add_special": True, "parse_special": True}
-            or not isinstance(tokens, list) or not tokens or any(type(token) is not int for token in tokens)):
+    if history.get("request") != probe or not tokens:
         defects.append("serve.text.native_history")
     contrast = profile["reasoning"].get("controls_contrast")
     if contrast is not None:
@@ -1527,6 +1603,12 @@ def _authentic_text_protocol_defects(profile, echo):
     return defects
 
 
+def _native_sampler_matches(got, want):
+    if type(want) is int:
+        return type(got) is int and got == want
+    return type(got) in (int, float) and type(want) in (int, float) and math.isclose(got, want, rel_tol=0, abs_tol=1e-7)
+
+
 def protocol_defects(profile: dict, echo: object) -> list[str]:
     """Scientific endpoint checks only; never claim independent GPU attestation."""
     if not isinstance(echo, dict) or echo.get("admission_version") != ADMISSION_VERSION:
@@ -1536,14 +1618,15 @@ def protocol_defects(profile: dict, echo: object) -> list[str]:
         # Declared generic qualified meter: this route applies to ANY engine
         # (llama.cpp included when the operator declares a meter) and checks
         # model-native reasoning representation — no forced markup.
-        observed = echo.get("configuration")
-        expected = expected_echo(profile)
-        keys = ("artifact_sha256", "sampling", "reasoning", "context_capacity")
-        if is_text_core(profile) and not is_live_text(profile):
-            keys += ("capabilities",)
-        defects = ["serve.echo." + key for key in keys
-                   if not isinstance(observed, dict) or observed.get(key) != expected[key]]
-        defects.extend(_generic_meter_defects(profile, echo))
+        defects = _generic_meter_defects(profile, echo)
+        if not native_configuration(profile):
+            observed = echo.get("configuration")
+            expected = expected_echo(profile)
+            keys = ("artifact_sha256", "sampling", "reasoning", "context_capacity")
+            if is_text_core(profile) and not is_live_text(profile):
+                keys += ("capabilities",)
+            defects = ["serve.echo." + key for key in keys
+                       if not isinstance(observed, dict) or observed.get(key) != expected[key]] + defects
         if is_live_text(profile):
             defects.extend(_authentic_text_protocol_defects(profile, echo))
         return defects
@@ -1572,11 +1655,7 @@ def protocol_defects(profile: dict, echo: object) -> list[str]:
     check("context", settings.get("n_ctx") == profile["runtime"]["context_capacity"])
     params = settings.get("params") or {}
     for key, want in sampling_settings(profile).items():
-        got = params.get(key)
-        check("sampling." + key,
-              type(got) is int and got == want if type(want) is int else
-              type(got) in (int, float) and type(want) in (int, float)
-              and math.isclose(got, want, rel_tol=0, abs_tol=1e-7))
+        check("sampling." + key, _native_sampler_matches(params.get(key), want))
     expected_probe = {"messages": [{"role": "user", "content": "WELP preflight template rendering only."}],
                       **profile["reasoning"]["controls"]}
     prompt = (probe.get("response") or {}).get("prompt")

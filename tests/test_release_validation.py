@@ -633,19 +633,50 @@ class CanonicalV4Qualification(unittest.TestCase):
         self.assertEqual(value['advanced'][0]['outcomes']['advanced-repair-multi-01'], 'FAIL')
         self.assertEqual(value['advanced'][1]['outcomes']['advanced-evidence-01'], 'FAIL')
 
-    def test_campaign_replay_root_cannot_supply_candidate_advanced_credit(self):
+    def test_advanced_reuse_verifies_original_and_candidate_separately(self):
         candidate = self.record_path.parent / 'candidate'
         for name in ('welp_next', 'fixtures'):
             shutil.copytree(policy.PROJECT_ROOT / name, candidate / name)
         (candidate / 'welp_next/build.py').write_text('REVISION = 3\n')
-        CoreReleaseQualification.write(self.record_path, self.record)
         env = dict(os.environ, WELP_CODING_REPLAY_ROOT=str(policy.PROJECT_ROOT),
                    WELP_ADVANCED_REASONING_REPLAY_ROOT=str(policy.PROJECT_ROOT))
-        result = subprocess.run([sys.executable, '-B', '-m', 'welp_next', 'validate',
-                                 '--qualification', self.record_path, '--json'],
-                                cwd=candidate, env=env, capture_output=True, text=True, timeout=120)
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        self.assertIn('source inventory differs', support.cli_json(result)['check'])
+
+        def qualify(record):
+            CoreReleaseQualification.write(self.record_path, record)
+            result = subprocess.run([sys.executable, '-B', '-m', 'welp_next', 'validate',
+                                     '--qualification', self.record_path, '--json'],
+                                    cwd=candidate, env=env, capture_output=True, text=True, timeout=120)
+            return result.returncode, support.cli_json(result)
+
+        # Campaign replay selectors are not part of the reviewed qualification record.
+        code, result = qualify(self.record)
+        self.assertEqual(code, 2, result)
+        self.assertIn('source inventory differs', result['check'])
+
+        carried = {**self.record, 'advanced': [
+            {**row, 'replay_root': str(policy.PROJECT_ROOT)} for row in self.record['advanced']]}
+        code, result = qualify(carried)
+        self.assertEqual(code, 0, result)
+        self.assertTrue(result['ready'])
+        self.assertNotEqual(result['candidate_replay_implementation']['source'], self.implementation['source'])
+        for original, row in zip(self.record['advanced'], result['advanced'], strict=True):
+            self.assertEqual(row['qualification_basis'], 'historical-advanced-replay')
+            self.assertEqual(row['implementation'], original['implementation'])
+            self.assertEqual(row['manifest_sha256'], original['manifest_sha256'])
+
+        wrong_root = {**carried, 'advanced': [
+            {**carried['advanced'][0], 'replay_root': str(candidate)}, carried['advanced'][1]]}
+        code, result = qualify(wrong_root)
+        self.assertEqual(code, 2, result)
+        self.assertIn('source inventory differs', result['check'])
+
+        fixture = candidate / 'fixtures/reasoning/advanced-tasks.json'
+        modified = store.read_json(fixture)
+        modified['tasks'].pop()
+        CoreReleaseQualification.write(fixture, modified)
+        code, result = qualify(carried)
+        self.assertEqual(code, 2, result)
+        self.assertIn('fixture', result['check'])
 
     def test_mixed_origin_cohort_still_requires_three_verified_baselines(self):
         missing = {**self.record, 'baselines': self.record['baselines'][:2]}

@@ -187,12 +187,17 @@ def _attempt(profile, uid, path, admission):
     store.put_json(path / 'started.json', {'unit_id': uid, 'profile_revision': policy.digest(profile),
                                          'started_at': runner.now()})
     # Metadata, not generation; preserve actual native rendering/token identities.
-    render, tokenize = context.token_client(profile)
-    prompt = render(messages)
-    tokens = tokenize(prompt)
+    if policy.paired_meter(profile):
+        meter = context.measure_native_request(profile, _body(profile, uid, messages))
+        prompt = meter['render_response']['prompt']
+        tokens = meter['render_response']['tokens']
+    else:
+        render, tokenize = context.token_client(profile)
+        prompt = render(messages)
+        tokens = tokenize(prompt)
     store.put_json(path / 'native-context.json', {'messages': messages, 'rendered': prompt,
                    'tokens': tokens, 'prompt_tokens': len(tokens), 'context_capacity': profile['runtime']['context_capacity']})
-    if len(tokens) + profile['budgets']['max_tokens'] > profile['runtime']['context_capacity']:
+    if len(tokens) + profile['budgets']['max_tokens'] > policy.usable_context_capacity(profile):
         raise policy.CheckError('diagnostic.context: prompt plus generation reserve does not fit')
     for index in range(1, 4 if uid == 'native-tool-feedback' else 2):
         body = _body(profile, uid, messages)

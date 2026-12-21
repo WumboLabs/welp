@@ -65,8 +65,9 @@ def load_tasks():
 
 
 def _native_prompt_tokens(profile, task, admission):
-    """Actual rendered prompt-token count via the qualified native metadata
-    paths (/apply-template + /tokenize). Metadata only; never inference."""
+    """Actual rendered prompt-token count from native metadata, never inference."""
+    if policy.paired_meter(profile):
+        return context_prep.measure_native_request(profile, runner.request_body(profile, task))['input_tokens']
     render, tokenize = context_prep.token_client(profile)
     prompt = render(task['messages'])
     ids = tokenize(prompt)
@@ -92,7 +93,7 @@ def plan(profile, config=None):
     gate = coding._bind_planned_gate(_advancement_gate(profile), METHODOLOGY, fixture_sha256)
     for uid, task in tasks.items():
         needed = task['intended_checkpoint_tokens'] + profile['budgets']['max_tokens']
-        capacity = profile['runtime']['context_capacity']
+        capacity = policy.usable_context_capacity(profile)
         if needed > capacity:
             _fail('long_context.geometry',
                   f'{uid}: intended checkpoint {task["intended_checkpoint_tokens"]} '
@@ -188,8 +189,7 @@ def run(profile, config=None):
                 coding._require_advanced_execution(profile, SECTION, identity['gate'])
                 prompt_tokens = _native_prompt_tokens(profile, task, admission)
                 reserve = policy.task_budget(profile, task)['max_tokens']
-                capacity = profile['runtime']['context_capacity']
-                feasible = prompt_tokens + reserve <= capacity
+                feasible = prompt_tokens + reserve <= policy.usable_context_capacity(profile)
                 receipt = _geometry_receipt(profile, task, prompt_tokens, feasible)
                 store.put_json(target / f'geometry-{uid}.json', receipt)
                 store.append_event(target, {
@@ -367,7 +367,7 @@ def verify_terminal_geometry(target, config, units, summary=None, *, manifest=No
         tokens = receipt.get('native_prompt_tokens')
         if (type(tokens) is not int or tokens <= 0
                 or tokens + policy.task_budget(profile, tasks[uid])['max_tokens']
-                <= profile['runtime']['context_capacity']
+                <= policy.usable_context_capacity(profile)
                 or policy.canonical(receipt) != policy.canonical(
                     _geometry_receipt(profile, tasks[uid], tokens, False))):
             _fail(field, f'{uid}: absent, feasible or inconsistent geometry receipt')

@@ -13,6 +13,7 @@ from pathlib import Path
 import time
 from urllib import error as urlerror
 from urllib import request as urlrequest
+from urllib.parse import urljoin
 
 from . import policy
 from .policy import CheckError, validate_profile
@@ -137,9 +138,19 @@ def open_request(request, timeout):
     return urlrequest.build_opener(urlrequest.ProxyHandler({}), _NoRedirect).open(request, timeout=timeout)
 
 
-def _http_get_json(url, data=None):
+def runtime_headers(profile):
+    """Credentials are selected by the profile, but supplied only in process memory."""
+    if profile["runtime"]["serve"].get("auth") != "bearer-env":
+        return {}
+    token = os.environ.get("WELP_RUNTIME_BEARER_TOKEN", "")
+    if not token or any(not 33 <= ord(char) < 127 for char in token):
+        raise CheckError("serve.auth: WELP_RUNTIME_BEARER_TOKEN must be set to a valid bearer token")
+    return {"Authorization": "Bearer " + token}
+
+
+def _http_get_json(url, data=None, *, headers=None):
     req = urlrequest.Request(url, data=data, headers={"Accept": "application/json",
-        "Content-Type": "application/json", "User-Agent": USER_AGENT})
+        "Content-Type": "application/json", "User-Agent": USER_AGENT, **(headers or {})})
     try:
         with open_request(req, GET_TIMEOUT_SECONDS) as response:
             status = response.status
@@ -161,8 +172,12 @@ def _http_get_json(url, data=None):
 
 
 def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=None,
-           before_metadata=None):
-    evidence = offline(profile, core_baseline=core_baseline or advanced_section is not None)
+           before_metadata=None, technical_core=False):
+    """Run endpoint predicates; technical Core receipts cannot authorize dispatch."""
+    if technical_core and (advanced_section is not None or policy.is_live_text(profile)
+                           or not policy.is_core_real_baseline(profile)):
+        raise CheckError("technical Core admission requires an ordinary REAL_MODEL Core profile")
+    evidence = offline(profile, core_baseline=core_baseline or advanced_section is not None or technical_core)
     if policy.is_native_fit_qualification(profile) and before_metadata is None:
         raise CheckError("native_fit_qualification: bounded metadata authority required")
     live_text = policy.is_live_text(profile)
@@ -180,7 +195,7 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
         if not passed:
             _fail_closed(evidence)
     activation = None
-    if policy.is_core_real_baseline(profile):
+    if policy.is_core_real_baseline(profile) and not technical_core:
         def check_grant(**kwargs):
             if advanced_section is None:
                 return policy.require_core_baseline_activation(profile, **kwargs)
@@ -199,7 +214,10 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
                     "stage": "started", "profile_revision": evidence["profile_revision"],
                     "core_baseline_activation_sha256": activation["sha256"]})
         evidence[policy.core_activation_key(advanced_section or "baseline")] = activation
-    evidence["stage"] = "online"
+    evidence["stage"] = "technical-online" if technical_core else "online"
+    if technical_core:
+        evidence["model_science_eligible"] = False
+    headers = runtime_headers(profile)
     evidence["contact"]["endpoint"] = True
     base = profile["runtime"]["serve"]["endpoint"].rstrip("/")
     observed = {}
@@ -210,7 +228,7 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
         expires = datetime.fromisoformat(activation["grant"]["core_authorization"]["expires_utc"])
         window = (expires - datetime.now(timezone.utc)).total_seconds()
         metadata_deadline = time.monotonic() + min(window, limits["admission_deadline_seconds"])
-    def metadata(path, payload=None):
+    def metadata(path, payload=None, *, raw_body=None, origin_relative=False):
         nonlocal metadata_count
         if live_text and metadata_count >= limits["admission_metadata_requests"]:
             raise CheckError("text_core.admission: metadata allowance exhausted")
@@ -223,7 +241,9 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
         if before_metadata is not None:
             before_metadata(path, payload, GET_TIMEOUT_SECONDS)
         metadata_count += 1
-        status, body, sha, size = _http_get_json(base + path, None if payload is None else policy.canonical(payload))
+        data = raw_body if raw_body is not None else (None if payload is None else policy.canonical(payload))
+        url = urljoin(base, path) if origin_relative else base + path
+        status, body, sha, size = _http_get_json(url, data, **({"headers": headers} if headers else {}))
         observed[path] = {"status": status, "body": body, "raw_sha256": sha, "raw_bytes": size}
         return body
     try:
@@ -232,67 +252,63 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
         ids = [row.get("id") for row in models.get("data", []) if isinstance(row, dict)]
         if model_id not in ids:
             raise _HttpFailure("endpoint.model", {"requested": model_id, "available": ids})
-        raw = metadata(profile["runtime"]["serve"]["echo_path"])
+        echo_path = profile["runtime"]["serve"]["echo_path"]
+        raw = (metadata(echo_path, origin_relative=True) if policy.native_configuration(profile)
+               else metadata(echo_path))
         echo = {"admission_version": policy.ADMISSION_VERSION}
         declaration = policy.context_meter_declaration(profile)
         if declaration is not None:
             # Generic qualified-meter route, ANY engine (declaration first, so
             # even a declared llama.cpp deployment takes the model-native
             # reasoning route instead of the historical <think> suffix probe).
-            # Fresh runtime admission: live meter probe plus LIVE REPLAY of
-            # every retained qualification witness through the same two native
-            # metadata routes — metadata only, no generation.
+            # Replay the same native metadata transport during admission and execution.
+            from . import context
             probe = {"messages": [{"role": "user", "content": "WELP preflight template rendering only."}],
                      **profile["reasoning"]["controls"]}
-            rendered = metadata("/apply-template", probe)
-            tokens = metadata("/tokenize", {"content": rendered.get("prompt"), "add_special": True, "parse_special": True})
-            repeat = metadata("/apply-template", probe)
-            repeat_tokens = metadata("/tokenize", {"content": repeat.get("prompt"), "add_special": True, "parse_special": True})
+            first = context.observe_prompt(profile, probe, metadata)
+            repeat = context.observe_prompt(profile, probe, metadata)
             replay = []
             for witness in declaration.get("witnesses") or []:
                 name = witness.get("name")
                 try:
-                    body = json.loads(Path((witness.get("request") or {}).get("path", "")).read_bytes())
+                    witness_bytes = Path((witness.get("request") or {}).get("path", "")).read_bytes()
+                    body = json.loads(witness_bytes)
                 except (OSError, ValueError):
                     raise _HttpFailure("meter.witness.request", {"witness": name})
                 if not isinstance(body, dict):
                     raise _HttpFailure("meter.witness.request", {"witness": name})
-                witness_render = metadata("/apply-template", body)
-                witness_tokens = metadata("/tokenize", {"content": witness_render.get("prompt"), "add_special": True, "parse_special": True})
-                count = None
-                if isinstance(witness_tokens, dict) and isinstance(witness_tokens.get("tokens"), list):
-                    count = len(witness_tokens["tokens"])
+                if policy.paired_meter(profile):
+                    # The runtime can serialize schema and tool properties in wire order.
+                    # Replay the original bytes, not WELP's order-normalized generation form.
+                    if hashlib.sha256(witness_bytes).hexdigest() != witness["request"]["sha256"]:
+                        raise _HttpFailure("meter.witness.request", {"witness": name})
+                    measurement = context.observe_prompt(
+                        profile, body, lambda path, value: metadata(path, value, raw_body=witness_bytes))
+                else:
+                    measurement = context.observe_prompt(profile, body, metadata)
+                ids = policy.meter_observation_ids(profile, measurement)
                 replay.append({"name": name,
                                "request_sha256": (witness.get("request") or {}).get("sha256"),
-                               "render_request": body,
-                               "render_response": witness_render,
-                               "tokenize_request": {"content": witness_render.get("prompt"), "add_special": True, "parse_special": True},
-                               "tokenize_response": witness_tokens,
-                               "live_tokens": count})
+                               **measurement, "live_tokens": len(ids) if ids is not None else None})
             echo["configuration"] = raw
-            echo["meter_probe"] = {
-                "request": probe,
-                "render_response": rendered,
-                "tokenize_request": {"content": rendered.get("prompt"), "add_special": True, "parse_special": True},
-                "tokenize_response": tokens,
-                "repeat_render_response": repeat,
-                "repeat_tokenize_request": {"content": repeat.get("prompt"), "add_special": True, "parse_special": True},
-                "repeat_tokenize_response": repeat_tokens,
-                "witness_replay": replay}
+            del first["render_request"], repeat["render_request"]
+            echo["meter_probe"] = {"request": probe, **first,
+                                   **{"repeat_" + key: value for key, value in repeat.items()},
+                                   "witness_replay": replay}
+            if policy.native_configuration(profile) and not live_text and "controls_contrast" in profile["reasoning"]:
+                body = {**probe, **profile["reasoning"]["controls_contrast"]}
+                echo["contrast_probe"] = context.observe_prompt(profile, body, metadata)
             if live_text:
                 history = policy.text_history_probe(profile)
-                history_render = metadata("/apply-template", history)
-                native_prompt = {"content": history_render.get("prompt"),
-                                 "add_special": True, "parse_special": True}
-                history_tokens = metadata("/tokenize", native_prompt)
+                measurement = context.observe_prompt(profile, history, metadata)
                 controls_contrast = profile["reasoning"].get("controls_contrast")
                 echo["text_history"] = {
-                    "request": history, "response": history_render,
-                    "tokenize_request": native_prompt, "tokenize_response": history_tokens}
+                    "request": measurement.pop("render_request"), "response": measurement.pop("render_response"),
+                    **measurement}
                 if controls_contrast is not None:
                     contrast = {**history, **controls_contrast}
                     echo["text_history"].update(contrast_request=contrast,
-                                                contrast_response=metadata("/apply-template", contrast))
+                                                contrast_response=metadata(policy.meter_prompt_path(profile), contrast))
                 if not policy.protocol_defects(profile, echo):
                     echo["text_reserve"] = _text_reserve_evidence(profile, declaration, metadata)
         elif profile["runtime"]["engine"]["name"] == "llama.cpp":
@@ -332,7 +348,7 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
 
 
 def _text_reserve_inputs(profile, declaration):
-    from . import baseline, store
+    from . import baseline, runner, store
 
     reference = declaration["geometry_evidence"]
     if policy.file_sha(reference["path"]) != reference["sha256"]:
@@ -345,17 +361,15 @@ def _text_reserve_inputs(profile, declaration):
             measurement = row["evidence"]["measure_meta"]["final_measurement"]
             yield uid, task, row, measurement["render_request"], measurement
         elif task["category"] == "coding":
-            yield uid, task, None, {"messages": task["messages"], **profile["reasoning"]["controls"]}, None
+            body = (runner.request_body(profile, task) if policy.paired_meter(profile)
+                    else {"messages": task["messages"], **profile["reasoning"]["controls"]})
+            yield uid, task, None, body, None
 
 
 def _text_reserve_evidence(profile, declaration, metadata):
-    rows = {}
-    for uid, _, _, body, _ in _text_reserve_inputs(profile, declaration):
-        rendered = metadata("/apply-template", body)
-        token_body = {"content": rendered.get("prompt"), "add_special": True, "parse_special": True}
-        rows[uid] = {"render_request": body, "render_response": rendered,
-                     "tokenize_request": token_body, "tokenize_response": metadata("/tokenize", token_body)}
-    return rows
+    from . import context
+    return {uid: context.observe_prompt(profile, body, metadata)
+            for uid, _, _, body, _ in _text_reserve_inputs(profile, declaration)}
 
 
 def validate_text_reserve(profile, echo):
@@ -368,16 +382,13 @@ def validate_text_reserve(profile, echo):
         expected.add(uid)
         measurement = rows.get(uid) or {}
         prompt = (measurement.get("render_response") or {}).get("prompt")
-        tokens = (measurement.get("tokenize_response") or {}).get("tokens")
+        tokens = policy.meter_observation_ids(profile, measurement)
         reserve = policy.task_budget(profile, task)["max_tokens"]
         if (measurement.get("render_request") != request or not isinstance(prompt, str) or not prompt
-                or measurement.get("tokenize_request") !=
-                {"content": prompt, "add_special": True, "parse_special": True}
-                or not isinstance(tokens, list) or not tokens or any(type(token) is not int for token in tokens)
-                or len(tokens) + reserve > profile["runtime"]["context_capacity"]
+                or not tokens or len(tokens) + reserve > policy.usable_context_capacity(profile)
                 or (original is not None and (
                     prompt != original["render_response"]["prompt"]
-                    or tokens != original["tokenize_response"]["tokens"]))):
+                    or tokens != policy.meter_observation_ids(profile, original)))):
             raise CheckError(f"text_core.reserve: native geometry, parity or reserve mismatch for {uid}")
         if row is not None:
             retained[uid] = row

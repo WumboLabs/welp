@@ -918,7 +918,8 @@ def _http_exchange(profile, body, timeout_seconds):
             deadline_expired(signal.SIGALRM, None)
         request = Request(profile['runtime']['serve']['endpoint'].rstrip('/') + '/chat/completions',
                           data=policy.canonical(body) + b'\n',
-                          headers={'Content-Type': 'application/json'}, method='POST')
+                          headers={'Content-Type': 'application/json', **preflight.runtime_headers(profile)},
+                          method='POST')
         try:
             response = preflight.open_request(request, max(1e-6, deadline - time.monotonic()))
         except HTTPError as exc:

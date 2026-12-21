@@ -1,6 +1,6 @@
 {
   "schema": "welp-public-source-manifest/1",
-  "release": "WELP v1.7.3",
+  "release": "WELP v1.7.4",
   "legacy_reference_commit": "228dfe6cd0785470d7e4f778f0e3f08ca413bbc7",
   "license": "Apache-2.0",
   "files": [
@@ -24,15 +24,15 @@
     },
     {
       "path": "README.md",
-      "bytes": 24584,
+      "bytes": 25983,
       "mode": 420,
-      "sha256": "916a643d3a3c2cc21ee7bb916462664e1ed3fd110cd09d94ec762b9b64e62f07"
+      "sha256": "6ed064847ccfc05fc624bd2a25c0273d9e8e1c32aa2024539457eafa1bc3859c"
     },
     {
       "path": "SPEC.md",
-      "bytes": 150811,
+      "bytes": 152514,
       "mode": 420,
-      "sha256": "e73d82852a64e0dc6f7dd20c1ebff1b6150e7d98fee1a59d34db5e4c7e67ae84"
+      "sha256": "9c57194ae2fabf82d958a49b756d6b297909c3c9afa892b640fc643c17b0ea43"
     },
     {
       "path": "docs/publication.md",
@@ -42,9 +42,9 @@
     },
     {
       "path": "docs/release-validation.md",
-      "bytes": 15549,
+      "bytes": 16904,
       "mode": 420,
-      "sha256": "aba61465b2753f39924dab68f9ce75c541d02504cb979df037120a6053567ea7"
+      "sha256": "c6855d43e432645ebf65f8a5ae9481a649a8a30cb02de5b298888a45cd1a9b23"
     },
     {
       "path": "fixtures/agentic/calibration/manifest.json",
@@ -893,6 +893,12 @@
       "sha256": "9de531c759693fea23b108a531fe7480d682f9b8728631fdd9e5dc0a3542761a"
     },
     {
+      "path": "tests/test_paired_meter.py",
+      "bytes": 4556,
+      "mode": 420,
+      "sha256": "4c962d3ff459fedc00af0c6b2b2762751d9b080786d6df34c38dbf504afbf20b"
+    },
+    {
       "path": "tests/test_plan_preflight.py",
       "bytes": 6254,
       "mode": 420,
@@ -936,9 +942,9 @@
     },
     {
       "path": "tests/test_release_validation.py",
-      "bytes": 44212,
+      "bytes": 45748,
       "mode": 420,
-      "sha256": "e0d22a348317d2b0395a76bda2e69d5a581a6dd955b1b9e87ad4b8c456bf3f3e"
+      "sha256": "dba9ebb2af98753744974a620f2bec01a26dcfdc53c949a00fc521be00dd2015"
     },
     {
       "path": "tests/test_remote_diagnostic.py",
@@ -1044,9 +1050,9 @@
     },
     {
       "path": "welp_next/baseline.py",
-      "bytes": 66518,
+      "bytes": 66690,
       "mode": 420,
-      "sha256": "884e5c10a7e2da059fdd9cf4774c5fc53e0a854f8b01ed2ec55c7067681e5568"
+      "sha256": "0e6e3ee530d83d684bff9f72dc18b8f8672d5d88a552e2019c4bf0d58b2ade57"
     },
     {
       "path": "welp_next/browser_harness.py",
@@ -1056,9 +1062,9 @@
     },
     {
       "path": "welp_next/calibration.py",
-      "bytes": 36088,
+      "bytes": 36220,
       "mode": 420,
-      "sha256": "ab498a6a69fc793138a62217c2278571b2dd9f6837f150642a811cfdbc9ba91e"
+      "sha256": "2cd881ef92dd18690b9a032b9db794e173349300c15814ab4ffc8b25fd865161"
     },
     {
       "path": "welp_next/calibration_checks.py",
@@ -1074,21 +1080,21 @@
     },
     {
       "path": "welp_next/coding.py",
-      "bytes": 30555,
+      "bytes": 30857,
       "mode": 420,
-      "sha256": "d1d96b94488d24b3a6f3597d14150c23adeba1954033ebf58fefdafd7f12a73f"
+      "sha256": "07a2c77a4dab8ab01d802154a3047ed99a3599631a6531650e02df1930a7b779"
     },
     {
       "path": "welp_next/context.py",
-      "bytes": 51122,
+      "bytes": 51028,
       "mode": 420,
-      "sha256": "01ed827a601c79d291c867a49623831efb22299ba98996fad28effd299accd81"
+      "sha256": "654796e2bad4efcd12aba4a306da86524e7b65330643ae206c6d52e4885dfff3"
     },
     {
       "path": "welp_next/diagnostic.py",
-      "bytes": 19628,
+      "bytes": 19879,
       "mode": 420,
-      "sha256": "fb836e0724e07311188ae8c2bbd1bd6fbcb0cf0a0c18efb9177f9e36a092f5bd"
+      "sha256": "3a46c6fe2d0a1ae0db94c1131d22ded09f9534018c2564dbde08628607c3ccd4"
     },
     {
       "path": "welp_next/heli_cdp_driver.py",
@@ -1116,9 +1122,9 @@
     },
     {
       "path": "welp_next/long_context.py",
-      "bytes": 22874,
+      "bytes": 22922,
       "mode": 420,
-      "sha256": "0722ce3978398c315943fd9a3d5107af32d13a767f31a9b3d18c1cebdc2201a1"
+      "sha256": "f49c41a39e06402b206d0f0857e5834772e6e7865b44bbfcb9511ca1e22cf9c4"
     },
     {
       "path": "welp_next/m3.py",
@@ -1128,15 +1134,15 @@
     },
     {
       "path": "welp_next/native_fit.py",
-      "bytes": 15666,
+      "bytes": 15598,
       "mode": 420,
-      "sha256": "e732cff27f66ca505cbcc0e38c077f20ab2bafa80bca6971b540f27bc35d90ed"
+      "sha256": "3f2521ba9ca106beb5e04f4b2ff941baa8635a827cd3efbab0e17e5a80918446"
     },
     {
       "path": "welp_next/native_fit_qualification.py",
-      "bytes": 19694,
+      "bytes": 19939,
       "mode": 420,
-      "sha256": "a2b0708127933b3d109e4069a2e8799d218ccbeadba9c4a633eddc6495ce6229"
+      "sha256": "43ff76d30622267552e84f72a1ce3d37c4bf98b840b6e4a58168fca1e9d774d7"
     },
     {
       "path": "welp_next/observation.py",
@@ -1158,15 +1164,15 @@
     },
     {
       "path": "welp_next/policy.py",
-      "bytes": 125862,
+      "bytes": 129898,
       "mode": 420,
-      "sha256": "4bcc5ee34fa626d86f637b9cf4b789ea7d7817255ff3ef757b065fe5b7312b65"
+      "sha256": "1c3e76623e78f6931f6fe4c10eedfa310004d8808c19c8e165b4fb87457b25e9"
     },
     {
       "path": "welp_next/preflight.py",
-      "bytes": 21530,
+      "bytes": 22229,
       "mode": 420,
-      "sha256": "b1037ff7cf2be16611032b4705b66fb24b45d170bfe29ee6c1d8389b0f937b62"
+      "sha256": "d2723db6766ba5bdc51dbbdfc79864872f2f5f2877441c9459556f63bdb85fda"
     },
     {
       "path": "welp_next/publication.py",
@@ -1182,9 +1188,9 @@
     },
     {
       "path": "welp_next/release_validation.py",
-      "bytes": 38344,
+      "bytes": 39837,
       "mode": 420,
-      "sha256": "7ff601cc6374975dd445f69251ac3ec5ca82e847a3a39ca208e718a6330f71df"
+      "sha256": "32d1acf1d912aeba2b33ea5712d29dbce237aceef1e97c100a96093629d87be4"
     },
     {
       "path": "welp_next/remote.py",
@@ -1206,9 +1212,9 @@
     },
     {
       "path": "welp_next/runner.py",
-      "bytes": 138877,
+      "bytes": 138941,
       "mode": 420,
-      "sha256": "a7b20a48e8a55ac703ca98474cf2fe1394f9bc2f58109f42e8980ed78059e741"
+      "sha256": "20fdded4bf65eed44f77936a4ba09dd5389b017f01d3baf2ca4a08141c380acc"
     },
     {
       "path": "welp_next/runtime_performance.py",
