@@ -61,6 +61,7 @@ import math
 import os
 import re
 import resource
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -92,25 +93,98 @@ TIMEOUT_MARKER = "welp-sandbox-timeout-v1"
 #: Frozen trusted unittest driver written read-only into /work for coding
 #: sandbox checks; it emits its completion sentinel only after the stdlib
 #: runner finished.
-UNITTEST_DRIVER_MARKER = "welp-sandbox-unittest-driver/1"
+UNITTEST_DRIVER_MARKER_V1 = "welp-sandbox-unittest-driver/1"
+UNITTEST_DRIVER_MARKER = "welp-sandbox-unittest-driver/2"
+_SANDBOX_VERDICT = "/dev/.welp-capture-verdict"
+_VERDICT_FD_TOKEN = "<host-verdict-fd>"
+_SANDBOX_NONCE = "/tmp/.welp-verdict-nonce"
+_NONCE_FD_TOKEN = "<host-nonce-fd>"
 _UNITTEST_DRIVER_PATH = "/work/__welp_unittest_driver__.py"
 _UNITTEST_DRIVER = (
-    "import sys, unittest\n"
-    "_mode = sys.argv[1]\n"
-    "sys.path.insert(0, '.')\n"
-    "if _mode == 'module':\n"
-    "    _suite = unittest.TestLoader().loadTestsFromName(sys.argv[2])\n"
-    "else:\n"
-    "    _start = sys.argv[2]\n"
-    "    _top = None if sys.argv[3] in ('', '-') else sys.argv[3]\n"
-    "    _pattern = sys.argv[4] if len(sys.argv) > 4 else 'test*.py'\n"
-    "    _suite = unittest.TestLoader().discover(\n"
-    "        _start, pattern=_pattern, top_level_dir=_top)\n"
-    "_result = unittest.TextTestRunner(verbosity=2, stream=sys.stderr).run(_suite)\n"
-    "_ok = bool(_result.wasSuccessful() and _result.testsRun >= 1)\n"
-    "sys.stdout.write('WELP-SANDBOX-UNITTEST ran=%d failures=%d errors=%d ok=%d\\n' % ("
-    "_result.testsRun, len(_result.failures), len(_result.errors), int(_ok)))\n"
-    "sys.exit(0 if _ok else 1)\n"
+    "import ast, fnmatch, json, os, sys, unittest\n"
+    "def _main():\n"
+    "    with open('/tmp/.welp-verdict-nonce', 'r', encoding='ascii') as _nf:\n"
+    "        _nonce = _nf.read().strip()\n"
+    "    os.unlink('/tmp/.welp-verdict-nonce')\n"
+    "    _vfd = os.open('/dev/.welp-capture-verdict', os.O_WRONLY | os.O_TRUNC)\n"
+    "    _os_write, _os_close, _dumps = os.write, os.close, json.dumps\n"
+    "    _orig_tc = dict(unittest.TestCase.__dict__)\n"
+    "    _orig_tr = dict(unittest.TestResult.__dict__)\n"
+    "    _mode = sys.argv[1]\n"
+    "    def _count_ast_tests(paths):\n"
+    "        total = 0\n"
+    "        for _p in paths:\n"
+    "            if not os.path.isfile(_p):\n"
+    "                continue\n"
+    "            _tree = ast.parse(open(_p, 'r', encoding='utf-8').read(), filename=_p)\n"
+    "            for _node in _tree.body:\n"
+    "                if isinstance(_node, ast.ClassDef):\n"
+    "                    total += sum(\n"
+    "                        1 for _item in _node.body\n"
+    "                        if isinstance(_item, (ast.FunctionDef, ast.AsyncFunctionDef))\n"
+    "                        and _item.name.startswith('test')\n"
+    "                    )\n"
+    "        return total\n"
+    "    if _mode == 'module':\n"
+    "        _expected = _count_ast_tests([os.path.join('/work', sys.argv[2] + '.py')])\n"
+    "    else:\n"
+    "        _start = sys.argv[2]\n"
+    "        _pattern = sys.argv[4] if len(sys.argv) > 4 else 'test*.py'\n"
+    "        _test_files = []\n"
+    "        for _root, _, _names in os.walk(os.path.join('/work', _start)):\n"
+    "            for _name in sorted(_names):\n"
+    "                if fnmatch.fnmatch(_name, _pattern):\n"
+    "                    _test_files.append(os.path.join(_root, _name))\n"
+    "        _expected = _count_ast_tests(_test_files)\n"
+    "    _passed, _failed, _errored, _skipped = [], [], [], []\n"
+    "    _base_tr = unittest.TestResult\n"
+    "    class _PrivateResult(_base_tr):\n"
+    "        def addSuccess(self, test):\n"
+    "            _passed.append(test.id())\n"
+    "            _orig_tr['addSuccess'](self, test)\n"
+    "        def addFailure(self, test, err):\n"
+    "            _failed.append(test.id())\n"
+    "            _orig_tr['addFailure'](self, test, err)\n"
+    "        def addError(self, test, err):\n"
+    "            _errored.append(test.id())\n"
+    "            _orig_tr['addError'](self, test, err)\n"
+    "        def addSkip(self, test, reason):\n"
+    "            _skipped.append(test.id())\n"
+    "            _orig_tr['addSkip'](self, test, reason)\n"
+    "        def addUnexpectedSuccess(self, test):\n"
+    "            _failed.append(test.id())\n"
+    "            _orig_tr['addUnexpectedSuccess'](self, test)\n"
+    "        def addExpectedFailure(self, test, err):\n"
+    "            _passed.append(test.id())\n"
+    "            _orig_tr['addExpectedFailure'](self, test, err)\n"
+    "    _runner_cls = unittest.TextTestRunner\n"
+    "    _loader_cls = unittest.TestLoader\n"
+    "    sys.path.insert(0, '.')\n"
+    "    if _mode == 'module':\n"
+    "        _suite = _loader_cls().loadTestsFromName(sys.argv[2])\n"
+    "    else:\n"
+    "        _top = None if sys.argv[3] in ('', '-') else sys.argv[3]\n"
+    "        _suite = _loader_cls().discover(_start, pattern=_pattern, top_level_dir=_top)\n"
+    "    _runner_cls(verbosity=2, stream=sys.stderr, resultclass=_PrivateResult).run(_suite)\n"
+    "    _tampered = (\n"
+    "        any(unittest.TestCase.__dict__.get(k) is not v for k, v in _orig_tc.items())\n"
+    "        or any(unittest.TestResult.__dict__.get(k) is not v for k, v in _orig_tr.items())\n"
+    "    )\n"
+    "    _ran = len(_passed) + len(_failed) + len(_errored) + len(_skipped)\n"
+    "    _ok = bool(\n"
+    "        (not _tampered) and _ran >= max(1, _expected)\n"
+    "        and len(_passed) == _ran and not _failed and not _errored and not _skipped\n"
+    "    )\n"
+    "    _payload = _dumps({\n"
+    "        'nonce': _nonce, 'ran': _ran, 'passed': len(_passed),\n"
+    "        'failures': len(_failed), 'errors': len(_errored),\n"
+    "        'skipped': len(_skipped), 'expected': _expected,\n"
+    "        'tampered': _tampered, 'ok': _ok,\n"
+    "    }).encode('utf-8')\n"
+    "    _os_write(_vfd, _payload)\n"
+    "    _os_close(_vfd)\n"
+    "    sys.exit(0 if _ok else 1)\n"
+    "_main()\n"
 )
 
 # Frozen resource bounds for every sandboxed process tree (documented, equal
@@ -256,8 +330,13 @@ def _set_rlimits(timeout_seconds: float) -> None:
 
 
 def _bwrap_argv(workdir: Path, inner_argv: list[str],
-                timeout_seconds: float) -> list[str]:
+                timeout_seconds: float, *, with_verdict: bool = False) -> list[str]:
     seconds = int(math.ceil(timeout_seconds))
+    verdict_binds = (
+        ["--bind-fd", _VERDICT_FD_TOKEN, _SANDBOX_VERDICT,
+         "--file", _NONCE_FD_TOKEN, _SANDBOX_NONCE]
+        if with_verdict else []
+    )
     return [
         "bwrap",
         "--unshare-all",          # pid, net, ipc, user, uts — no network, no host processes
@@ -277,6 +356,7 @@ def _bwrap_argv(workdir: Path, inner_argv: list[str],
         # directory, so no sandbox path aliases a host file and the captured
         # stream cannot be replaced by a symlink.
         "--bind-fd", _STDERR_FD_TOKEN, _SANDBOX_STDERR,
+        *verdict_binds,
         "--chdir", "/work",
         "--ro-bind", str(workdir), "/work",   # candidate/tests: read-only, untouchable
         "--setenv", "PATH", "/usr/bin:/bin",
@@ -326,7 +406,7 @@ def _read_capped(fd: int, limit: int = _MAX_CAPTURE_BYTES, *, rewind=True) -> tu
 
 
 def _run_files(files: dict[str, str], inner_argv: list[str],
-               timeout_seconds: float) -> dict:
+               timeout_seconds: float, *, with_verdict: bool = False) -> dict:
     ok, reason = bwrap_usable()
     if not ok:
         return _record(False, reason=reason)
@@ -341,7 +421,8 @@ def _run_files(files: dict[str, str], inner_argv: list[str],
     # so the candidate has no path to it inside the sandbox.
     capdir = Path(tempfile.mkdtemp(prefix="run-cap-", dir=WORKSPACE_ROOT))
     host_timeout = timeout_seconds + _TIMEOUT_KILL_GRACE_SECONDS + _HOST_STARTUP_GRACE_SECONDS
-    fd_out = fd_err = ctl_r = ctl_w = None
+    fd_out = fd_err = fd_verdict = ctl_r = ctl_w = nonce_r = nonce_w = None
+    expected_nonce = None
     try:
         for name, text in files.items():
             target = workdir / _safe_relpath(name)
@@ -356,17 +437,32 @@ def _run_files(files: dict[str, str], inner_argv: list[str],
                          os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
         fd_err = os.open(capdir / "stderr",
                          os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        pass_fds = [fd_err]
+        if with_verdict:
+            fd_verdict = os.open(capdir / "verdict",
+                                 os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            expected_nonce = secrets.token_hex(16)
+            nonce_r, nonce_w = os.pipe()
+            os.write(nonce_w, expected_nonce.encode("ascii"))
+            os.close(nonce_w)
+            nonce_w = None
+            pass_fds.extend((fd_verdict, nonce_r))
         # Boundary control channel: carries bwrap/timeout diagnostics plus
         # the launcher's verified-launch marker. The sandbox stderr points
         # here until the launcher redirects it to the captured stderr inode,
         # so the candidate never holds a descriptor to this pipe.
         ctl_r, ctl_w = os.pipe()
-        argv = _bwrap_argv(workdir, inner_argv, timeout_seconds)
-        spawn_argv = [str(fd_err) if p == _STDERR_FD_TOKEN else p for p in argv]
+        pass_fds.append(ctl_w)
+        argv = _bwrap_argv(workdir, inner_argv, timeout_seconds, with_verdict=with_verdict)
+        replacements = {_STDERR_FD_TOKEN: str(fd_err)}
+        if with_verdict:
+            replacements[_VERDICT_FD_TOKEN] = str(fd_verdict)
+            replacements[_NONCE_FD_TOKEN] = str(nonce_r)
+        spawn_argv = [replacements.get(p, p) for p in argv]
         try:
             proc = subprocess.run(
                 spawn_argv, stdin=subprocess.DEVNULL,
-                stdout=fd_out, stderr=ctl_w, pass_fds=(ctl_w, fd_err),
+                stdout=fd_out, stderr=ctl_w, pass_fds=tuple(pass_fds),
                 timeout=host_timeout,
                 preexec_fn=lambda: _set_rlimits(timeout_seconds),
                 start_new_session=True)
@@ -394,15 +490,30 @@ def _run_files(files: dict[str, str], inner_argv: list[str],
                               f"exit {proc.returncode}: "
                               + diagnostic.strip()[:400])
         timed_out = TIMEOUT_MARKER in control
-        return _record(True, executed=True,
-                       argv=canonical_argv(argv, workdir),
-                       exit_code=proc.returncode, stdout=stdout, stderr=stderr,
-                       timed_out=timed_out,
-                       output_truncated={"stdout": stdout_trunc, "stderr": stderr_trunc})
+        out = _record(True, executed=True,
+                      argv=canonical_argv(argv, workdir),
+                      exit_code=proc.returncode, stdout=stdout, stderr=stderr,
+                      timed_out=timed_out,
+                      output_truncated={"stdout": stdout_trunc, "stderr": stderr_trunc})
+        if with_verdict:
+            verdict_raw, verdict_trunc = _read_capped(fd_verdict, 65536)
+            verdict = {"authenticated": False, "present": bool(verdict_raw.strip())}
+            if verdict_raw.strip() and not verdict_trunc:
+                try:
+                    parsed = json.loads(verdict_raw)
+                except ValueError:
+                    parsed = None
+                if (isinstance(parsed, dict)
+                        and isinstance(parsed.get("nonce"), str)
+                        and secrets.compare_digest(parsed["nonce"], expected_nonce)):
+                    verdict = {k: v for k, v in parsed.items() if k != "nonce"}
+                    verdict["authenticated"] = True
+            out["verdict"] = verdict
+        return out
     except OSError as exc:
         return _record(False, reason=f"sandbox boundary execution failed: {exc}")
     finally:
-        for fd in (ctl_r, ctl_w, fd_out, fd_err):
+        for fd in (ctl_r, ctl_w, fd_out, fd_err, fd_verdict, nonce_r, nonce_w):
             if fd is not None:
                 try:
                     os.close(fd)
@@ -476,7 +587,7 @@ def execute_probe(check: dict, submission_text: str, *, timeout_seconds: float) 
         else:
             command = list(check["command"])
         files = repository
-    record = _run_files(files, command, timeout_seconds)
+    record = _run_files(files, command, timeout_seconds, with_verdict=driver_used)
     record["extracted"] = extraction
     # Exact harness identities: candidate code, every frozen file, command.
     import hashlib
@@ -555,7 +666,10 @@ def tests_pass(record: dict) -> bool | None:
         return False
     exit_ok = record.get("exit_code") == 0
     harness = record.get("harness")
-    if isinstance(harness, dict) and harness.get("unittest_driver") == UNITTEST_DRIVER_MARKER:
+    driver = harness.get("unittest_driver") if isinstance(harness, dict) else None
+    if driver == UNITTEST_DRIVER_MARKER:
+        return _authenticated_unittest_verdict(record, exit_ok)
+    if driver == UNITTEST_DRIVER_MARKER_V1:
         return _trusted_unittest_verdict(record, exit_ok)
     combined = "\n".join((record.get("stdout") or "", record.get("stderr") or ""))
     ok_line = re.search(r"^OK\b", combined, re.M)
@@ -564,6 +678,35 @@ def tests_pass(record: dict) -> bool | None:
         # a harness/execution defect, not model evidence.
         return None
     return bool(exit_ok and ok_line)
+
+
+def _authenticated_unittest_verdict(record: dict, exit_ok: bool) -> bool | None:
+    """Authoritative verdict from the v2 private host-opened verdict channel.
+
+    Never reads candidate stdout/stderr for pass/fail: requires a nonce-
+    authenticated JSON payload written by the frozen driver after completion,
+    with intact unittest.TestCase/TestResult machinery and all AST-expected
+    frozen tests passing.
+    """
+    verdict = record.get("verdict")
+    if not isinstance(verdict, dict) or verdict.get("authenticated") is not True:
+        return None
+    if verdict.get("tampered") is True:
+        return False
+    ran = verdict.get("ran")
+    passed = verdict.get("passed")
+    expected = verdict.get("expected")
+    if (type(ran) is not int or type(passed) is not int or type(expected) is not int
+            or type(verdict.get("failures")) is not int
+            or type(verdict.get("errors")) is not int
+            or type(verdict.get("skipped")) is not int):
+        return None
+    if (verdict.get("ok") is not True or ran < max(1, expected) or passed != ran
+            or verdict["failures"] != 0 or verdict["errors"] != 0 or verdict["skipped"] != 0):
+        return False
+    if not exit_ok:
+        return None
+    return True
 
 
 def _trusted_unittest_verdict(record: dict, exit_ok: bool) -> bool | None:

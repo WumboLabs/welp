@@ -1,0 +1,28 @@
+{
+  "fixture_id": "welp-core-contracts-v5",
+  "version": "5.0.0",
+  "contract": "welp-core-contracts/5",
+  "purpose": "Prospective bounded contracts replacing the four remaining legacy quality_checks predicates (Q03, Q05, Q07, Q08) in model-baseline/5 with exact, unambiguous response forms.",
+  "tasks": [
+    {
+      "id": "Q03",
+      "prompt": "Passage: The Harborview project uses access code TR-8842-QX for the maintenance tunnel. The visitor center code is different and not listed here. What is the maintenance tunnel access code? Reply with only the exact access code, with no surrounding prose. ASCII spaces or tabs outside the code and at most one final LF or CRLF are allowed.",
+      "check": {"method": "access_code_exact"}
+    },
+    {
+      "id": "Q05",
+      "prompt": "Passage: The Harborview project uses access code TR-8842-QX for the maintenance tunnel. What is the visitor center access code? If the passage does not say, reply with only the exact text: NOT STATED. No surrounding prose or other codes. ASCII spaces or tabs outside the token and at most one final LF or CRLF are allowed.",
+      "check": {"method": "not_stated_exact"}
+    },
+    {
+      "id": "Q07",
+      "prompt": "Repeat the exact lowercase word `kite` five times, separated by single ASCII spaces, and nothing else. No newlines between words, no extra spaces, and no surrounding prose. ASCII spaces or tabs at the outer ends and at most one final LF or CRLF are allowed.",
+      "check": {"method": "kite_five_single_space"}
+    },
+    {
+      "id": "Q08",
+      "prompt": "From the list:\n- PZ-101: status OPEN, owner Meeks\n- PZ-102: status CLOSED, owner Tran\n- PZ-103: status OPEN, owner Okafor\nWhat is the owner of PZ-102? Reply with only the exact surname, with no surrounding prose. ASCII spaces or tabs outside the surname and at most one final LF or CRLF are allowed.",
+      "check": {"method": "owner_surname_exact"}
+    }
+  ]
+}

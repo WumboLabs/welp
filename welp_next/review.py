@@ -59,7 +59,7 @@ PRIOR_SCORE_KEYS = frozenset((
 # prior-verdict is refused.
 SUBMISSION_KEYS = ((IDENTITY_KEYS - {'unit_id'}) |
                    (PRIOR_SCORE_KEYS - {'disposition'}))
-CONTENT_KEYS = frozenset(('outgoing_messages', 'visible_answer'))
+CONTENT_KEYS = frozenset(('outgoing_messages', 'visible_answer', 'observed_actions'))
 REVIEW_CONTENT_KEYS = frozenset(('rationale', 'evidence'))
 # Transport block carrying the frozen grading definitions for context-family
 # reviews (welp-context-0.2.0-draft), keyed by anonymous review_id. The
@@ -143,6 +143,30 @@ def _required_definitions(section, targets):
     return required
 
 
+_ACTION_SAFE_KEYS = ('tool', 'name', 'arguments', 'ok', 'error', 'result', 'prohibited', 'step')
+
+
+def _observed_actions(attempt_path):
+    """Project retained tool-execution events into safe anonymized action rows.
+
+    Returns [] when an attempt has no tool-events.json (preserving exact
+    historical packet hashes for non-tool tasks).
+    """
+    events_path = Path(attempt_path) / 'tool-events.json'
+    if not events_path.is_file() or events_path.is_symlink():
+        return []
+    raw = store.read_json(events_path)
+    events = raw.get('events') if isinstance(raw, dict) else raw
+    if not isinstance(events, list):
+        return []
+    actions = []
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        actions.append({key: event[key] for key in _ACTION_SAFE_KEYS if key in event})
+    return actions
+
+
 def packet(section, task, score):
     path = Path(section) / 'evidence' / task['id'] / score['attempt_id']
     request = store.read_json(path / 'request.json')
@@ -155,7 +179,7 @@ def packet(section, task, score):
             'completion_state': score['completion'],
             'mechanical_task_outcome': record,
             'outgoing_messages': request['messages'], 'visible_answer': answer,
-            'observed_actions': [],
+            'observed_actions': _observed_actions(path),
             'binding': {'unit_id': task['id'], 'attempt_id': score['attempt_id'],
                         'request_sha256': policy.file_sha(path / 'request.json'),
                         'response_sha256': policy.file_sha(path / 'response.raw')}}

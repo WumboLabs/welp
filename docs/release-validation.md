@@ -261,6 +261,13 @@ checks that the recorded spelling identifies the same campaign and Baseline,
 then reproduces the full summary in that spelling, retaining witness hashes.
 For an older build, set `WELP_BASELINE_REPLAY_ROOT` to its trusted exact
 source and fixtures. The original verifier still performs the replay.
+When a historical profile references the retired root-level
+`welp_next/llamacpp_meter_bridge.py` adapter path, keep the profile bytes
+unchanged and set `WELP_HISTORICAL_ADAPTER_ROOT` to an absolute directory
+holding the exact adapter file (SHA-256 verified against the profile pin);
+the workspace archive `tmp/repository-consolidation-stabilization/root-stale-snapshot/`
+also satisfies the nine retained historical development profiles. A mismatched
+or unreadable historical adapter fails closed.
 The [Batch 12 offline recovery](../../../tmp/sealed-summary-path-compatibility/REPORT.md)
 established Sage Coding eligibility, not execution authority.
 

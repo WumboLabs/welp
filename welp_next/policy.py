@@ -43,6 +43,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import shlex
 from urllib.parse import urlsplit
 import re
@@ -59,8 +60,9 @@ FRAMEWORK_M2 = "welp/1.0.0-alpha-m2"
 METHODOLOGY_M2 = "model-baseline/2"
 METHODOLOGY_M3 = "model-baseline/3"
 METHODOLOGY_M4 = "model-baseline/4"
+METHODOLOGY_M5 = "model-baseline/5"
 METHODOLOGY_TEXT = "model-baseline-text/1"
-VERSIONED_CORE_METHODS = (METHODOLOGY_M3, METHODOLOGY_M4)
+VERSIONED_CORE_METHODS = (METHODOLOGY_M3, METHODOLOGY_M4, METHODOLOGY_M5)
 FULL_BASELINE_METHODS = (METHODOLOGY_M2, *VERSIONED_CORE_METHODS, METHODOLOGY_TEXT)
 CORE_BASELINE_FIXTURE_SHA256 = "97c88fdd2bafff2f0fec31a149ca1649c8048f925f2eff0fb916bab06e32b69b"
 PROSPECTIVE_CORE_FIXTURE_SHA256 = "e1cfa829be0c8affbb299b0f19777fa34235a9c8e701d6f9b35475d8890d7c9b"
@@ -326,11 +328,12 @@ def require_core_qualification(profile: dict, *, core_baseline=False) -> None:
     if is_versioned_core(profile):
         if profile["framework"].get("version") != FRAMEWORK_M2:
             _fail("framework.version", "unknown framework/methodology pair")
-        if profile["framework"]["methodology"] == METHODOLOGY_M4:
+        method = profile["framework"]["methodology"]
+        if method in (METHODOLOGY_M4, METHODOLOGY_M5):
             if not core_baseline:
-                _fail("methodology.scope", f"{METHODOLOGY_M4} is Baseline only")
+                _fail("methodology.scope", f"{method} is Baseline only")
             if profile.get("evidence_kind") not in MODEL_EVIDENCE_KINDS:
-                _fail("evidence_kind", f"{METHODOLOGY_M4} requires SOFTWARE_TEST or scoped REAL_MODEL")
+                _fail("evidence_kind", f"{method} requires SOFTWARE_TEST or scoped REAL_MODEL")
             return
         if profile.get("evidence_kind") != "SOFTWARE_TEST" and not (
                 core_baseline and is_core_real_baseline(profile)):
@@ -645,6 +648,31 @@ def _meter_json(path: str) -> tuple[Any, str | None]:
         return None, str(exc)
 
 
+def _historical_adapter_candidates(path: str) -> list[Path]:
+    """Supported historical replay roots for a retired root-level adapter path.
+
+    Preserves the profile's original recorded path and SHA-256 attribution:
+    candidates are only admitted when their exact SHA-256 matches the profile's
+    pinned digest.
+    """
+    declared = Path(path)
+    candidates: list[Path] = []
+    env_root = os.environ.get("WELP_HISTORICAL_ADAPTER_ROOT", "").strip()
+    if env_root:
+        root = Path(env_root)
+        if root.is_absolute() and not root.is_symlink() and root.is_dir():
+            candidates.extend((root / declared.name, root / "welp_next" / declared.name))
+    # Retired canonical-root welp_next/<file> preserved under the workspace archive.
+    if len(PROJECT_ROOT.parents) >= 2 and PROJECT_ROOT.parent.name == "worktrees":
+        workspace = PROJECT_ROOT.parents[1]
+        if declared.parent == workspace / "welp_next":
+            candidates.append(
+                workspace / "tmp" / "repository-consolidation-stabilization"
+                / "root-stale-snapshot" / "welp_next" / declared.name
+            )
+    return candidates
+
+
 def _meter_file_defects(reference: Any, name: str) -> list[str]:
     """Hashed-evidence check: the declared file must exist and hash-match."""
     if not isinstance(reference, dict):
@@ -655,9 +683,16 @@ def _meter_file_defects(reference: Any, name: str) -> list[str]:
     try:
         if file_sha(path) != sha:
             return [f"meter.{name}.sha256"]
+        return []
     except (OSError, ValueError):
+        if name == "adapter":
+            for candidate in _historical_adapter_candidates(path):
+                try:
+                    if not candidate.is_symlink() and file_sha(candidate) == sha:
+                        return []
+                except (OSError, ValueError):
+                    continue
         return [f"meter.{name}.unreadable"]
-    return []
 
 
 def _witness_native_prompt_tokens(raw: bytes) -> int | None:

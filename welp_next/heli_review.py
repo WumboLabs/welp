@@ -499,6 +499,12 @@ def status(campaign):
             reconciled[entry['check']] = entry.get('resolution')
         else:
             base['stale_reconciliations'] += 1
+    effective_answers = dict(answers)
+    for check, resolution in reconciled.items():
+        if resolution == 'automated_stands' and verdicts.get(check) in (True, False):
+            effective_answers[check] = verdicts[check]
+    effective_points = sum(points for _category, check, points in CHECK_ITEMS
+                           if effective_answers.get(check) is True)
     remaining = sorted(open_disputes - set(reconciled))
     if unresolved:
         state = 'UNRESOLVED'
@@ -507,9 +513,12 @@ def status(campaign):
     else:
         state = 'FINALIZED'
     base.update({'state': state, 'reconciled': state == 'FINALIZED',
+                 'review_contract': 'welp-heli-review-contract/2',
                  'answered': len(explicit),
                  'earned_points': earned,
-                 'final_points': earned if state == 'FINALIZED' else None,
+                 'effective_points': effective_points,
+                 'effective_answers': effective_answers,
+                 'final_points': effective_points if state == 'FINALIZED' else None,
                  'reviewer': (review.get('reviewer') or {}).get('id'),
                  'unresolved_items': unresolved,
                  'open_disputes': remaining,
@@ -570,9 +579,11 @@ def safe_summary(campaign):
             'artifact_sha256': bound['artifact_sha256'],
             'game_sha256': bound['artifact_sha256'],
             'automation_sha256': bound['automation_sha256'],
+            'review_contract': base.get('review_contract', 'welp-heli-review-contract/2'),
             'review_sha256': base.get('review_sha256'),
             'reconciliation_sha256': base.get('reconciliation_sha256'),
             'human_review_sha256': base.get('human_review_sha256'),
+            'effective_answers': base.get('effective_answers', {}),
             'state': base['state'], 'reconciled': base['reconciled'],
             'answered': base['answered'], 'total_items': base['total_items'],
             'max': base['max'], 'earned_points': base['earned_points'],
@@ -632,24 +643,22 @@ def _review_context(campaign, *, mount_enabled=False):
                  # through the draft round-trip; they are never dropped.
                  'disputes': [dict(dispute)
                               for dispute in (review.get('disputes') or [])]}
+    # Blinded independent human playtesting (S2): automated verdicts, scores,
+    # and automated evidence are withheld from the pre-submission checklist
+    # surface so human answers cannot be anchored by automation. Disagreements
+    # are computed on the host after import by heli-review status.
     return {'binding': binding(campaign),
+            'review_contract': 'welp-heli-review-contract/2',
+            'blinded_to_automation': True,
             'draft': draft,
             'mount_enabled': bool(mount_enabled),
             'generated_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-            'automated': {
-                'class': score.get('class'),
-                'final_score': score.get('final_score'),
-                'mechanical_points': score.get('mechanical_points'),
-                'mechanical_max': score.get('mechanical_max'),
-                'generation_outcome': score.get('generation_outcome'),
-                'checks': verification.get('checks') or {},
-                'categories': score.get('categories') or {},
-            },
-            'evidence': evidence,
+            'automated': None,
+            'evidence': {},
             'checklist': [
                 {'check': check, 'category': category, 'points': points,
                  'prompt': PROMPTS[check],
-                 'supplements': SUPPLEMENTS.get(check, [])}
+                 'supplements': []}
                 for category, check, points in CHECK_ITEMS]}
 
 
@@ -1100,16 +1109,16 @@ function answerWord(a) {
        : 'Unresolved — could not be assessed';
 }
 
-// The ORIGINAL automated score, shown separately: this human review never
-// replaces, merges or averages it.
+// Automated verdicts are withheld until after independent human submission
+// and import, preventing anchoring bias.
 document.getElementById('automated-panel').textContent =
-  'Automated verification (separate official channel — this review never '
-  + 'changes or averages it): class ' + fmt(CONTEXT.automated.class)
-  + ', final score ' + fmt(CONTEXT.automated.final_score) + ' / '
-  + fmt(CONTEXT.automated.mechanical_max || 100) + ' (mechanical '
-  + fmt(CONTEXT.automated.mechanical_points) + ' / '
-  + fmt(CONTEXT.automated.mechanical_max || 100)
-  + '), generation outcome: ' + fmt(CONTEXT.automated.generation_outcome) + '.';
+  CONTEXT.automated
+  ? ('Automated verification (separate official channel): class ' + fmt(CONTEXT.automated.class)
+     + ', final score ' + fmt(CONTEXT.automated.final_score) + ' / '
+     + fmt(CONTEXT.automated.mechanical_max || 100) + '.')
+  : 'Independent blinded review: automated verdicts and scores are withheld '
+    + 'until your review is submitted and imported. Disagreements are '
+    + 'surfaced afterwards by heli-review status for explicit reconciliation.';
 
 // Checklist UI
 var answers = {}, notes = {}, disputes = {};
@@ -1139,9 +1148,11 @@ function refreshScore() {
     else if (a === false) { answered++; }
     else unresolved.push(item.check);
     if (disputes[item.check]) disputesRaised++;
-    var v = CONTEXT.automated.checks[item.check];
-    if ((a === true && v === false) || (a === false && v === true)) {
-      contradictions++;
+    if (CONTEXT.automated && CONTEXT.automated.checks) {
+      var v = CONTEXT.automated.checks[item.check];
+      if ((a === true && v === false) || (a === false && v === true)) {
+        contradictions++;
+      }
     }
   });
   var lines = ['Answered ' + answered + ' / ' + CONTEXT.checklist.length +
@@ -1150,11 +1161,11 @@ function refreshScore() {
                 ? (' — unresolved items: ' + unresolved.join(', '))
                 : ' — no unresolved items') +
                ' — disputes raised: ' + disputesRaised +
-               ' — material disagreements with the automated record: '
-               + contradictions];
+               (CONTEXT.automated
+                ? (' — material disagreements with the automated record: ' + contradictions)
+                : ' — automated verdicts withheld until import')];
   lines.push('RUNNING TOTAL, NOT A FINAL SCORE: it becomes final only when ' +
-             'every item is answered Yes/No and every dispute is reconciled. ' +
-             'The automated score shown above stays separate and unchanged.');
+             'every item is answered Yes/No and every dispute is reconciled.');
   scorePanel.textContent = lines.join('\n');
 }
 refreshScore();
@@ -1162,13 +1173,20 @@ CONTEXT.checklist.forEach(function (item) {
   var box = el('div', {'class': 'item'});
   var head = el('header');
   head.appendChild(el('span', {'class': 'points'},
-    item.category + ' — ' + item.points + ' pts · automated verification: '
-    + verdictWord(CONTEXT.automated.checks[item.check])));
+    item.category + ' — ' + item.points + ' pts'
+    + (CONTEXT.automated && CONTEXT.automated.checks
+       ? (' · automated verification: ' + verdictWord(CONTEXT.automated.checks[item.check]))
+       : '')));
   head.appendChild(document.createTextNode(item.prompt));
   box.appendChild(head);
   var comparison = el('div', {'class': 'supplement'});
   comparison.style.display = 'none';
   function updateComparison() {
+    if (!CONTEXT.automated || !CONTEXT.automated.checks) {
+      comparison.style.display = 'none';
+      comparison.textContent = '';
+      return;
+    }
     var a = answers[item.check];
     var v = CONTEXT.automated.checks[item.check];
     var contradicting = (a === true && v === false)
@@ -1223,7 +1241,8 @@ CONTEXT.checklist.forEach(function (item) {
     item.supplements.forEach(function (key) {
       lines.push(key + ' = ' + fmt(CONTEXT.evidence[key]));
     });
-    if (CONTEXT.automated.checks[item.check] !== undefined) {
+    if (CONTEXT.automated && CONTEXT.automated.checks
+        && CONTEXT.automated.checks[item.check] !== undefined) {
       lines.push('automated verdict for this item: ' +
                  CONTEXT.automated.checks[item.check]);
     }

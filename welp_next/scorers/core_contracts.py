@@ -38,6 +38,12 @@ _METHODS = {
     "fact-python-bool": "python_bool",
     "uncertainty-api": "api_uncertainty",
 }
+_METHODS_V5 = {
+    "Q03": ("access_code_exact", "TR-8842-QX"),
+    "Q05": ("not_stated_exact", "NOT STATED"),
+    "Q07": ("kite_five_single_space", "kite kite kite kite kite"),
+    "Q08": ("owner_surname_exact", "Tran"),
+}
 
 
 def _transport(text):
@@ -108,3 +114,21 @@ def evaluate(task_id, check, text):
                            "subclass": match is not None and match["subclass"] == "TRUE",
                            "isinstance": match is not None and match["isinstance"] == "TRUE"}
     return all(diagnostics.values()), diagnostics
+
+
+def evaluate_v5(task_id, check, text):
+    """Return (verdict, diagnostics) for prospective Core /5 contracts (Q03, Q05, Q07, Q08).
+
+    Strictly rejects surrounding prose, wrong case, substring false positives,
+    and non-single-space separators while allowing the standard outer
+    horizontal space and single trailing EOL transport envelope.
+    """
+    spec = _METHODS_V5.get(task_id)
+    if spec is None or len(check) != 1 or check.get("method") != spec[0]:
+        raise ValueError("core_contract_v5: check does not match task identity")
+    method, expected = spec
+    line = _transport(text)
+    single_line = "\n" not in line and "\r" not in line
+    exact = single_line and line == expected
+    diagnostics = {"method": method, "single_line": single_line, "exact_match": exact}
+    return exact, diagnostics

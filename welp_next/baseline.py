@@ -89,6 +89,8 @@ _CORE_CONTRACTS_RELPATH = "fixtures/quality/welp-quality-core-contracts-v2.json"
 _CORE_CONTRACTS_SHA256 = "f8f7025d5e3d495923d281f054ff7947822f57755e0e33b1fc37a3adeb5142c6"
 _CORE_CONTRACTS_V4_RELPATH = "fixtures/quality/welp-quality-core-contracts-v4.json"
 _CORE_CONTRACTS_V4_SHA256 = "d28f1dc5b0fab8735c451e5794db241a4ecced5e541137ba55f91efa611ea7f4"
+_CORE_CONTRACTS_V5_RELPATH = "fixtures/quality/welp-quality-core-contracts-v5.json"
+_CORE_CONTRACTS_V5_SHA256 = "5e6e7bedc0f618ee18f75afba87483fdba367edf9acc302fb043ed604d6c16da"
 _FAMILY_A_RELPATH = "fixtures/useful_context/family-a.json"
 _MULTIDOC_RELPATH = "fixtures/useful_context/multidocument.json"
 _LINUX_RELPATH = "fixtures/real_work/linux-diagnosis.json"
@@ -336,6 +338,49 @@ def _core_contract_tasks_v4(tasks: list[dict]) -> list[dict]:
         replacement.pop("expected", None)
         replacement.pop("provenance", None)
         replacements.append(replacement)
+    return replacements
+
+
+def _core_contract_tasks_v5(tasks: list[dict]) -> list[dict]:
+    """Replace the remaining four legacy quality slots (Q03, Q05, Q07, Q08)
+    with strict bounded contracts and upgrade reliability tasks to
+    welp-reliability-scorer/4 (prospective model-baseline/5 only)."""
+    with open(policy.PROJECT_ROOT / _CORE_CONTRACTS_V5_RELPATH, "rb") as handle:
+        data = handle.read()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != _CORE_CONTRACTS_V5_SHA256:
+        raise policy.CheckError("core contracts /5 fixture: source digest mismatch")
+    fixture = json.loads(data)
+    ids = ["Q03", "Q05", "Q07", "Q08"]
+    if (fixture.get("fixture_id") != "welp-core-contracts-v5"
+            or fixture.get("version") != "5.0.0"
+            or fixture.get("contract") != "welp-core-contracts/5"
+            or [spec["id"] for spec in fixture["tasks"]] != ids
+            or any(sum(task["id"] == task_id for task in tasks) != 1
+                   for task_id in ids)):
+        raise policy.CheckError("core contracts /5 fixture: source identity mismatch")
+    source = {"kind": "extracted", "path": _CORE_CONTRACTS_V5_RELPATH,
+              "sha256": digest, "fixture_id": fixture["fixture_id"],
+              "version": fixture["version"]}
+    specs = {spec["id"]: spec for spec in fixture["tasks"]}
+    replacements = []
+    for task in tasks:
+        spec = specs.get(task["id"])
+        if spec is not None:
+            replacement = dict(task)
+            replacement["messages"] = [*task["messages"][:-1],
+                                       {"role": "user", "content": spec["prompt"]}]
+            replacement["source"] = dict(source)
+            replacement["scorer"] = "core_contract_v5"
+            replacement["check"] = spec["check"]
+            replacements.append(replacement)
+            continue
+        if task.get("scorer") == "reliability":
+            upgraded = dict(task)
+            upgraded["scorer"] = "reliability_v4"
+            replacements.append(upgraded)
+            continue
+        replacements.append(task)
     return replacements
 
 
@@ -771,7 +816,8 @@ def load_fixture(profile: dict, *, legacy_quality_order: bool = False) -> dict:
     policy.require_core_qualification(profile, core_baseline=True)
     methodology = profile["framework"]["methodology"]
     is_text = policy.is_text_core(profile)
-    is_m4 = methodology == policy.METHODOLOGY_M4 or is_text
+    is_m5 = methodology == policy.METHODOLOGY_M5
+    is_m4 = methodology in (policy.METHODOLOGY_M4, policy.METHODOLOGY_M5) or is_text
     is_m3 = methodology == policy.METHODOLOGY_M3
     if (is_m3 or is_m4) and legacy_quality_order:
         raise policy.CheckError("load_fixture: legacy quality order is only available for /2")
@@ -786,11 +832,15 @@ def load_fixture(profile: dict, *, legacy_quality_order: bool = False) -> dict:
         + _performance_tasks())
     if is_m4:
         sections = _core_contract_tasks_v4(sections)
+    if is_m5:
+        sections = _core_contract_tasks_v5(sections)
     _validate_inventory(sections)
     fixture = {
-        "fixture_id": ("welp-model-baseline-4" if is_m4 else
+        "fixture_id": ("welp-model-baseline-5" if is_m5 else
+                       "welp-model-baseline-4" if is_m4 else
                        "welp-model-baseline-3" if is_m3 else FIXTURE_ID),
-        "version": "4.0.0" if is_m4 else "3.0.0" if is_m3 else FIXTURE_VERSION,
+        "version": ("5.0.0" if is_m5 else
+                    "4.0.0" if is_m4 else "3.0.0" if is_m3 else FIXTURE_VERSION),
         "framework": FRAMEWORK,
         "methodology": policy.METHODOLOGY_M4 if is_text else methodology,
         "status": ("FROZEN BEFORE SOFTWARE_TEST QUALIFICATION" if is_m3 or is_m4
@@ -952,9 +1002,11 @@ def score_response(task: dict, response: dict, *, timed_out: bool = False) -> di
     dict plus the preserved scorer record. Never raises for data-driven
     invalid outcomes."""
     scorer = task["scorer"]
-    if scorer == "reliability":
+    if scorer in ("reliability", "reliability_v4"):
         original = {**task, "category": task["source"]["original_taxonomy"]}
-        return scoring.score_response(original, response, timed_out=timed_out)
+        version = 4 if scorer == "reliability_v4" else 3
+        return scoring.score_response(original, response, timed_out=timed_out,
+                                      scorer_version=version)
     if timed_out:
         return _derived(("VALID", "INCOMPLETE", "NOT_SCOREABLE", "BUDGET"), task,
                         {"scorer": scorer, "timed_out": True})
@@ -1058,6 +1110,15 @@ def _score_quality_contract_v2(task, content, response):
 def _score_core_contract_v4(task, content, response):
     check_pass, diagnostics = core_contracts.evaluate(task["id"], task["check"], content)
     return {"_facets": _facets_for("PASS" if check_pass else "FAIL"),
+            "check_pass": check_pass,
+            "diagnostics": diagnostics}
+
+
+@_scorer("core_contract_v5")
+def _score_core_contract_v5(task, content, response):
+    check_pass, diagnostics = core_contracts.evaluate_v5(task["id"], task["check"], content)
+    return {"_facets": _facets_for("PASS" if check_pass else "FAIL"),
+            "semantic": "PASS" if check_pass else "FAIL",
             "check_pass": check_pass,
             "diagnostics": diagnostics}
 
@@ -1338,4 +1399,4 @@ def _score_response_sanity(task, content, response):
 
 #: Complete task.scorer vocabulary, fixed after all registrations above.
 #: "reliability" is dispatched to the unchanged M1 path before the registry.
-KNOWN_SCORERS = frozenset(SCORERS) | {"reliability"}
+KNOWN_SCORERS = frozenset(SCORERS) | {"reliability", "reliability_v4"}

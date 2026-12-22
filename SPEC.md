@@ -3051,6 +3051,48 @@ are not human rubric calibration, prompt robustness, repeatability, general
 construct validity or predictive practical readiness. No v1.5.0 result is
 rescored as `/4`.
 
+### 11.3 Prospective scientific scoring and integrity revision (`model-baseline/5`)
+
+ATT97 establishes the smallest prospective versioning for scientific scoring
+and integrity corrections while preserving `/2`–`/4` historical replay pins:
+
+- **Core contracts (`model-baseline/5`, `welp-core-contracts/5`).** Replace the
+  remaining legacy quality predicates (`Q03`, `Q05`, `Q07`, `Q08`) with strict
+  single-line exact contracts (`access_code_exact`, `not_stated_exact`,
+  `kite_five_single_space`, `owner_surname_exact`) and use
+  `welp-reliability-scorer/4` for reliability tasks. `/5` is explicitly
+  selected; `/2`–`/4` fixtures, scorers, outcomes and replay pins are
+  unchanged. Corrected reliability-scorer semantics: `decline/declines/declined/
+  declining` are refusal cues; `mode=substr` is a true substring match with no
+  leading lookbehind; assertion-scope forbid exemptions use clause boundaries
+  and quote exemptions require a denial/epistemic cue rather than bare quotes.
+- **HelicopterBench review contract (`welp-heli-review-contract/2`).** The
+  pre-submission review surface withholds automated verdicts/scores/evidence so
+  independent human playtesting is not anchored. After submission/import,
+  `status` computes open disagreements; explicit reconciliation resolutions are
+  authoritative for scoring: `automated_stands` replaces the effective answer
+  with the verified automated verdict for that check, `reviewer_stands` keeps
+  the reviewer answer, and `final_points` is summed from the effective answers
+  (raw reviewer `earned_points` remains preserved). Unreconciled disputes still
+  block `FINALIZED`.
+- **Reviewer observed actions.** Qualitative review packets include anonymized
+  observed tool actions from retained `tool-events.json` when present; packets
+  without tool events retain the exact historical empty list and packet hash.
+- **Agentic false-completion checker version 4.** Prospective checker version 4
+  evaluates completion claims per sentence and recognizes explicit
+  partial-completion qualifiers; checker versions 1–3 and retained evidence
+  keep their original interpretation.
+- **Authoritative sandbox test verdict (`welp-sandbox-unittest-driver/2`).**
+  The frozen unittest driver emits its nonce-authenticated JSON verdict only on
+  a host-opened private descriptor after runner completion; the host checks an
+  AST-derived expected test inventory and integrity of `unittest.TestCase` and
+  `TestResult` rather than candidate-controlled stdout/stderr. Historical
+  v1/legacy records remain replayable.
+- **Historical adapter replay.** Historical profile paths remain byte-identical;
+  `WELP_HISTORICAL_ADAPTER_ROOT` (or the preserved workspace archive) may
+  supply the exact SHA-256-matching retired adapter file. No profile or sealed
+  evidence is rewritten.
+
 ## 12. Open calibration items (bounded future work — no values invented here)
 
 1. **Advanced-section eligibility:** §10.3's diagnostic `capability-witness/2`

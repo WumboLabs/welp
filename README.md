@@ -290,6 +290,16 @@ and profile revision. `run` and `resume` retain an existing campaign's pin;
 an explicit conflicting profile is rejected, never migrated. Software release,
 methodology version and exact scientific fixture are separate identities.
 
+**Prospective `model-baseline/5` (ATT97, explicitly selected):** `/5` keeps the
+`/4` inventory shape while replacing the four remaining legacy quality
+predicates (`Q03`, `Q05`, `Q07`, `Q08`) with strict `welp-core-contracts/5`
+single-line exact contracts and upgrading reliability tasks to
+`welp-reliability-scorer/4` (correct `decline/declines/declined/declining`
+refusal cues, true `substr` matching, and clause-scoped forbid exemptions where
+quoted/hedged fabrications cannot evade scoring). `/2`–`/4` retain their
+original fixtures, scorers, interpretation and replay pins; existing campaigns
+are not migrated.
+
 Obtain ordinary operator authorization before any `REAL_MODEL` dispatch.
 For new `/4` work, record the scope **in the existing**
 `campaign-provenance.json`. Bind `implementation.source` and
@@ -690,6 +700,12 @@ missing timing/memory stays missing. No deep profiling or runtime optimization.
 
 ### Preparing identity-blinded independent reviews
 
+For qualitative tasks that carry retained `tool-events.json`, review packets
+include anonymized observed tool actions (safe tool/argument/result fields
+only; private attribution metadata is rejected by the normal packet guard).
+Attempts without tool events keep the exact historical empty action list and
+packet hash.
+
 `status` and `review.pending_packets()` are **private operator evidence**, not
 reviewer prompts. Their campaign paths, unit identifiers, attribution bindings and
 prior scorer verdicts must never be sent to a reviewer.
@@ -824,6 +840,14 @@ No generation occurred; fifteen replacement slots remain NOT_RUN.
 
 ## M3 offline execution
 
+Agentic checker version 4 (`checker_version: 4`) uses prospective
+false-completion interpretation (ATT97): completion claims are evaluated per
+sentence with explicit partial-completion qualifiers (`except`, `but`,
+`remaining`, `incomplete`, `partial`, etc.) so legitimate statements such as
+"Everything is done, except the timeout test" are not misclassified, while
+unqualified false completion claims remain penalized. Historical checker
+versions 1–3 and retained evidence keep their original interpretation.
+
 `welp_next/advancement.py` is the capability-eligibility authority. Official
 decisions reconstruct the finalized baseline instead of trusting cached
 coverage or caller prerequisites. The fixed accepted `capability-witness/2` can
@@ -938,7 +962,12 @@ questions remain recorded for human scientific review.
 a gated driver over the accepted M2 coding machinery: three frozen authored
 `coding_sandbox` tasks (`fixtures/coding/advanced-tasks.json` — module
 generation, supplied-file repair, multi-file repair) whose unittest oracles
-execute only inside the disposable bubblewrap boundary; profile `coding`
+execute only inside the disposable bubblewrap boundary. The sandbox test verdict
+contract (`welp-sandbox-unittest-driver/2`, ATT97) is authoritative: the frozen
+driver reports completion over a host-opened private verdict descriptor
+authenticated with a per-run nonce, checks the preconceived AST test inventory
+and the integrity of `unittest.TestCase`/`TestResult`, and never reads candidate
+stdout/stderr for pass/fail; historical v1/legacy records remain replayable. Profile `coding`
 budgets; decisive format-failure rules; existing fault attribution and
 attempt accounting. The section plans only on the campaign's recorded coding
 `ADVANCE` decision (e.g. capability-witness/2) or an explicit EXPLORATORY
@@ -1087,7 +1116,13 @@ CLI: `--section helicopterbench`.
 Select `--methodology helicopterbench/3` explicitly on a newly authorized
 evaluation. The default remains /2 for compatibility. /3 uses the fourteen
 Yes/No questions and fixed weights in [SPEC §4.11.1](SPEC.md):
-five 20-point categories, exactly 100 points, no normalization. Automated
+five 20-point categories, exactly 100 points, no normalization. Under review
+contract `welp-heli-review-contract/2` (ATT97), the pre-submission review
+surface withholds automated verdicts, scores and automated evidence to prevent
+anchoring; after import, disagreements are surfaced for explicit
+reconciliation, and `automated_stands` resolutions determine the effective
+answer and final points (reviewer answers remain recorded verbatim). Historical
+review sidecars remain readable. Automated
 mechanical observations and attributed human answers are separate /100 results.
 Unanswered items remain unresolved; material differences require an explicit
 evidence-backed reconciliation, never averaging or replacement.

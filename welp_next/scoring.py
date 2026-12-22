@@ -125,7 +125,8 @@ def _map_record(record, timed_out=False):
     return None, "UNUSABLE_RESPONSE"
 
 
-def score_response(task: dict, response: dict, *, timed_out: bool = False) -> dict:
+def score_response(task: dict, response: dict, *, timed_out: bool = False,
+                   scorer_version: int = 3) -> dict:
     """Score one OpenAI nonstream response against one fixture task.
 
     Deterministic pure function of (task, response, timed_out); returns the
@@ -140,13 +141,13 @@ def score_response(task: dict, response: dict, *, timed_out: bool = False) -> di
                              "message/finish_reason")
     content, finish, usage = parts
     row = _row_for_scorer(content or "", finish, usage or {})
-    record = score_reliability.score_row(task, row)
+    record = score_reliability.score_row(task, row, scorer_version=scorer_version)
     record["timed_out"] = bool(timed_out)
     facets, invalid_cause = _map_record(record, timed_out=timed_out)
     if facets is None:
         return invalid_score(invalid_cause)
     derived = policy.derive_outcome(*facets)
-    derived["scorer"] = score_reliability.SCORER_IDENTITY
+    derived["scorer"] = record["scorer"]
     derived["timed_out"] = bool(timed_out)
     derived["record"] = record
     return derived
