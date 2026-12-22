@@ -6,7 +6,9 @@ snapshots remain readable under their recorded, pre-binding interpretation.
 """
 import json
 import math
+import os
 from pathlib import Path
+import re
 import subprocess
 import time
 import uuid
@@ -16,6 +18,16 @@ from . import policy, store
 
 
 NAMES = ('gpu-before.json', 'gpu-after.json')
+
+_SENSITIVE_ENV = re.compile(
+    r'(?:TOKEN|SECRET|PASSWORD|PASSWD|API[_-]?KEY|CREDENTIAL|PRIVATE[_-]?KEY|BEARER)', re.I)
+
+
+def _collector_env():
+    """Environment for the profile-declared observation collector: retain
+    execution/Python runtime settings, drop credential-like variables."""
+    return {key: value for key, value in os.environ.items()
+            if not _SENSITIVE_ENV.search(key)}
 
 
 def _valid_devices(observations):
@@ -53,7 +65,8 @@ def capture(profile, task, path, phase):
                 not 0 < timeout <= 30):
             raise ValueError('observation requires argv and a timeout in (0, 30] seconds')
         result = subprocess.run(command, input=json.dumps(request), capture_output=True,
-                                text=True, timeout=timeout, check=True)
+                                text=True, timeout=timeout, check=True,
+                                env=_collector_env())
         observed = json.loads(result.stdout)
         if (not isinstance(observed, dict) or observed.get('request_id') != request['request_id'] or
                 observed.get('scope') != 'device-wide' or not observed.get('source') or

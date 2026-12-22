@@ -30,6 +30,7 @@ The submitted game is untrusted: verification executes it ONLY inside the
 browser sandbox (`welp_next.browser_harness`), never on the host.
 """
 import json
+import os
 from pathlib import Path
 import signal
 
@@ -356,8 +357,9 @@ def report_section(campaign, *, browser_binary=None, work_root=None,
                   'note': 'nothing submitted to verify'}
         if artifact is not None and gameplay_scoreable:
             (target / 'submission.html').write_bytes(artifact)
-            verification_root = work_root or (policy.PROJECT_ROOT / 'tmp'
-                                              / 'helicopterbench-verification')
+            verification_root = work_root or (
+                Path(os.environ.get('WELP_SCRATCH_ROOT', policy.PROJECT_ROOT / 'tmp'))
+                / 'helicopterbench-verification')
             verification_root.mkdir(parents=True, exist_ok=True)
             verification = verify.verify_game(
                 artifact, browser_binary=browser_binary or verify.find_browser(),
@@ -433,8 +435,7 @@ def report_section(campaign, *, browser_binary=None, work_root=None,
                 raise policy.CheckError('finalization.report: refusing rewrite')
         else:
             store.put(report, text.encode())
-        files = {str(p.relative_to(target)): policy.file_sha(p)
-                 for p in target.rglob('*') if p.is_file() and p.name != 'manifest.json'}
+        files = reporting.manifest_files(target)
         store.put_json(target / 'manifest.json',
                        {'schema_version': 1, 'files': files,
                         'profile_revision': config['profile_revision']})

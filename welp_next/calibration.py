@@ -607,6 +607,5 @@ def report(campaign):
             raise policy.CheckError('calibration.report: refusing report rewrite')
     else:
         store.put(text_path,text)
-    reporting.ensure_json(target/'manifest.json', {'files':{str(p.relative_to(target)):policy.file_sha(p)
-        for p in sorted(target.rglob('*')) if p.is_file() and p.name!='manifest.json'}})
+    reporting.ensure_json(target/'manifest.json', {'files': reporting.manifest_files(target)})
     return receipt

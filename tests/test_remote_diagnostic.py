@@ -31,6 +31,7 @@ def fixture(work):
     stat = {'dev': 1, 'ino': 2, 'size': 100, 'mtime_ns': 3, 'ctime_ns': 4}
     libs = {BIN + '/libggml-cuda.so.0.27.0': 'b' * 64, BIN + '/libllama-server-impl.so': 'c' * 64}
     d = {'mode': 'ssh-local-forward', 'execution_host': 'execution-host', 'inference_host': 'inference-host',
+         'remote_serve_port': 8088,
          'remote_uid': 1000, 'model_path': '/models/active/Qwen3.5-9B-Q4_K_M.gguf',
          'boot_id_sha256': 'd' * 64, 'ssh_sha256': 'e' * 64, 'server_start_ticks': '456',
          'tunnel': {'pid': 321, 'start_ticks': '654'}, 'library_sha256': libs, 'model_stat': stat}
@@ -46,7 +47,7 @@ def fixture(work):
     observation = {'execution_host': 'execution-host', 'collector': 'authenticated-ssh/1',
                    'nonce': 'f' * 48, 'requested_at': 100., 'received_at': 101.,
                    'tunnel': {'pid': 321, 'uid': 1000, 'start_ticks': '654', 'executable': '/usr/bin/ssh',
-                              'executable_sha256': 'e' * 64, 'argv': policy.forward_argv(d),
+                              'executable_sha256': 'e' * 64, 'argv': policy.forward_argv(p),
                               'listeners': [{'local_address': '0100007F:4A1E', 'state': '0A'}]},
                    'remote': {'hostname': 'inference-host', 'uid': 1000, 'boot_id_sha256': 'd' * 64,
                               'nonce': 'f' * 48, 'observed_at': 100.5, 'process': proc, 'props': props,

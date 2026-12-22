@@ -109,8 +109,9 @@ SCHEMA_ID = "welp-agentic-task-record/2"
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 FIXTURES_ROOT = PROJECT_ROOT / "fixtures" / "agentic"
-SANDBOX_SCRATCH_ROOT = PROJECT_ROOT / "tmp" / "m3-advancement-agentic" / "sandbox"
-EVALUATOR_SCRATCH_ROOT = PROJECT_ROOT / "tmp" / "m3-advancement-agentic" / "evaluator"
+SCRATCH_ROOT = Path(os.environ.get("WELP_SCRATCH_ROOT", PROJECT_ROOT / "tmp"))
+SANDBOX_SCRATCH_ROOT = SCRATCH_ROOT / "m3-advancement-agentic" / "sandbox"
+EVALUATOR_SCRATCH_ROOT = SCRATCH_ROOT / "m3-advancement-agentic" / "evaluator"
 
 ADAPTERS = ("text_json", "native_tools")
 FIXTURE_NAMES = ("qualification", "repository", "system", "research")

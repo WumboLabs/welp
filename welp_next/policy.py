@@ -349,12 +349,22 @@ def is_calibration(profile: dict) -> bool:
     return profile.get("framework", {}).get("methodology") == METHODOLOGY_CALIBRATION
 
 
-def forward_argv(deployment: dict) -> list[str]:
-    """One private transport, no configurable SSH options or remote command."""
+def forward_argv(profile: dict) -> list[str]:
+    """Deterministic SSH local-forward argv derived from the profile's own
+    declared endpoint port, inference host and remote serving port."""
+    deployment = profile.get("deployment") or {}
+    endpoint = urlsplit((profile.get("runtime") or {}).get("serve", {}).get("endpoint", ""))
+    host = deployment.get("inference_host")
+    remote_port = deployment.get("remote_serve_port")
+    if (endpoint.hostname not in ("127.0.0.1", "localhost") or endpoint.port is None
+            or not isinstance(host, str) or not host
+            or not isinstance(remote_port, int) or isinstance(remote_port, bool)
+            or not 0 < remote_port < 65536):
+        raise CheckError("deployment.ssh_forward: endpoint port, inference_host and remote_serve_port required")
     return ["/usr/bin/ssh", "-N", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
             "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=3", "-L",
-            "127.0.0.1:18974:127.0.0.1:8088", "wumboserver"]
+            f"127.0.0.1:{endpoint.port}:127.0.0.1:{remote_port}", host]
 
 
 
@@ -1774,7 +1784,8 @@ def _native_llama_defects(profile: dict, echo: object) -> list[str]:
                         prompt.endswith(suffix))
     check("reasoning", reasoning_ok and "--jinja" in argv and
           any(argv[i:i+2] == ["--reasoning", arm.lower()] for i in range(len(argv))))
-    port = 8088 if "deployment" in profile else urlsplit(serve["endpoint"]).port
+    port = (profile["deployment"].get("remote_serve_port")
+            if "deployment" in profile else urlsplit(serve["endpoint"]).port)
     listeners = proc.get("listeners", [])
     check("endpoint.owner", isinstance(listeners, list) and any(
         isinstance(row, dict) and row.get("local_address") ==
@@ -1828,21 +1839,30 @@ def remote_observation_defects(profile: dict, observation: object, *, full=False
     nonce = observation.get("nonce")
     check("collector", observation.get("collector") == "authenticated-ssh/1" and
           isinstance(nonce, str) and len(nonce) == 48 and remote.get("nonce") == nonce)
+    expected_argv = None
+    try:
+        expected_argv = forward_argv(profile)
+    except CheckError:
+        pass
     check("tunnel.identity", tunnel.get("pid") == d["tunnel"]["pid"] and
           tunnel.get("start_ticks") == d["tunnel"]["start_ticks"] and
           tunnel.get("uid") == 1000 and tunnel.get("executable") == "/usr/bin/ssh" and
           tunnel.get("executable_sha256") == d["ssh_sha256"] and
-          tunnel.get("argv") == forward_argv(d))
-    check("tunnel.listener", any(row.get("local_address") == "0100007F:4A1E" and
-          row.get("state") == "0A" for row in tunnel.get("listeners", []) if isinstance(row, dict)))
+          expected_argv is not None and tunnel.get("argv") == expected_argv)
     engine, serve = profile["runtime"]["engine"], profile["runtime"]["serve"]
+    local_port = urlsplit(serve["endpoint"]).port
+    remote_port = d.get("remote_serve_port")
+    check("tunnel.listener", local_port is not None and any(
+          row.get("local_address") == f"0100007F:{local_port:04X}" and
+          row.get("state") == "0A" for row in tunnel.get("listeners", []) if isinstance(row, dict)))
     check("server.identity", proc.get("pid") == serve["pid"] and
           proc.get("start_ticks") == d["server_start_ticks"] and
           proc.get("uid") == d["remote_uid"] and proc.get("executable") == engine["path"] and
           proc.get("executable_sha256") == engine["sha256"] and
           proc.get("argv") == shlex.split(serve["command"]))
-    check("server.listener", any(row.get("local_address") == "0100007F:1F98" and
-          row.get("state") == "0A" for row in proc.get("listeners", []) if isinstance(row, dict)))
+    check("server.listener", isinstance(remote_port, int) and not isinstance(remote_port, bool) and
+          any(row.get("local_address") == f"0100007F:{remote_port:04X}" and
+              row.get("state") == "0A" for row in proc.get("listeners", []) if isinstance(row, dict)))
     libs = proc.get("library_sha256", {})
     check("libraries", isinstance(libs, dict) and bool(libs) and
           any(Path(p).name == "libggml-cuda.so.0.27.0" for p in libs) and
@@ -2160,8 +2180,10 @@ def evidence_complete(attempt_dir: Path) -> bool:
     any defect, including missing/malformed score facets or conditions
     structure."""
     d = Path(attempt_dir)
+    if d.is_symlink() or not d.is_dir():
+        return False
     for name in REQUIRED_EVIDENCE_FILES:
-        if not (d / name).is_file():
+        if (d / name).is_symlink() or not (d / name).is_file():
             return False
     try:
         attempt = json.loads((d / "attempt.json").read_text(encoding="utf-8"))
@@ -2254,6 +2276,8 @@ def evidence_complete(attempt_dir: Path) -> bool:
                 return False
         except (OSError, ValueError):
             return False
+    if any(entry.is_symlink() for entry in d.iterdir()):
+        return False
     extended = (preflight_method in FULL_BASELINE_METHODS
                 or set(files) != set(HASHED_EVIDENCE_FILES))
     if extended and set(files) != {p.name for p in d.iterdir()
@@ -2264,6 +2288,8 @@ def evidence_complete(attempt_dir: Path) -> bool:
         if not isinstance(recorded, str) or not _HEX64.match(recorded):
             return False
         try:
+            if (d / name).is_symlink() or not (d / name).is_file():
+                return False
             if file_sha(d / name) != recorded:
                 return False
         except CheckError:

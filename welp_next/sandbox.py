@@ -67,7 +67,8 @@ import tempfile
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-WORKSPACE_ROOT = PROJECT_ROOT / "tmp" / "m2-model-baseline" / "sandbox"
+SCRATCH_ROOT = Path(os.environ.get("WELP_SCRATCH_ROOT", PROJECT_ROOT / "tmp"))
+WORKSPACE_ROOT = SCRATCH_ROOT / "m2-model-baseline" / "sandbox"
 
 # Fail-closed bound: any larger requested timeout is a caller defect, not a
 # clamp target. The task budget owner passes its own value.
@@ -84,6 +85,33 @@ _MAX_CONTROL_BYTES = 4096
 #: itself failed (integration, never model data). The candidate never holds
 #: the control descriptor, so it cannot forge or erase the marker.
 BOUNDARY_MARKER = "welp-sandbox-boundary-v1"
+#: Written by the trusted in-sandbox launcher supervisor on the private
+#: control channel only after its own child deadline fires. A candidate
+#: exiting 124/137 on its own therefore cannot forge a timeout attribution.
+TIMEOUT_MARKER = "welp-sandbox-timeout-v1"
+#: Frozen trusted unittest driver written read-only into /work for coding
+#: sandbox checks; it emits its completion sentinel only after the stdlib
+#: runner finished.
+UNITTEST_DRIVER_MARKER = "welp-sandbox-unittest-driver/1"
+_UNITTEST_DRIVER_PATH = "/work/__welp_unittest_driver__.py"
+_UNITTEST_DRIVER = (
+    "import sys, unittest\n"
+    "_mode = sys.argv[1]\n"
+    "sys.path.insert(0, '.')\n"
+    "if _mode == 'module':\n"
+    "    _suite = unittest.TestLoader().loadTestsFromName(sys.argv[2])\n"
+    "else:\n"
+    "    _start = sys.argv[2]\n"
+    "    _top = None if sys.argv[3] in ('', '-') else sys.argv[3]\n"
+    "    _pattern = sys.argv[4] if len(sys.argv) > 4 else 'test*.py'\n"
+    "    _suite = unittest.TestLoader().discover(\n"
+    "        _start, pattern=_pattern, top_level_dir=_top)\n"
+    "_result = unittest.TextTestRunner(verbosity=2, stream=sys.stderr).run(_suite)\n"
+    "_ok = bool(_result.wasSuccessful() and _result.testsRun >= 1)\n"
+    "sys.stdout.write('WELP-SANDBOX-UNITTEST ran=%d failures=%d errors=%d ok=%d\\n' % ("
+    "_result.testsRun, len(_result.failures), len(_result.errors), int(_ok)))\n"
+    "sys.exit(0 if _ok else 1)\n"
+)
 
 # Frozen resource bounds for every sandboxed process tree (documented, equal
 # for all tasks; engineering safety bounds, never model-performance gates).
@@ -113,8 +141,10 @@ _STDERR_FD_TOKEN = "<host-stderr-fd>"
 # tail). Exit 127 = frozen executable/capture bind unavailable (integration);
 # exit 126 = kernel refused exec of a verified executable (residual, exotic).
 _LAUNCHER = (
-    "import os, sys, resource\n"
-    "_a = sys.argv[1:]\n"
+    "import os, sys, resource, signal, subprocess\n"
+    "_seconds = float(sys.argv[1])\n"
+    "_grace = float(sys.argv[2])\n"
+    "_a = sys.argv[3:]\n"
     "_e = _a[0]\n"
     "if not os.path.isabs(_e):\n"
     "    _h = None\n"
@@ -139,9 +169,27 @@ _LAUNCHER = (
     "os.dup2(_fe, 2)\n"
     "os.write(_c, " + repr((BOUNDARY_MARKER + "\n").encode()) + ")\n"
     "try:\n"
-    "    os.execv(_e, _a)\n"
+    "    _p = subprocess.Popen(_a, executable=_e, start_new_session=True)\n"
     "except OSError:\n"
     "    os._exit(126)\n"
+    "try:\n"
+    "    _rc = _p.wait(timeout=_seconds)\n"
+    "except subprocess.TimeoutExpired:\n"
+    "    try:\n"
+    "        os.killpg(_p.pid, signal.SIGTERM)\n"
+    "    except ProcessLookupError:\n"
+    "        pass\n"
+    "    try:\n"
+    "        _p.wait(timeout=_grace)\n"
+    "    except subprocess.TimeoutExpired:\n"
+    "        try:\n"
+    "            os.killpg(_p.pid, signal.SIGKILL)\n"
+    "        except ProcessLookupError:\n"
+    "            pass\n"
+    "        _p.wait()\n"
+    "    os.write(_c, " + repr((TIMEOUT_MARKER + "\n").encode()) + ")\n"
+    "    os._exit(124)\n"
+    "os._exit(128 - _rc if _rc < 0 else _rc)\n"
 )
 
 
@@ -238,8 +286,8 @@ def _bwrap_argv(workdir: Path, inner_argv: list[str],
         "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
         "--setenv", "PYTHONUNBUFFERED", "1",
         "--",
-        "timeout", "-k", str(_TIMEOUT_KILL_GRACE_SECONDS), str(seconds),
-        "python3", "-c", _LAUNCHER,
+        "python3", "-I", "-c", _LAUNCHER,
+        str(seconds), str(int(_TIMEOUT_KILL_GRACE_SECONDS)),
         *inner_argv,
     ]
 
@@ -345,7 +393,7 @@ def _run_files(files: dict[str, str], inner_argv: list[str],
                 False, reason="sandbox boundary failed to launch (integration): "
                               f"exit {proc.returncode}: "
                               + diagnostic.strip()[:400])
-        timed_out = proc.returncode in (124, 137)
+        timed_out = TIMEOUT_MARKER in control
         return _record(True, executed=True,
                        argv=canonical_argv(argv, workdir),
                        exit_code=proc.returncode, stdout=stdout, stderr=stderr,
@@ -408,17 +456,26 @@ def execute_probe(check: dict, submission_text: str, *, timeout_seconds: float) 
         return _record(True, executed=False, reason="no admissible code block",
                        extracted=extraction)
     extraction = dict(extraction)
+    driver_used = False
     if check["kind"] == "python_unittest":
         entry = _safe_relpath(check.get("entry", "solution.py"))
         module = check.get("module", "test_submission")
-        files = {entry: code, f"{module}.py": check["tests"]}
-        command = ["python3", "-B", "-m", "unittest", module]
+        files = {entry: code, f"{module}.py": check["tests"],
+                 "__welp_unittest_driver__.py": _UNITTEST_DRIVER}
+        command = ["python3", "-I", "-B", _UNITTEST_DRIVER_PATH, "module", module]
+        driver_used = True
     else:
         repository = dict(check["repository"])
         target = _safe_relpath(check["target"])
         repository[target] = code
+        tail = _discover_driver_args(check["command"])
+        if tail is not None:
+            repository["__welp_unittest_driver__.py"] = _UNITTEST_DRIVER
+            command = ["python3", "-I", "-B", _UNITTEST_DRIVER_PATH, "discover", *tail]
+            driver_used = True
+        else:
+            command = list(check["command"])
         files = repository
-        command = list(check["command"])
     record = _run_files(files, command, timeout_seconds)
     record["extracted"] = extraction
     # Exact harness identities: candidate code, every frozen file, command.
@@ -427,6 +484,7 @@ def execute_probe(check: dict, submission_text: str, *, timeout_seconds: float) 
         "kind": check["kind"],
         "command": command,
         "boundary_marker": BOUNDARY_MARKER,
+        "unittest_driver": UNITTEST_DRIVER_MARKER if driver_used else None,
         "readonly_work": True,
         "entry": entry if check["kind"] == "python_unittest" else None,
         "module": module if check["kind"] == "python_unittest" else None,
@@ -437,6 +495,34 @@ def execute_probe(check: dict, submission_text: str, *, timeout_seconds: float) 
                          for name, text in sorted(files.items())},
     }
     return record
+
+
+def _discover_driver_args(command):
+    """Translate a frozen ``python3 -m unittest discover`` command into the
+    trusted driver's (start, top-level, pattern) arguments, or None."""
+    if not isinstance(command, list):
+        return None
+    try:
+        index = command.index("discover")
+    except ValueError:
+        return None
+    if index < 3 or command[index - 2:index] != ["-m", "unittest"]:
+        return None
+    tail = command[index + 1:]
+    start, top, pattern = ".", "-", "test*.py"
+    position = 0
+    while position < len(tail):
+        option = tail[position]
+        if option in ("-s", "--start-directory") and position + 1 < len(tail):
+            start = tail[position + 1]
+        elif option in ("-t", "--top-level-directory") and position + 1 < len(tail):
+            top = tail[position + 1]
+        elif option in ("-p", "--pattern") and position + 1 < len(tail):
+            pattern = tail[position + 1]
+        else:
+            return None
+        position += 2
+    return [start, top, pattern]
 
 
 def no_code_found(record: dict) -> bool:
@@ -467,14 +553,40 @@ def tests_pass(record: dict) -> bool | None:
         return None
     if record.get("timed_out"):
         return False
+    exit_ok = record.get("exit_code") == 0
+    harness = record.get("harness")
+    if isinstance(harness, dict) and harness.get("unittest_driver") == UNITTEST_DRIVER_MARKER:
+        return _trusted_unittest_verdict(record, exit_ok)
     combined = "\n".join((record.get("stdout") or "", record.get("stderr") or ""))
     ok_line = re.search(r"^OK\b", combined, re.M)
-    exit_ok = record.get("exit_code") == 0
     if exit_ok != bool(ok_line):
         # unittest keeps exit code and the OK marker in lockstep; a split is
         # a harness/execution defect, not model evidence.
         return None
     return bool(exit_ok and ok_line)
+
+
+def _trusted_unittest_verdict(record: dict, exit_ok: bool) -> bool | None:
+    """Strict verdict for records created with the frozen unittest driver.
+
+    The sentinel is emitted only after the stdlib runner completes, so a
+    candidate that prints OK and exits mid-run cannot forge a pass.
+    """
+    stdout = record.get("stdout") or ""
+    stderr = record.get("stderr") or ""
+    sentinels = re.findall(
+        r"^WELP-SANDBOX-UNITTEST ran=(\d+) failures=(\d+) errors=(\d+) ok=([01])$",
+        stdout, re.M)
+    if not sentinels:
+        return None
+    ran, failures, errors, ok = (int(value) for value in sentinels[-1])
+    if ran < 1 or failures or errors or ok != 1:
+        return False if not exit_ok or ok == 0 else None
+    summary = re.search(r"^Ran (\d+) tests? in ", stderr, re.M)
+    ok_line = re.search(r"^OK\b", stderr, re.M)
+    if not exit_ok or not summary or int(summary.group(1)) != ran or not ok_line:
+        return None
+    return True
 
 
 def main() -> int:  # pragma: no cover - integration helper

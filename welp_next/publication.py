@@ -25,17 +25,37 @@ PERFORMANCE_GAP_LABELS = {
 }
 
 
+_PRIVATE_VALUE = re.compile(
+    r'(?:^|[\s"\'()\[\]{}:;,=])/(?:home|data|mnt|tmp|var|opt|root|srv|etc|Users)/|'
+    r'~[/\\]|\.ssh/|'
+    r'https?://(?:127\.|localhost|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)|'
+    r'\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b|'
+    r'\b[\w.-]+\.local\b|'
+    r'GPU-[0-9a-f-]{20,}|'
+    r'-----BEGIN [A-Z ]*PRIVATE KEY-----|'
+    r'\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|password|passwd|secret|bearer|'
+    r'credential|private[_-]?key)\b[\s"\']*[:=]|'
+    r'\bBearer\s+[A-Za-z0-9._~+/-]{8,}\b',
+    re.I)
+_PRIVATE_KEY_NAME = re.compile(
+    r'^(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|password|passwd|secret|'
+    r'bearer|authorization|credential|private[_-]?key)$', re.I)
+
+
 def public_safe(value):
     """Reject private attribution instead of trying to redact arbitrary bytes."""
     if isinstance(value, dict):
-        for item in value.values():
+        for key, item in value.items():
+            if isinstance(key, str):
+                if _PRIVATE_KEY_NAME.match(key):
+                    raise policy.CheckError(
+                        'publication.public_safety: private key requires operator review')
+                public_safe(key)
             public_safe(item)
     elif isinstance(value, list):
         for item in value:
             public_safe(item)
-    elif isinstance(value, str) and re.search(
-            r'/home/|/data/|/mnt/|/tmp/|\.ssh/|https?://(?:127\.|localhost)|'
-            r'GPU-[0-9a-f-]{20,}|(?:api[_-]?key|password|bearer)\s*[:=]', value, re.I):
+    elif isinstance(value, str) and _PRIVATE_VALUE.search(value):
         raise policy.CheckError('publication.public_safety: private value requires operator review')
 
 
@@ -235,8 +255,11 @@ def export_campaign(campaign, *, acceptance=None, review_source=None, review_con
         raise policy.CheckError('publication.acceptance: review context requires a decision receipt')
     campaign = Path(campaign)
     validated = release_validation.validate_campaign(campaign)
-    if not validated['sections'] or not validated['all_finalized_sections_verified']:
-        raise policy.CheckError('publication.validation: every section must be finalized and replay-verified')
+    replay_verified = validated.get('all_finalized_sections_replay_verified',
+                                    validated['all_finalized_sections_verified'])
+    if not validated['sections'] or not replay_verified:
+        raise policy.CheckError(
+            'publication.validation: every section must be finalized and independently replay-verified')
     visibility = store.read_json(campaign / 'summaries/website-publication.json')
     disposition = visibility.get('disposition')
     if disposition not in DISPOSITIONS:

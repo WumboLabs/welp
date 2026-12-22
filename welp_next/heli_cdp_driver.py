@@ -14,6 +14,7 @@ appears exactly with the demonstrated game-over transition — wording is
 irrelevant; always-visible text, hidden text and telemetry alone never
 qualify.
 """
+import hashlib
 import json
 import re
 import sys
@@ -441,10 +442,51 @@ def main():
             browser.kill()
 
 
+RESULT_LIMIT_BYTES = 200000
+
+
+def _bounded_result_json(record, limit=RESULT_LIMIT_BYTES):
+    """Serialize the verification record within a byte bound without ever
+    slicing serialized JSON (which produces invalid JSON mid-document).
+
+    Large optional screenshot payloads are replaced by their count, byte
+    lengths and SHA-256 digests; if the record is still over the bound the
+    bulky evidence object is omitted with a digest of the full JSON.
+    """
+    data = json.dumps(record)
+    if len(data) <= limit:
+        return data
+    bounded = dict(record)
+    evidence = bounded.get("evidence")
+    if isinstance(evidence, dict) and "review_screenshots_b64" in evidence:
+        shots = evidence.get("review_screenshots_b64") or []
+        kept_evidence = {key: value for key, value in evidence.items()
+                         if key != "review_screenshots_b64"}
+        strings = [value for value in shots if isinstance(value, str)]
+        kept_evidence["review_screenshots_omitted"] = {
+            "count": len(shots),
+            "bytes": [len(value) for value in strings],
+            "sha256": [hashlib.sha256(value.encode("utf-8")).hexdigest()
+                       for value in strings],
+        }
+        bounded["evidence"] = kept_evidence
+        data = json.dumps(bounded)
+        if len(data) <= limit:
+            return data
+    summary = {key: value for key, value in bounded.items() if key != "evidence"}
+    summary["evidence_omitted_sha256"] = hashlib.sha256(data.encode("utf-8")).hexdigest()
+    data = json.dumps(summary)
+    if len(data) <= limit:
+        return data
+    return json.dumps({
+        "environment_error": "verification result exceeded the bounded capture size",
+        "result_sha256": hashlib.sha256(data.encode("utf-8")).hexdigest(),
+    })
+
+
 def _write(record):
-    bounded = json.dumps(record)[:200000]
     with open(RESULT_PATH, "w") as handle:
-        handle.write(bounded)
+        handle.write(_bounded_result_json(record))
 
 
 if __name__ == "__main__":

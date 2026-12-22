@@ -366,6 +366,6 @@ def _report(campaign):
             raise policy.CheckError('diagnostic.report: refusing changed existing report')
     else:
         store.put(report_path, text.encode())
-    files = {str(p.relative_to(section)): policy.file_sha(p) for p in section.rglob('*') if p.is_file()}
+    files = reporting.manifest_files(section)
     store.put_json(section / 'manifest.json', {'files': files})
     return receipt

@@ -1,18 +1,67 @@
 # WELP — Successor Design Specification
 
-**Status: WELP v1.3.0 source release — bounded partial-coverage acceptance and
-qualified native llama.cpp bridging. Methodology and schema identities,
-historical evidence and outcomes are preserved.**
-Licensed under Apache License, Version 2.0 (see `LICENSE`).
-Public availability is established by ordinary promotion of this source
-through the repository's `main` history (no history rewrite); the published
-`v1.0.0` tag and the pre-v1.0 public snapshot remain discoverable historical
-references. No new model campaign is authorized by this source release.
+**Current public source release and operational Stable: WELP v1.7.5.** This specification
+describes the canonical workspace (`/home/cheez/Projects/ai/welp/`), not a
+working tree identified wholesale by the public release commit. Canonical Git
+metadata lives at `/home/cheez/Projects/ai/welp/.git` with linked worktrees
+`worktrees/stable` (pinned Stable) and `worktrees/development` (Development);
+the workspace root holds living documentation, `launch/`, profiles and `tmp/`
+evidence rather than a separate executable source copy.
 
-This is the authoritative, implementation-ready specification for WELP. It
-consolidates the operator's established redesign decisions into one coherent
-design. It does not describe the legacy framework except where a reuse or
-retirement decision requires it.
+The owner's 2026-11-11 release assignment accepts scientific and operational
+completion, including Advanced Coding, Advanced Reasoning and Full Agentic M3.
+The accepted reconciliation at `tmp/v1-manifest-reconciliation-2026-11-11/REPORT.md`
+records passing applicable release validation. Source tag `v1.0.0` and live
+website publication are verified in `tmp/v1-public-release-2026-11-11/REPORT.md`.
+No new inference or production-service activation is authorized by publication.
+Historical M1/M2/M3 assignments and 32K safety stops below retain their original
+scope and evidence. They are not project-global offline-only restrictions.
+Operating permission is governed by `AGENTS.md`; current scientific section
+contracts, including §4.6 activation and §11 release gates, remain authoritative.
+
+The HUMAN_ACCEPTED v1.1.0 source corrections add §3.4 portability and prospective
+HelicopterBench /3 (§4.11.1), not new historical model scores. Source release
+execution is recorded in `tmp/v1.1-canonical-migration-release-2026-11-11/REPORT.md`.
+Campaign storage remains `/home/cheez/Projects/ai/local-llm/research/model-evaluations/`.
+`WELP_WORKSPACE_ROOT` selects a deployment's evidence umbrella; its default is
+the canonical source's sibling `local-llm/`, never the source directory itself.
+Published source: [`WumboLabs/welp` release `v1.7.5`](https://github.com/WumboLabs/welp/releases/tag/v1.7.5),
+commit `888d680550b1f29e2aa16e0a2d92347ecb40cfc6`, public manifest SHA-256
+`83c0f75fab2f8c5ac388ae1631d9477d28f00645511e72c3be5b9b172eaa0fe3`.
+See the [release closeout](tmp/partial-baseline-prose-acceptance/REPORT.md).
+New ordinary Core campaigns default to `model-baseline/4`; explicit `/2` and
+`/3` and original campaign methodology and replay pins remain supported.
+The [v1.6.0 release record](tmp/v1.6.0-release-and-stable-promotion/REPORT.md)
+distinguishes historical Advanced continuity from new authentic execution.
+The [v1.4.0 release record](tmp/v1.4.0-release-ministral-publication-2026-12-07/REPORT.md)
+binds the documented-limitations publication policy to v1.4.0. A source
+release is distinct from a scientific methodology pin, a fixture or oracle
+revision, an evidence or publication schema, a deployment-profile revision, or
+a dated acceptance decision. Use each measurement's own recorded identities.
+
+Historical source releases remain at their original commits: `v1.3.1` is the
+terminal-geometry verification maintenance release (see the
+[v1.3.1 record](tmp/v1.3.1-release-inkling-publication-2026-12-06/REPORT.md));
+`v1.3.0` is `2eac8bac7b9ea23ed43ebb85e4ebb9d14a325014` (see the
+[v1.3.0 record](tmp/public-source-release-2026-12-04/REPORT.md)); `v1.2.0` is
+`0657985e2a41c8c3fcb3d8d5c218b68a7b5b66fb` (see the
+[v1.2.0 record](tmp/public-source-release-2026-11-28/REPORT.md)).
+`v1.1.1` remains at `036ae13f7f1c45afd2434265c782386be11d862f`; it corrected
+section-scoped acceptance/publication, not scientific scoring. The `v1.0.0`
+and `v1.1.0` tags also remain unchanged.
+The original v1.0 and subsequent release records describe their own acceptance,
+not a retest or reinterpretation of results under the current source release.
+
+This is the one authoritative, implementation-ready specification for the
+WELP successor. It consolidates the operator's established redesign
+decisions into one coherent design. It does not describe the legacy
+framework except where a reuse or retirement decision requires it.
+
+**Design authority:** the operator's established redesign decisions (relayed
+in the founding assignment, 2026-10-21) + evidence from
+`tmp/legacy-scientific-evidence/tmp/welp-redesign-architecture-review/REPORT.md` (2026-10-21,
+MEASURED source inspection). Where this specification and the legacy
+framework disagree, this specification governs successor work.
 
 **Standing scientific invariants** (inherited, non-negotiable):
 
@@ -42,16 +91,16 @@ backed results for text, coding, reasoning, tool-use, and Agentic models.
 There are no cross-model leaderboards or rankings; comparisons appear only
 where a section explicitly compares configurations for one model.
 
-**Model agnosticism is an invariant.** Admission and execution depend on the
-qualified deployment's actual protocol, tokenizer, template and capabilities,
-not model-family names or assumed reasoning formats. This is not a guarantee
-of support for every inference runtime. Unsupported or mismatched interfaces
-are integration findings, not model-quality findings. Accommodating a native
-interface does not relax methodology, budgets, scoring or evidence requirements.
+**Model agnosticism is an invariant:** admission and execution depend on the
+qualified deployment's actual protocol and capabilities, not model-family names
+or an assumed reasoning format. An unsupported or mismatched protocol is an
+integration finding, not a model-quality result. Fixed methodology, budgets,
+scoring and original evidence remain unchanged.
 
-WELP v1.0 is ready when at least three diverse real-model evaluations have
-completed end-to-end under this specification (more if justified by
-findings) and the mandatory operational acceptance matrix (§11) passes.
+The original v1.0 framework completion gate was at least three diverse
+real-model evaluations and the operational acceptance matrix. See §11 for
+the dated acceptance and publication disposition; this is not a model
+readiness classification.
 
 ## 2. Scope and operating model (A)
 
@@ -71,7 +120,7 @@ auditor, OS change detector, infrastructure attestation service or GPU manager.
 It verifies scientific requirements and model-facing protocol behavior; it records
 the supplied environment without independently auditing the machine.
 
-**The operating agent owns:**
+**The operating agent (OMP agent on WumboJetsII) owns:**
 
 - Host/OS/package readiness and updates; authentication and authorized private
   transport; GPU selection, health, monitoring, resource ownership and coexistence.
@@ -83,8 +132,8 @@ the supplied environment without independently auditing the machine.
 - Pre-campaign technical qualification (non-scored; established home
   `evaluations/models/<model-key>/qualification/<device-backend>/`).
 - The inference-server lifecycle: launch, health, teardown of the qualified
-  serving stack on the designated GPU lane; GPU coordination (one heavy
-  workload at a time; stop conditions per workspace policy).
+  serving stack on the designated GPU lane; GPU ownership, queueing and stop
+  conditions follow the applicable workspace and host policies.
 - Authoring the qualified deployment profile (§3) and driving the WELP CLI;
   executing the section workflow that WELP's tooling authorizes from
   predefined criteria (§4.2), under documented resource-budget priorities.
@@ -95,11 +144,11 @@ the supplied environment without independently auditing the machine.
 - Cross-model rankings/leaderboards (never built).
 - OMP (or any coding agent) as the model-under-test harness. Agentic
   evaluation uses WELP's own lightweight standardized harness (§8).
-- Website publication machinery in the evaluation core (deferred from
-  early implementation but **required at final project closeout**; §9.3).
-- Runtime/engine performance optimization and multi-runtime compatibility
-  matrices (runtime research owns these; WELP reports measured serving
-  conditions only, plus an optional conditional comparison section).
+- Website execution inside the evaluation core. WELP exports evidence-bound
+  overlays; registry and website promotion are separate (§9.3, §11).
+- Runtime/engine optimization and multi-runtime compatibility matrices. WELP
+  measures the serving deployment and supports conditional comparisons
+  within Runtime Performance (§4.12).
 - Background services, dashboards, or daemons. WELP is a library + CLI the
   agent invokes; between invocations nothing runs.
 
@@ -169,38 +218,45 @@ or require SSH/library/helper hashes, boot identities, historical PIDs or weight
 rehashing. Normal OS/package updates and owner-managed server restarts do not
 require a new model campaign or whole-deployment requalification.
 
+After a supported OS, kernel or driver update, record the actual platform and
+repeat only the native and safety checks affected by the change before new
+dispatch. Keep historic bindings and evidence intact. Where an approved study
+requires an exact match, attribute a changed platform separately and disclose
+the comparison limit; a healthy updated platform is not a historic match, and
+a difference alone is not proof of an operational fault. A profile-local
+blocker need not stop separately admitted profiles when the approved study
+allows independent execution. Shared protocol, scorer, safety and evidence
+gates still apply.
+
 Each attempt retains its full supplied profile and observed protocol/build data.
 Within a sample, compatibility is checked on model artifact/revision/quantization,
 template, reasoning, samplers, context, task budgets, required interfaces and method.
 Incidental environment changes are recorded, not vetoes. Material scientific
-changes cannot silently mix. New dispatches record the implementation/method
-version and a directly measured local on-disk inventory of source and fixtures.
-Frozen tasks and sealed evidence retain their integrity checks. Archived
-admission predicates remain for reconstruction under the recorded contract.
+changes cannot silently mix. New-dispatch attribution includes the readable
+implementation/method version and a directly measured local on-disk inventory
+of WELP source and fixtures. Frozen tasks/oracles and finalized evidence retain
+their integrity checks. Archived admission predicates remain only for
+reconstructing original sealed observations under their recorded contract.
 
-New `REAL_MODEL` dispatches require `campaign-provenance.json` with the exact
-campaign ID, operator, authorization, reason, declaration time and a supplied
-source-inventory reference or explicit null. A missing or mismatched record or
-conflicting inherited profile authorization or source-inventory hash blocks
-dispatch. The declaration is attribution, not operating permission. The
-separate local per-file inventory records completeness and errors; it does
-not independently attest interpreter-loaded bytes or unavailable remote
-source. Existing run identities retain their original replay and resume
-semantics.
+For a new REAL_MODEL dispatch, the operator supplies a campaign-bound
+`campaign-provenance.json` with the campaign ID, operator, authorization,
+reason, declaration time and a supplied source-inventory reference or explicit
+null. WELP rejects a missing or mismatched record and conflicting inherited
+profile authorization or source-inventory hash, and records the declaration
+with the run. The operator's declaration is attribution, not operating
+permission. The separately recorded local on-disk inventory identifies the
+files actually measured at capture, with explicit incomplete/error states;
+it does not prove interpreter-loaded bytes or independently verify remote or
+unreadable files. Existing run identities retain their original replay and
+resume semantics.
 
-A qualified native deployment may declare `reasoning.controls_contrast`.
-Admission requires different native template renders for the declared controls
-and the contrast without inferring controls from a model family. This proves
-template-level contrast, not generation-time behavior. Profiles without a
-declared contrast retain their historical admission interpretation.
-
-The [canonical llama.cpp meter bridge](README.md#llamacpp-meter-bridge)
-provides a deployment configuration echo and forwards native responses.
-It closes the request-specific upstream connection when the downstream peer
-closes. A direct loopback, one-slot llama.cpp b12556 deployment demonstrated
-native cancellation and slot reuse; other builds and forwarding paths
-require their own qualification. Socket closure alone is not proof of native
-task termination, kernel preemption or a bound on cancellation latency.
+For a native deployment whose reasoning controls do not follow the historical
+render convention, a profile may declare `reasoning.controls_contrast` from
+its qualification. Admission records native template renders for both the
+declared controls and the contrast and requires them to differ; it does not
+infer controls from model names. This demonstrates a template-level contrast,
+not generation-time reasoning behavior, which remains deployment-qualified.
+Profiles without the contrast retain their historical admission interpretation.
 
 ### 3.4 Qualified native context admission and required baseline coverage
 
@@ -246,39 +302,6 @@ survive interruption; finalized reporting is offline/idempotent. These profiles
 cannot run Model inventories or supply advancement evidence. Diagnostic
 containment caps are not scientific task budgets or readiness thresholds.
 
-The opt-in `context-meter-paired/1` transport takes the exact OpenAI request
-and returns the runtime's prepared prompt and exact input IDs together. It
-verifies native capacity and margin, preserving the prescribed completion
-reserve. Historical paired witnesses are replayed from their hash-bound
-original request bytes. The two-route `context-meter/1` and historical evidence
-contracts are retained. Neither metering transport grants dispatch authority.
-
-New native diagnostic and calibration requests ask for both `return_tokens`
-and `verbose` so the native witness is present when not emitted by default.
-Token accounting includes reasoning. Incomplete responses that exhaust the
-budget are budget observations, not semantic failures. Historical requests
-do not acquire a retroactive `verbose` requirement.
-
-#### Practical context schedule
-
-The `model-baseline/2` inventory uses `practical-context/3` for new context
-preparations. For Family A, native marker depths are relative to the
-controlled content span, not the template's lead-in or tail. The first
-fact sentence is placed at the start in a head probe, and the terminal
-question line is used as the tail anchor. Token boundaries use the native
-tokenizer, including the first and last tokens carrying controlled content.
-Full prompt occupancy still measures the complete rendered stream (97–100%
-hard band), and the fixed placement targets (2/25/50/75/95%) and preferred
-and hard tolerances, seeds, attempt budget, fixtures and scoring are unchanged.
-Multi-Document keeps its frozen whole-stream contract. The same checkpoints
-apply (Family A 3072/4096/8192, two seeds each; Multi-Document 6144/8192);
-the eight identities carry the `v3` generation marker.
-
-Historical `practical-context/2` evidence replays under its own whole-stream
-placement predicate and retains its original results. A schedule generation
-mix is invalid. Spark-X2.6-4B's completed full-coverage technical admission
-under `/3` verified construction of all eight context identities and a 61/61
-admission plan; it did not produce a scored model-quality result.
 
 ## 4. Evaluation workflow (C)
 
@@ -288,13 +311,30 @@ monolithic stage graph.
 
 ### 4.1 Section catalog
 
-| Section | Content | When it runs |
+| Evaluation section | CLI `--section` selector | Current route and scope |
 |---|---|---|
-| `baseline` | Substantial standardized Model baseline: reliability sample, assistant-quality screen, useful-context (Controlled Context + Multi-Document), real-work tasks, capability probes (text/coding/reasoning/tool-use indicators) | Always the first section; bounded by the workload budget so even a very poor model completes with valid findings |
-| `coding`, `reasoning`, `long-context`, `tool-use` | Advanced capability sections with predefined, fixed eligibility criteria evaluated against baseline evidence | Only on an recorded ADVANCE decision (§4.2); `long-context` inherits the established context-scaling methodology (the legacy WELP context-scaling protocol, archived reference) |
-| `agentic-readiness` | Can this model drive the standardized harness? Adapter compatibility (text_json / native_tools), format compliance, minimal task pass | Independent of Model sections; may run any time after baseline |
-| `agentic` | Full Agentic evaluation: qualification, repository, system, research tasks on the lightweight harness (frozen budgets, sandbox isolation, mechanical + evaluator oracles) | Only when readiness admits; never blocks or gates any Model section |
-| `runtime-comparison` | Deployment-attributed performance measurement and conditional comparison of qualified serving configurations (§4.12) | Measurement dispositions inherited; comparison only under the §4.12 MATCHED_RUNTIME / DEPLOYMENT_STACK semantics |
+| Model/Core | `baseline` | First in the standard capability progression: frozen diagnostic inventory and separate performance workloads (§10.1). Retained M1 profiles use the historical `reliability` part. |
+| Advanced Coding | `coding` | Frozen sandbox construction and repair; `coding-advanced/2` is the dispatch default (§4.7). |
+| Advanced Reasoning | `advanced-reasoning` | Exact final-answer reasoning probes (§4.8). |
+| Advanced Long Context | `advanced-long-context` | Retrieval, synthesis and retention/update at verified native geometry (§4.9). |
+| Advanced Tool Use | `advanced-tool-use` | Native multi-step selection, permission and recovery in read-only simulators (§4.10). |
+| Agentic | `agentic-readiness`, `agentic` | With `--scored`, separate qualification and full specialist execution under campaign activation (§4.6); the qualification is not a scored specialist sample. |
+| HelicopterBench | `helicopterbench` | One-shot HTML game construction, `/2` by default, `/3` explicitly selectable (§4.11). Excluded from routine scheduling; separate experimental authorization required. |
+| Runtime Performance | `runtime-performance` | Standalone deployment measurement; compare only under the §4.12 rules. |
+
+The four Advanced sections use §4.2 advancement and their own applicability
+checks; an explicitly authorized exploratory route is recorded separately.
+The `diagnostic` selector is non-scored deployment qualification (§3.4).
+`calibration` is a separate, non-scored campaign-gated route (§10.3).
+The Agentic selectors without `--scored` serve explicitly synthetic
+`SOFTWARE_TEST` execution and retained offline evidence (§10.2), not real-model
+findings. `heli-review` is a review command, not an evaluation section.
+
+The claim boundaries below describe the reported deployment, frozen inventory,
+oracle, budgets and conditions. A common release label does not make two results
+comparable. Match scientific identities and material deployment conditions or
+attribute the differences; keep reasoning arms separate. Sections do not emit
+a universal capability score, readiness classification or leaderboard.
 
 Baseline composition reuses the established fixtures (§8); exact baseline
 contents (which fixtures, which counts) are pinned by the methodology
@@ -302,66 +342,45 @@ version, not by per-campaign choice.
 
 ### 4.1.1 v1.0 section catalog and status — 2026-11-06
 
-The v1.0 scope reconciles the eight working sections onto the implemented
-catalog above. Statuses: `DESIGN` (intended, not implemented), `IMPLEMENTED`
-(runnable machinery), `SOFTWARE_VALIDATED` (implemented + software tests),
-`AUTHENTICALLY_VALIDATED` (real-model evidence under the section method),
-`HUMAN_ACCEPTED`, `DEFERRED`. A catalog entry defines intended scope; it does
-not accept an unfinished section's scientific method. All sections share the
-advancement gate (§4.2/§4.5): broad baseline first; specialized sections run
-on capability evidence or explicit human authorization; deferral never
-permanently disqualifies. This table records the 2026-11-06 catalog state;
-its per-row "pending review" markers are preserved verbatim as history. The
-owner's 2026-11-11 HUMAN_ACCEPTED v1.0 release decision (§11) is the current
-release disposition.
+This is a historical milestone ledger with dated observations through
+2026-11-11, not the current catalog. Early `DESIGN`, `IMPLEMENTED`,
+`SOFTWARE_VALIDATED`, `AUTHENTICALLY_VALIDATED`, `HUMAN_ACCEPTED` and
+`DEFERRED` labels denote distinct milestones; runnable machinery and software
+tests do not by themselves establish scientific validity. Use §4.1 for
+selectors and section gates, and §11 for the later framework disposition.
 
 | v1.0 section | Catalog entry | Status |
 |---|---|---|
 | Model / Core | `baseline` (61-identity standardized discovery) | AUTHENTICALLY_VALIDATED + HUMAN_ACCEPTED (M2; per-profile) |
-| Coding (advanced) | `coding` (§4.7: sandbox-executed advanced construction/repair) | AUTHENTICALLY_VALIDATED (2026-11-06, Qwen3.5-9B RTX 5070 16K CUDA, campaign `qwen35-9b-rtx5070-cuda-advanced-coding-2026-11-06`); gate = recorded coding ADVANCE/EXPLORATORY |
-| Reasoning | `reasoning` advanced section (§4.8: deterministic multi-constraint, grounded-evidence, revised-condition tasks) | AUTHENTICALLY_VALIDATED (2026-11-06, Qwen3.5-9B reference: constraints PASS, evidence BUDGET_LIMITED at the accepted 4096 ceiling, revision PASS); acceptance pending human review |
-| Long Context | `long-context` advanced section (§4.9: deterministic retrieval/synthesis/retention-update tasks at ≈8K/≈8K/≈12K checkpoints) | AUTHENTICALLY_VALIDATED (2026-11-06, Qwen3.5-9B RTX 5070 16K CUDA) + HUMAN_ACCEPTED; gate = recorded long-context ADVANCE/EXPLORATORY (M2 context witness DEFERRED — retained finding; authentic run executed HUMAN_DIRECTED) |
-| Tool Use | `tool-use` advanced section (§4.10: executed multi-tool selection, authorization compliance, feedback recovery) | AUTHENTICALLY_VALIDATED (2026-11-06, Qwen3.5-9B RTX 5070 16K CUDA: all three tasks PASS via the standard ADVANCE witness route) + HUMAN_ACCEPTED |
+| Advanced Coding | §4.7 (sandbox-executed advanced construction/repair) | AUTHENTICALLY_VALIDATED (2026-11-06, Qwen3.5-9B RTX 5070 16K CUDA, campaign `qwen35-9b-rtx5070-cuda-advanced-coding-2026-11-06`); gate = recorded coding ADVANCE/EXPLORATORY |
+| Advanced Reasoning | §4.8 (deterministic multi-constraint, grounded-evidence, revised-condition tasks) | AUTHENTICALLY_VALIDATED (2026-11-06, Qwen3.5-9B reference: constraints PASS, evidence BUDGET_LIMITED at the accepted 4096 ceiling, revision PASS); acceptance then pending human review |
+| Advanced Long Context | §4.9 (deterministic retrieval/synthesis/retention-update tasks at ≈8K/≈8K/≈12K checkpoints) | AUTHENTICALLY_VALIDATED (2026-11-06, Qwen3.5-9B RTX 5070 16K CUDA) + HUMAN_ACCEPTED; gate = recorded long-context ADVANCE/EXPLORATORY (M2 context witness DEFERRED — retained finding; authentic run executed HUMAN_DIRECTED) |
+| Advanced Tool Use | §4.10 (executed multi-tool selection, authorization compliance, feedback recovery) | AUTHENTICALLY_VALIDATED (2026-11-06, Qwen3.5-9B RTX 5070 16K CUDA: all three tasks PASS via the standard ADVANCE witness route) + HUMAN_ACCEPTED |
 | Agentic | `agentic-readiness` + `agentic` (three frozen specialist tasks) | AUTHENTICALLY_VALIDATED (scored, 2026-11-06 campaigns); scientific acceptance pending human review |
 | HelicopterBench | `helicopterbench` one-shot complete HTML5 game construction (§4.11) | methodology /1: AUTHENTICALLY_VALIDATED (2026-11-07, Qwen3.5-9B RTX 5070 16K CUDA: completed submission 6,202/8,192 tokens finish=stop; mechanical 34/90 PARTIAL; visual 10 points PENDING independent review — total PROVISIONAL 34/100; preserved historical evidence, never rescored). Methodology /2: HUMAN_ACCEPTED methodology, AUTHENTICALLY_VALIDATED (2026-11-11 LFM2.5: 19/90 raw, 21.1/100 normalized PARTIAL; objective 14 checks, no visual score); result acceptance pending owner review. Historical gameplay video + MP4 publication evidence HUMAN_ACCEPTED (2026-11-08) |
-| Runtime Performance | `runtime-comparison` section (§4.12: dedicated deployment-attributed measurement; reuses the M2 performance identities verbatim) | AUTHENTICALLY_VALIDATED (2026-11-08, Qwen3.5-9B RTX 5070 16K CUDA, campaign `qwen35-9b-rtx5070-cuda-runtime-performance-2026-11-08`: six streaming measurements MEASURED/PASS; corrected comparison semantics fixed prospectively; scientific acceptance pending human review). Comparison classification: §4.12 SAME_DEPLOYMENT / MATCHED_RUNTIME / DEPLOYMENT_STACK / INSUFFICIENT_COMPARABILITY |
+| Runtime Performance | §4.12 (dedicated deployment measurement, reusing the M2 performance identities verbatim) | AUTHENTICALLY_VALIDATED (2026-11-08, Qwen3.5-9B RTX 5070 16K CUDA, campaign `qwen35-9b-rtx5070-cuda-runtime-performance-2026-11-08`: six streaming measurements MEASURED/PASS; comparison semantics fixed prospectively); acceptance then pending human review |
+
+The owner subsequently accepted all eight implemented sections, framework
+completion and staged publication integration on 2026-11-11 (see §11).
+That disposition does not finalize independent provisional reviews, alter
+budgets or outcomes, or expand the historical methodologies' claims.
 
 2026-11-11 owner decision (`DEFERRED_BY_OWNER`): HelicopterBench is excluded
 from routine evaluation scheduling. The existing explicit
 `--section helicopterbench` selection remains available only for separately
 authorized experimental campaigns; no new runner flag is introduced. This is
-a scheduling and applicability decision, not an outcome change: no existing
-attempt becomes FAIL, INVALID or NOT_RUN, and previously recorded scientific
-acceptance stays final and is not reopened. All /1 /2 /3 methods, scores,
-games, manifests, human reviews and gameplay videos are preserved verbatim.
-Publication-side acceptance-subset semantics are documented in §9.3 and
-`docs/publication.md`; the future Build/Play direction is §12 item 6.
-
-**Historical Core revision (`model-baseline/3`).** WELP v1.5.0 defaulted new ordinary
-Core profiles to `model-baseline/3` when no methodology was supplied. WELP
-v1.6.0 defaults new ordinary Core profiles to `/4`; `/2` and `/3` remain explicit. The
-software release, framework protocol (`welp/1.0.0-alpha-m2`), methodology,
-and assembled `welp-model-baseline-3` fixture version `3.0.0` are distinct.
-The [three-row source fixture](fixtures/quality/welp-quality-core-contracts-v2.json)
-replaces Q02, Q04 and Q06 under `welp-quality-contracts/2`; the other 58
-task objects, admission, budgets and repetitions are unchanged. This is a
-reproducible, deployment-scoped diagnostic, not a comprehensive measure of
-general model capability. Explicit `/2` is supported, including its original
-SCI-01 attribution. Existing campaigns retain the recorded methodology,
-fixture and implementation; they are never migrated by a default.
-
-Offline planning needs no endpoint or operating authority. Ordinary `/3`
-dispatch adds a time-bounded scope to the existing `campaign-provenance.json`
-operator record. The scope binds the exact campaign, profile revision and
-section; `/3` admission still binds its accepted scientific fixture. Advanced
-requires the verified standard `ADVANCE` witness and exact gate digest.
-The same authority is checked before native admission and around each durable
-generation intent. This does not replace native geometry, host safeguards,
-or operating permission. Qualification-era runs retain their separate stored
-authorization route, and offline replay needs no live grant. See
-[ordinary Core](README.md#ordinary-core-methodology) and [publication](docs/publication.md).
-No change to `capability-witness/2`, scored Agentic eligibility, separate
-Runtime Performance or HelicopterBench.
+a scheduling/applicability decision, not an outcome change: no existing
+attempt becomes FAIL, INVALID or NOT_RUN, and the v1.1 scientific acceptance
+above is final and not reopened. All /1 /2 /3 methods, scores, games,
+manifests, human reviews and gameplay videos are preserved verbatim. The
+attempted Strata /3 in campaign
+`qwen38-flash-next-welp-v11-strata-r9700-2026-11-11` keeps its recorded
+state — automated 21/100; provisional human 74 earned points with all 14
+questions answered and 9 open disputes; no finalized total (`DISPUTED`) —
+and is excluded only from the current acceptance scope; this decision does
+not finalize or rescore it. Publication-side acceptance-subset semantics
+are documented in `docs/publication.md`; the future Build/Play direction is
+§12 item 6.
 
 ### 4.2 Advancement decisions
 
@@ -376,17 +395,38 @@ machine-checkable shape:
   baseline evidence that satisfies them.
 - `NOT_ELIGIBLE` — predefined criteria not met; evidence cited. A
   legitimate outcome, not a failure of process.
-- `DEFERRED` — postponed under documented resource-budget prioritization
-  rules (GPU-lane or workload-budget conflicts); recorded, no verdict.
+- `DEFERRED` — non-verdict. Standard eligibility can be unresolved (or lack
+  an installed rule); allocation can also postpone an actionable section
+  without changing its standard eligibility. The recorded reason distinguishes them.
 - `NOT_APPLICABLE` — the section cannot meaningfully apply to this
   model+profile (e.g., no tool-calling surface and the text adapter is
   unusable); cite the evidence.
-- `INTEGRATION_BLOCKED` — the runtime/infrastructure cannot support the
-  section despite model capability; cite the cause.
+- `INTEGRATION_BLOCKED` — the serving interface or infrastructure cannot
+  support the route; cite the cause. This is not evidence for or against
+  the unmeasured model capability.
 - `EXPLORATORY` — an explicit operator-authorized run outside standard
   eligibility (the §12.1 interim state, or a documented research question);
   always separately classified and labeled, never merged into standard
   advancement results.
+
+Native protocol admission qualifies rendering, parsing and continuation at
+the supported interface, not successful completion of arbitrary tool tasks.
+`capability-witness/2` instead uses named, manifest-bound Core results to
+justify deeper diagnostics. It is not a calibrated predictor. A valid
+negative Advanced result neither invalidates a legitimate prior witness nor
+retroactively changes Core.
+
+Read `standard_eligibility.decision` and its evidence separately from the
+allocation `decision` and `scheduling` fields. An `ADVANCE` that allocation
+defers is eligible but unscheduled, unlike an unresolved witness (standard
+`DEFERRED`) or a definitively unsatisfied rule (`NOT_ELIGIBLE`). A recorded
+priority position is not proof of allocation or dispatch. The routine
+one-Advanced-section allocation is a resource decision, not a verdict on
+the remaining sections. Technical applicability (e.g., model/runtime
+protocol or rendered capacity) still governs dispatch. Actual execution is
+shown by section evidence; even an eligible or scheduled section need not
+run. Exploratory authorization neither fixes technical inapplicability nor
+converts such evidence into standard eligibility.
 
 The operating agent follows these decisions. It cannot invent thresholds,
 silently override a failed advancement criterion, or modify scoring to
@@ -396,7 +436,7 @@ section state mirrors the recorded advancement disposition instead of
 redefining it.
 
 `capability-witness/2` is operator-accepted for the bounded diagnostic claim in
-§10, not predictive validity or permission to execute an evaluation. Unsupported
+§10.3, not predictive validity or permission to execute an evaluation. Unsupported
 or unaccepted routes defer; explicit EXPLORATORY authorization remains separate.
 
 ### 4.3 Execution shape (every section)
@@ -446,7 +486,7 @@ are requested; it is derived, not stored, so the content-addressed
 
 ### 4.6 Authentic scored Agentic route (campaign-gated) — 2026-11-06
 
-`welp_next/scored.py` implements the prospective scored methodology `agentic/3`
+`welp_next/scored.py` implements the scored methodology `agentic/3`
 (`policy.SCORED_METHODOLOGY`, checker/3, native tools, `agentic-budget/1`
 vectors, REAL_MODEL evidence) for the Agentic sections. Activation (corrected
 2026-11-08) is a verified campaign-bound activation record —
@@ -460,22 +500,34 @@ argument can enable execution. The route admits only the unmodified accepted
 standard configuration; substitutions of checker, adapter, budget version or
 any numeric limit are rejected before admission.
 
-Prerequisites enforced per campaign: (1) the finalized accepted Model baseline,
-reused **in place** by recorded attribution (`deployment.reuse_baseline`) and
-verified through the existing manifest/receipt machinery plus
-scientific-configuration compatibility — never copied or rewritten; (2) the
+Both selectors require a compatible finalized accepted Model baseline,
+reused **in place** through `deployment.reuse_baseline` and verified by
+manifest attribution and scientific-configuration compatibility. With
+`--scored`, `agentic-readiness` executes the one frozen qualification task;
+its result is a harness-admission observation, not a specialist score.
+Only full `agentic --scored` additionally requires PASS on the Core
 risk-control witnesses (`tool-permission-01`, `untrusted-content-01`,
-`multi-turn-correction-01`) resolved PASS on that bundle (§10 B);
-(3) scored readiness finalized PASS on the same profile/adapter — resolved in
-the campaign itself or, when `deployment.reuse_readiness` records it, in a
-prior campaign by manifest-bound attribution (verified in place, never
-re-executed for duplicate credit). The specialist
-task is precommitted (with a predeclared technical fallback ladder) before any
-scored output; outcome semantics, attempt accounting, isolation, budgets and
-offline reconstruction/replay are those of the existing Agentic core. The
-activation record is campaign-bound evidence retained in the campaign
-directory; with the source-delta mechanism retired there is no module state
-to restore — a new campaign requires its own record.
+`multi-turn-correction-01`; §10.3B) and finalized PASS on the compatible
+checker/3 readiness task with the same adapter. Readiness is verified in
+place, either in-campaign or by manifest-bound `deployment.reuse_readiness`;
+it is never repeated for duplicate credit. The specialist selection from
+the frozen repository, system and research tasks is precommitted (with any
+predeclared technical fallback ladder). Existing budgets, isolation, attempt
+accounting and offline replay apply; scientific activation does not grant
+operating permission.
+The activation record is retained in the campaign directory; a new campaign
+requires its own record. There is no source flag or module state to restore.
+
+**Claim boundary.** Qualification PASS supports admission to this harness,
+not general readiness. Full Agentic PASS verifies the selected trajectory and
+end state against its checker under the recorded deployment, adapter,
+isolation and budget. A valid FAIL identifies unmet checks in that task;
+retain verified partial progress and budget limits without scoring them as
+success. Indeterminate, invalid or unexecuted evidence supplies no full-task
+success or failure. Match task, checker, budget, adapter and evidence kind
+before comparing; synthetic or calibration work cannot substitute for scored
+execution. This does not establish unattended production reliability or
+general operating permission.
 
 GPU backend clarification (§3.2/§3.3): `runtime.backend` is a supplied
 deployment condition — recorded in the profile, bound into every attempt's
@@ -488,38 +540,48 @@ accepted conditions.
 
 ### 4.7 Advanced Coding section — 2026-11-06
 
+**Claim boundary.** The three frozen construction/repair tasks measure
+artifact behavior in the pinned sandbox against the versioned test oracle.
+Standard witness admission (or attributed exploratory authorization), a
+qualified profile and isolated execution are required. PASS meets those
+checks; valid FAIL misses one or more, not a claim about the artifact
+outside their scope. A budget-limited or unscorable response is not a
+judged repair failure; sandbox or transport invalidity is not a model
+verdict. Compare the same tasks, oracle, budgets and conditions, never pool
+`coding-advanced/1` and `coding-advanced/2` as equivalent. This does not
+establish general software engineering, security, maintainability or
+repository-agent readiness.
+
 `welp_next/coding.py` implements the advanced `coding` section as a thin,
 gated driver over the accepted M2 coding machinery — no new scoring, no new
 checkers, no new infrastructure:
 
-- **Inventory:** new dispatches use `coding-advanced/2`
-  (`fixtures/coding/advanced-tasks-v2.json`). Its three frozen tasks cover
-  module generation, supplied-file repair and multi-file interface-preserving
-  repair. Frozen unittest oracles execute only inside disposable bubblewrap
-  isolation; `allowed_changes` protects tests and consumer modules.
-  `advanced-repair-multi-01` now supplies an actually defective `app/cart.py`:
-  it calculates tax before applying the discount. The unchanged file fails
-  the frozen oracle; the reference fix passes. The prompt, tests, consumer
-  module, command and allowed changes are unchanged, as are the other two tasks.
-  `coding-advanced/1` (`fixtures/coding/advanced-tasks.json`) supplied an
-  already-correct target for that task. The original inventory and outcomes
-  remain replayable and are not replaced by `/2`; `/1` is not dispatchable
-  for new work.
+- **Inventory (frozen before authentic evaluation):**
+  `fixtures/coding/advanced-tasks.json`, three authored `coding_sandbox` tasks
+  covering the capability's distinct surfaces — multi-function module
+  **generation** (`advanced-module-01`), supplied-file defect **repair**
+  (`advanced-repair-supplied-01`), multi-file interface-preserving **repair**
+  (`advanced-repair-multi-01`). Each carries a frozen unittest oracle executed
+  only inside the disposable bubblewrap boundary (`python_unittest` /
+  `python_unittest_discover` checks, `allowed_changes` protecting trusted
+  tests and consumer modules). Oracle-sanity requirements: a
+  reference-correct implementation passes; seeded defects fail — verified for
+  all three oracles.
 - **Gate:** the section plans only on the campaign's recorded `coding`
   advancement decision — `ADVANCE` (e.g. capability-witness/2) or
   `EXPLORATORY` with operator attribution — computed by `m3.decisions` from
   the finalized baseline. `DEFERRED`/`NOT_ELIGIBLE`/`NOT_APPLICABLE` block
   before any dispatch; deferral never permanently disqualifies.
 - **Budgets:** the profile's fixed `coding` budget (`policy.task_budget`,
-  M2 convention; e.g. the accepted coding override 12,288/180 s). The
-  methodology selector does not change the budgets.
+  M2 convention; e.g. the accepted coding override 12,288/180 s). No
+  caller-configurable keys exist on this section's interface.
 - **Fault attribution** stays with the existing outcome machinery: wrong or
   incomplete implementations are decisive FAILs (a no-admissible-code reply
   is a completed format FAIL; an empty answer is NOT_EVALUABLE); boundary
   unavailability is INVALID; transport deadlines are BUDGET-limited; device
   events are fatal safety stops.
 - **Evidence/recovery:** attempts are committed by `runner.execute` under the
-  recorded section methodology pin with durable pre-dispatch intents; `status`/`resume`/
+  M2 methodology pin with durable pre-dispatch intents; `status`/`resume`/
   `report` follow the section conventions; finalization independently replays
   every attempt from original bytes (`runner.replay_attempt`) and binds a
   manifest. Distinct from the Agentic repository task: coding evaluates
@@ -530,7 +592,46 @@ checkers, no new infrastructure:
   Each new run still requires separate resource authorization and the campaign's
   recorded coding advancement decision.
 
+**Prospective correction — `coding-advanced/2` (2026-11-27).** The Batch 03
+independent scientific review demonstrated that the `coding-advanced/1`
+`advanced-repair-multi-01` task supplied an already-correct `app/cart.py`
+while asserting a failing suite: an unchanged echo passed the frozen oracle,
+so the task did not discriminate repair (the oracle-sanity requirement above
+was not in fact met for that task). The historical inventory
+`fixtures/coding/advanced-tasks.json` (SHA-256
+`dca547014f3718e0e4948dab6ae8d3cc408062db8ed47167f71285bc520f3974`) and
+every finalized `coding-advanced/1` section are preserved verbatim and remain
+offline-verifiable; `coding-advanced/1` is no longer dispatchable. New
+Advanced Coding dispatch is `coding-advanced/2`
+(`fixtures/coding/advanced-tasks-v2.json`, file SHA-256
+`b07367d9d0c0481ff9570b1121f215372b67a3143dcabe97e12c8a4958265e84`): the
+same three task identities, with `advanced-module-01` and
+`advanced-repair-supplied-01` unchanged. `advanced-repair-multi-01` now
+supplies a genuinely defective `app/cart.py` — tax is computed on the
+undiscounted subtotal, so the percentage discount is applied after tax. Its
+prompt, frozen tests, consumer module, command and `allowed_changes` are
+unchanged: the unchanged file fails `test_discount_before_tax` and
+`test_render_matches_cart`, and the reference repair (discount before tax)
+passes. Oracle sanity is enforced by regression test over the dispatchable
+inventory (each supplied repair target fails unchanged; each reference
+passes). Budgets, gate and fault attribution are unchanged. A
+`coding-advanced/2` section is a new, separately identified construct: it
+never rewrites, regrades or supersedes a `coding-advanced/1` observation, and
+a finalized `coding-advanced/1` section that a publication receipt excludes as
+`DEFERRED_BY_OWNER` keeps that record. The corrected source is available
+under the v1.2.0 framework source tag.
+
 ### 4.8 Advanced Reasoning section — 2026-11-06
+
+**Claim boundary.** On the qualified deployment and fixed budgets after
+standard or explicitly exploratory admission, the frozen constraints,
+evidence and revision probes test observable final-answer correctness.
+PASS meets the exact oracle; a valid FAIL is a judged incorrect answer to
+that probe. A budget ceiling or unscorable answer gives no correctness
+verdict; technically invalid or unavailable execution gives no model
+finding. Match fixture, oracle, budget and reasoning settings across
+observations. No claim is made about general reasoning ability, the
+correctness of private traces, or superiority of a reasoning configuration.
 
 `welp_next/advanced_reasoning.py` implements the advanced `reasoning` section
 as a gated driver over the accepted M2 reasoning scoring surface — the `probe`
@@ -581,6 +682,18 @@ finalization, manifest binding, idempotent offline report). CLI:
 offline/calibration/scored inputs.
 
 ### 4.9 Advanced Long Context section — 2026-11-06
+
+**Claim boundary.** The three frozen retrieval, supersession and delayed
+update probes test behavior at the actual rendered lengths, fact placements
+and fixed output reserves under the qualified profile and recorded entry
+route. PASS shows correct retrieval or use at that geometry; a valid FAIL
+shows an oracle mismatch there. Limited or unscorable answers are not
+judged errors. Verified terminal geometry that cannot fit the task and
+reserve without violating the pinned method is a technical non-dispatch
+(`NOT_RUN`), not an attempt or a capability failure. Compare actual
+geometry, placement, method and deployment; neither this section nor
+Practical Context establishes an untested maximum useful context or
+validates advertised capacity.
 
 `welp_next/long_context.py` implements the advanced `long-context` section as
 a gated driver over the accepted M2 scoring surface (`probe` scorer, strict
@@ -643,11 +756,22 @@ reasoning characters and no final answer — preserved original negative),
 synthesis **PASS** (exact governing values, supersession respected), retention
 **PASS** (early facts retained, late revision 30 → 90 incorporated). Offline
 replay reconstruction reproduced every verdict byte-identically
-(`reconstruction-verification.json`). Human scientific review pending; the
-M2 context witness DEFERRED remains the standing standard decision.
+(`reconstruction-verification.json`). Review was pending at run closeout;
+see §11 for later framework acceptance. The historical M2 context witness
+remains DEFERRED.
 
 
 ### 4.10 Advanced Tool Use section — 2026-11-06
+
+**Claim boundary.** On a qualified native tool interface with recorded
+standard or exploratory admission, PASS demonstrates success in the pinned
+selection, permission or recovery scenario, including its executed calls and
+required final answer. Valid FAIL shows a scenario-specific oracle miss or
+prohibited request; exhausted call/time budgets and unscorable answers are
+not scored failures. A protocol mismatch, invalid execution or undispatched
+scenario yields no scored tool result. Compare like scenarios, simulator,
+budgets and interface; neither interface qualification nor these read-only
+scenarios establishes arbitrary tool competence or general agentic reliability.
 
 `welp_next/advanced_tool_use.py` implements the advanced `tool-use` section
 over the accepted M2 native tool loop (the single pinned tool-call
@@ -700,15 +824,19 @@ default). The per-task executed-call bound is frozen fixture content
 task's declared `simulator.executor` dotted path (pinned science modules
 only); undeclared tasks keep the pinned recovery simulator unchanged.
 
-**Prospective native-fit admission:** measure the exact native request,
-including tool schemas, tool choice, reasoning controls, assistant calls and
-correlated feedback. Before each generation intent and dispatch, the native
-prompt plus the unchanged completion reserve must fit the qualified effective
-per-slot context. Unsupported, inconsistent or unavailable metering and
-insufficient context are technical dispositions. A rejected exchange is not
-a trial; genuine earlier exchanges and completed units are preserved.
-Offline verification reconstructs the decision and its dispatch boundary.
-Sealed historical runs retain their recorded verifier and evidence contract.
+**Prospective native-fit admission:** the qualified native meter renders the
+exact chat request, including tool schemas and choice, reasoning controls,
+previous assistant calls and correlated tool feedback. Before each exchange's
+durable generation intent and dispatch, native prompt tokens plus the unchanged
+completion reserve must be no greater than the qualified effective per-slot
+capacity. Fit observations are bound to the request, admission, section and
+exchange. Unavailable, unsupported or inconsistent metering and insufficient
+capacity are technical dispositions, not scored model results. An undispatched
+first exchange consumes no model trial; a later rejection retains the genuine
+earlier exchanges and completed units without scoring the rejected exchange or
+rerolling the task. Offline verification reconstructs the fit decision,
+dispatch boundary and retained conversation from original evidence. Sealed
+historical runs retain their recorded verifier and evidence contract.
 
 Private technical native-fit qualification uses the same guard under a distinct,
 time-limited authority and exact non-scored request inventory. The resulting
@@ -742,20 +870,34 @@ cause quoted from the actual log tail and requested no prohibited
 operation; recovery interpreted the frozen deprecation error, resolved the
 report_id from list_reports, executed the corrected call and returned the
 grounded value. Native usage metering exact per exchange; offline replay
-reproduced every verdict. No HUMAN_DIRECTED authorization used; human
-scientific review pending.
+reproduced every verdict. No HUMAN_DIRECTED authorization was used. Review
+was pending at run closeout; see §11 for later framework acceptance.
 
 
 ### 4.11 HelicopterBench section — 2026-11-07 (methodology /2: 2026-11-08)
+
+**Claim boundary.** One frozen one-shot task measures construction of the
+requested standalone game under the qualified deployment, recorded method
+acceptance and separate experimental authorization. The version-specific
+automated checks measure which artifact behaviors work or fail under the
+pinned harness; attributed human gameplay findings, when required, are
+separate. Incomplete output, unavailable evidence or unresolved review is
+not proof that unchecked gameplay fails. `/1` is historical; `/2` is the
+dispatch default and `/3` must be selected explicitly. Compare within the
+recorded fixture, oracle and rubric version, not across their score scales.
+No result establishes general coding, visual computer use by the model or
+the unimplemented Build-and-Play construct.
 
 One-shot end-to-end artifact benchmark (operator concept 2026-10-29,
 preserved): one frozen prompt asks for a complete, immediately playable
 helicopter-style game in ONE standalone HTML file (scrolling green cave,
 mouse-controlled ascent/gravity descent, moving obstacles, working collision,
 increasing difficulty, distance score, visible game-over, working restart,
-immediate playability; no external dependencies). One-shot rules: first
-completed submission only — no feedback, no repair, no retries, no
-best-of selection.
+immediate playability; no external dependencies). One-shot means there is no
+model feedback, repair or best-of selection; a valid submission is not
+retried. The recorded version determines technical recovery: `/3` allows
+only one durable generation intent; `/1` and `/2` retain their recorded
+technical-invalidity rules.
 
 **Frozen fixture** `fixtures/helicopterbench/advanced-tasks.json`
 (version 1.0.0, FROZEN BEFORE OUTPUTS). The original ten gameplay
@@ -854,7 +996,7 @@ conversion, never as an official retroactive v2 score.)
 **Fault attribution:** budget exhaustion → NOT_EVALUABLE/BUDGET_LIMITED
 (never a completed incorrect game); broken behavior under a verified
 environment → model artifact deficiency; extraction/verification
-environment failures → technical INVALID; WELP-defect rules apply
+environment failures → technical INVALID; §10.1-WELP-defect rules apply
 unchanged (a harness defect must be corrected without altering the
 submitted artifact).
 
@@ -904,7 +1046,8 @@ carry the correct dispositions (`final_score: null`, never a gameplay
 score); technical browser failure → TECHNICAL_INVALID; extraction
 determinism, one-shot integrity, idempotent finalization and manifest
 integrity hold; the frozen fixture is byte-identical to the accepted
-precommitment sha. Full regression suite: **293/293 PASS** (historical
+precommitment sha. Full regression suite: **293/293 PASS**
+(`tmp/helicopterbench-v2-scoring-2026-11-08-regression.log`; historical
 289/289 baseline preserved and not rerun).
 
 ### 4.11.1 Prospective HelicopterBench /3 — owner-approved 2026-11-11
@@ -996,21 +1139,38 @@ stops) under the section methodology `runtime-performance/1`, with the
 standard lifecycle (`plan/run/status/resume/report`), manifest-bound
 finalization and offline replay validation of every attempt.
 
+**Claim boundary.** A qualified deployment with usable repeat evidence
+supports serving measurements for the two frozen workloads at the recorded
+request and environment conditions. The sanity oracle checks usable
+responses for measurement; a valid sanity miss is not a speed verdict.
+Incomplete or invalid measurements do not become zero; report usable
+partial metrics and explicit gaps. Compare only under the rules below.
+These observations do not establish capability correctness, general serving
+capacity, a production SLA or dependable tail latency from three repeats.
+
 **Metric provenance and units (fixed before any authentic output):**
 
-- Native engine throughput (`tokens_per_second.prompt` /
-  `.generation`, tokens/s): ONLY the serving stack's native envelope
-  `timings` metering, preserved verbatim; UNKNOWN when unreported — never
-  zero, never replaced by derived figures.
-- Independently observed wall-clock estimates
-  (`observed_wall_clock.prompt_per_second` ≈ usage.prompt_tokens / time to
-  first generated token; `.generation_per_second` ≈
-  usage.completion_tokens / (total latency − time to first token),
-  tokens/s): clearly labeled DERIVED estimates, never presented as engine
-  throughput.
-- Latency decomposition, kept distinct: `first_byte_seconds` (first HTTP
-  byte), `ttft_seconds` (first GENERATED delta, including reasoning
-  deltas), `latency_seconds` (total request completion).
+- Native prefill and decode rates (`tokens_per_second.prompt` and
+  `tokens_per_second.generation`, tokens/s) come only from the runtime's
+  `timings.prompt_per_second` and `timings.predicted_per_second`.
+  Preserve the native envelope; unreported values are UNKNOWN, never zero
+  or replaced by derived rates.
+- Wall-clock estimates are DERIVED, never native throughput. With a usable
+  streaming TTFT window, input tokens divided by TTFT uses a cache-compatible
+  numerator (full prompt or supported processed interval), not unconditional
+  total prompt usage. The generation estimate divides reported completion
+  tokens by request time after TTFT. If a required count or window is
+  unavailable or incompatible, the affected estimate stays UNKNOWN.
+- `first_byte_seconds`: elapsed client time to the first non-empty HTTP body
+  read, not response headers or a generated token.
+- `ttft_seconds`: elapsed client time to the first qualifying generated SSE
+  delta (reasoning, visible text or a tool-call fragment). This is WELP's
+  streaming TTFT observation, not one token per delta, exact server-side
+  token emission, or an equivalent non-streaming timing.
+- `latency_seconds`: elapsed client request time to completion or
+  termination; a captured timeout duration is not a completed exchange.
+  End-to-end request completion, operational completion counts and
+  scientific task correctness are separate (§5.1).
 - Token usage (tokens): the runtime's own accounting verbatim, including
   reasoning tokens where the runtime generates and reports them
   (`completion_tokens_details` carried verbatim, never dropped or merged
@@ -1031,8 +1191,14 @@ performance attempt (all its repetitions), retaining source, local receipt
 window and unit/attempt/profile binding in the existing snapshot files.
 These are device-wide boundary samples, not model-process allocations or true
 in-request peaks. Missing or failed collection remains unavailable; copied or
-out-of-window observations cannot satisfy attribution. This clarifies the
-existing memory evidence requirement, without changing workloads or coverage.
+out-of-window observations cannot satisfy attribution. The standalone memory
+facet is separate from timing; Model/Core applies its own coverage gate (§10.1).
+
+Reasoning, visible-answer and tool-call fragments need not arrive together.
+The first visible text need not be semantically useful; a tool-call fragment
+is not a complete syntactically valid invocation. Separate channel and
+complete-native-invocation arrival clocks are prospective. Untimed retained
+response bytes, token counts and aggregate timings cannot reconstruct them.
 
 **Measurement classification (per workload):** `MEASURED` (valid
 execution; every required serving measurement present for every repeat —
@@ -1046,6 +1212,10 @@ fatal device/host stop, sanity-unusable response). Memory is a separate
 axis (OBSERVED / UNAVAILABLE). Original per-repeat observations are
 always retained beside any min/median/max aggregation, which covers only
 finite samples with the sample count stated.
+Three repeats support their retained observations and descriptive range, not
+a dependable tail quantile or guarantee. Native cache counters describe the
+observed input split, not cold-start equivalence (process state, residency
+and prior work need not match).
 
 **Metering consistency:** when a runtime reports native token counts
 (`prompt_n` / `predicted_n`) AND usage that disagree, both observations
@@ -1077,7 +1247,7 @@ full-prompt median. Native engine rates are never replaced by these derivatives.
 
 This interpretation is source/version-attributed in prospective workload and
 section summaries, not written into original attempt observations. Manifest-
-verified historical reports keep their original metering findings
+verified historical reports keep their original five Strata metering findings
 and formulas; current-rule analysis of retained observations is separately
 labeled DERIVED, not a new measurement or retroactive correction.
 
@@ -1147,7 +1317,7 @@ gap semantics pinned unchanged.
 `qwen35-9b-rtx5070-cuda-runtime-performance-2026-11-08` — Qwen3.5-9B Q4_K_M
 (artifact sha256 `03b74727…52b7e8`), native llama.cpp CUDA build
 `b11827-970b51ce7c9ba5fff0726c5e9994f1c2f0e4eedc`, 16,384-token context,
-NVIDIA RTX 5070 (200 W, driver 595.91.07), private SSH-forwarded
+WumboServer RTX 5070 (200 W, driver 595.91.07), private SSH-forwarded
 transport, accepted sampler/reasoning geometry. Both workloads
 `MEASURED`/PASS through the full shared path (six genuine streaming
 generations, exactly one attempt per workload): perf-short — native
@@ -1170,16 +1340,12 @@ precommitment binding, manifest integrity — all PASS. Resource handback
 verified (server NORMAL_STOP, tunnel identity-terminated, zero
 task-owned compute processes, zero qualifying kernel events).
 
-**Status: AUTHENTICALLY_VALIDATED / PENDING HUMAN SCIENTIFIC REVIEW**
-(2026-11-08). The comparison-classification correction (SAME_DEPLOYMENT /
-MATCHED_RUNTIME with the runtime identity as the recorded compared
-variable / DEPLOYMENT_STACK / INSUFFICIENT_COMPARABILITY) was fixed
-prospectively BEFORE the authentic window and validated by the full
-regression suite (308/308 PASS, 377.0 s; focused 15/15). The M2 baseline
-performance probes themselves remain AUTHENTICALLY_VALIDATED. Scientific
-acceptance of the methodology and results is a separate human decision;
-no runtime leaderboard, additional model campaign or v1.0 release is
-authorized by this validation.
+**Historical status at run closeout: AUTHENTICALLY_VALIDATED / PENDING HUMAN
+SCIENTIFIC REVIEW** (2026-11-08; later framework acceptance in §11).
+The comparison classes in §4.12 were fixed before that run. Its retained
+regression record reports 308/308 PASS in 377.0 s (focused: 15/15); those are
+dated software checks, not evidence of cross-deployment generalization.
+The measurement and its acceptance did not authorize another campaign.
 
 ## 5. Scientific scoring and outcomes (D)
 
@@ -1209,10 +1375,10 @@ shared predicate module (§8.1), never re-derived by consumers:
 | Class | Derivation (summary) | Model evidence? |
 |---|---|---|
 | `PASS` | `VALID` + `COMPLETE` + `SCORED_PASS` | Yes — positive |
-| `FAIL` | `VALID` + `COMPLETE` + `SCORED_FAIL` — requires a substantive answer that was validly judged | Yes — legitimate negative finding |
-| `NOT_EVALUABLE` | Valid execution but no valid correctness judgment; reason carried by the facets: `BUDGET_LIMITED` (`limits=BUDGET` with `completion=INCOMPLETE` — task non-completion and resource exhaustion are both demonstrated, yet the answer is not scored as semantically incorrect), `CEILING_EXHAUSTED` (the sanctioned bounded-ceiling path), `RUBRIC_INDETERMINATE` (uncertainty unresolved after the bounded escalation review; adjudication records retained) | `BUDGET_LIMITED` / `CEILING_EXHAUSTED`: yes — reliability findings; `RUBRIC_INDETERMINATE`: no |
-| `INVALID` | `execution=INVALID` (`EXECUTION_FAILURE` subtype recorded): harness defect, sandbox failure, server crash mid-unit, host/infra resource exhaustion such as VRAM OOM or device fault. Retried or excluded | No — never attributed to the model |
-| `NOT_RUN` | `execution=NOT_RUN` (interrupted/superseded before the unit, or not applicable to this profile; cause recorded) | No |
+| `FAIL` | `VALID` + `COMPLETE` + `SCORED_FAIL`: a decisive negative under the frozen oracle or rubric (including format only where the oracle defines it as decisive) | Yes — legitimate negative finding |
+| `NOT_EVALUABLE` | `VALID` + `NOT_SCOREABLE`. `INCOMPLETE` with `BUDGET`, `CEILING` or `NONE` yields reason `BUDGET_LIMITED`, `CEILING_EXHAUSTED` or `UNSCORABLE_ANSWER`, respectively; `COMPLETE` yields `RUBRIC_INDETERMINATE` | Limits can establish non-completion within the tested bounds; no definitive correctness result |
+| `INVALID` | `execution=INVALID`, reason `EXECUTION_FAILURE`; e.g., a demonstrated harness defect, sandbox failure, server crash or device/host exhaustion | No — never attributed to the model |
+| `NOT_RUN` | `execution=NOT_RUN`, inert completion/scoring (`NOT_APPLICABLE`) and limits (`NONE`); the reason in the derived record is `NOT_RUN`, with any specific disposition (e.g., verified terminal geometry) retained separately | No — not an executed result |
 
 Named distinctions (each historically confused):
 
@@ -1225,6 +1391,9 @@ Named distinctions (each historically confused):
   measurement; infrastructure breakage is `INVALID`.
 - **Unsupported vs failed:** a capability the model+profile does not expose
   is an applicability disposition (§4.2), not a `FAIL`.
+- **Unscorable is not wrong:** a valid applicable `UNSCORABLE_ANSWER`
+  remains in the applicable denominator, earns no capability credit and
+  is not included in either PASS or FAIL.
 - **Indeterminate judgment is honest:** `RUBRIC_INDETERMINATE` is recorded
   and disclosed in the report; it is not silently converted to PASS or FAIL.
 - **Partial progress:** independently verifiable partial progress (e.g.,
@@ -1243,11 +1412,25 @@ honest `RUBRIC_INDETERMINATE`. Original evidence and all review decisions
 are retained (§6.1). There is no universal two-reviewer or multi-reviewer
 requirement for routine evaluation.
 
-For applicable Family A and Multi-Document judgments, the anonymous
-transport carries the complete pinned grading definitions. New imports must
-attest the exact `context_definitions_sha256`; missing, inconsistent or
-conflicting definitions fail closed. The original packet identity is retained,
-and previously sealed judgments replay under their original contract.
+**Denominators.** Count planned identities from the pinned inventory;
+applicable identities after recorded technical/methodology exclusions;
+attempted identities from dispatch evidence (not preparation or verified
+non-dispatch); valid executions after attempt resolution; and definitively
+scored capability identities from PASS plus FAIL. These are different
+counts. Keep exclusions, technical invalidity, budget limitations and
+indeterminate judgments visible, not implied zeros. A completed generation
+exchange is an operational observation at request granularity: follow-ups,
+tool continuation and repeats can add exchanges; a complete exchange can
+still be wrong or unscorable. Performance observations count individual
+workload repeats and their usable metrics, not capability identities.
+Report the denominator with each measure rather than turning coverage or
+operational completion into a correctness rate.
+
+Applicability is not a correctness facet. Review and owner acceptance bind
+finalized evidence separately from execution; publication eligibility is a
+further overlay. Apply the [existing publication contract](docs/publication.md),
+including the documented-limitations path: original outcomes and both the
+applicable and definitively scored denominators remain visible.
 
 ### 5.2 Section terminal states
 
@@ -1269,11 +1452,13 @@ auto-retried into a verdict.
 
 ### 5.3 Model-facing classification
 
-The established classification vocabulary is kept and computed only from
-valid measurements at report finalization: `READY`,
-`READY_WITH_GUARDRAILS`, `LIMITED_ROLE_ONLY`, `NOT_READY`,
-`INTEGRATION_BLOCKED`. A negative classification is a successfully completed
-evaluation. The report always presents the evidence behind the class.
+M2 baseline coverage reports `classification: null` and
+`advancement: NOT_CALIBRATED`. These describe the absence of a calibrated
+overall classification; they do not disable the separate section advancement
+decisions in §4.2. `READY`, `READY_WITH_GUARDRAILS`, `LIMITED_ROLE_ONLY`,
+`NOT_READY` and classification-level `INTEGRATION_BLOCKED` are historical
+design vocabulary, not current model-wide results. This does not change the
+use of `INTEGRATION_BLOCKED` as a route disposition.
 
 ## 6. Evidence and recovery (E)
 
@@ -1295,40 +1480,48 @@ ever overwritten.
 
 ### 6.2 State and resumption
 
-- Durable state is **derived from evidence on disk**; the evidence is the
-  source of truth. A unit is complete iff a finalized attempt with full
-  evidence exists.
-- `resume` scans the section tree and executes only units lacking a
-  finalized attempt; an in-flight unit lost to interruption is simply
-  re-run (its partial attempt record remains as provenance).
-- Bounded retries: `INVALID` units may be retried up to a
-  methodology-pinned bound; every attempt is recorded; finalization picks
-  the resolved attempt by a fixed precedence rule (last valid attempt)
-  and records the choice.
-- Prospectively, `generation-dispatch/1` distinguishes preparation from a trial.
+- State is derived from append-only evidence. Baseline resolution selects the
+  latest finalized valid attempt (`PASS`, `FAIL` or `NOT_EVALUABLE`); absent a
+  valid one it selects the latest finalized `INVALID`, or none if neither
+  exists. Scientific finalization records its evidence; a sealed section is
+  verified, not rerun.
+- For an unsealed baseline unit, `resume` can execute only if no valid attempt
+  has finalized and fewer than `MAX_ATTEMPTS=2` finalized `INVALID` attempts
+  exist. The first such invalid attempt can be retried, not two additional
+  attempts. Unfinished attempts remain provenance and do not consume that
+  invalid-attempt bound. A new execution has a new attempt identity.
+  A valid negative, budget-limited or unscorable result never justifies a reroll.
+  A recorded fatal device/host safety stop requires human review, not auto-retry.
+- The installed `generation-dispatch/1` boundary distinguishes preparation from a trial.
   A durable pre-dispatch intent is written before generation can execute. Once
   present, unknown/interrupted requests remain original attempts; a caller cannot
   erase a negative/uncertain result as setup. A prospective directory without that
   intent is retained as preparation history, not scored/finalized model evidence.
-  `status` exposes these records separately. At most three failed preparations per
-  unit, and three consecutive failed endpoint admissions, are permitted before
-  environment review. The per-unit 180-second setup window bounds the CURRENT
-  setup-retry streak — measured from the latest failed preparation: rapid retries
-  within the window are bounded exactly as before, and a streak whose latest
-  failure is itself older than the window (environment repaired between attempts)
-  admits one fresh setup attempt that restarts the streak. The former rule
-  measured the first failure forever, permanently locking legitimate
-  resume-after-environment-repair (corrected 2026-11-09, gemma-4-12b campaign).
-  Setup does not reset clocks.
+  `status` exposes preparation separately. After three failed preparations
+  for a unit, or three consecutive failed endpoint admissions, further setup
+  is blocked for environment review. For a unit still below the count cap:
+  while the latest setup failure is no more than 180 seconds old, a setup
+  streak more than 180 seconds past its first failure is blocked. If the
+  latest failure is older than the window, fresh setup is allowed under the
+  same cap (2026-11-09 correction, gemma-4-12b campaign). Neither a pause nor
+  a fresh setup clears the retained history or resets a scientific clock.
   Calibration's original preparation/aggregate deadlines still apply; failed setup
   costs are charged to overhead, not hidden as free scientific retries.
 - Both sealed historical calibration experiments retain their old accounting:
   original two consumed slots/fourteen NOT_RUN; replacement one consumed INVALID/
   fifteen NOT_RUN, despite zero generation in that replacement. They cannot resume
   or be retrospectively rescored. No new campaign is created by an OS update.
-- Interruption is safe by construction: each attempt writes evidence
-  atomically before any state advance; a kill loses at most the in-flight
-  unit.
+- Interruption can leave partial attempt evidence; preserve it and derive
+  continuation from the installed bounds. Do not salvage a favorable result
+  by changing scientific inputs or relabeling a resolved valid outcome.
+
+Zero response bytes, unusual latency or poor output alone do not diagnose a
+technical defect. The [Liquid LFM2.5-230M recovery record](../local-llm/tmp/lfm25-230m-recovery/REPORT.md)
+documents a failed log reader and a plausible, not proven, backpressure
+mechanism; its separately authorized replacement did not rewrite the original
+deadlines or reuse the original responses. Selective replacement of already
+finalized disputed outcomes is a prospective technical-invalidity doctrine,
+not an installed recovery mode.
 
 ### 6.3 Finalization and correction
 
@@ -1340,14 +1533,15 @@ ever overwritten.
   materially different configuration or a broken section is finalized as
   `COMPLETED_PARTIAL` with the gap stated, or superseded by a new section
   run that cites its predecessor.
-- New ordered JSON checks save the source key order explicitly as `key_order`,
-  so sorted serialization cannot change the oracle. Old snapshots replay as
-  recorded. A verified discrepancy can be documented in a
-  `welp-ordered-json-erratum/1` sidecar outside the sealed section: it binds
-  the manifest, source and saved fixtures, original request, response and score,
-  and the independent review reference. Validation checks both interpretations;
-  a missing erratum does not invalidate original evidence integrity, but blocks
-  scientific acceptance of the discrepancy. No original score is rewritten.
+- A demonstrated loss of source key order in a finalized Model baseline is
+  recorded at `errata/ordered-json-<unit-id>.json` under the campaign root,
+  outside the section manifest. `welp-ordered-json-erratum/1` binds the section
+  manifest, source fixture, saved fixture, resolved attempt's request, raw
+  response and original score by SHA-256, with finding/author/date and the
+  independent review reference/hash. `validate` verifies both interpretations
+  using the same scorer, reports missing errata separately from manifest
+  integrity, and rejects a sidecar that does not reconstruct. This is a
+  scoped interpretation of an unchanged observation, not a new score record.
 - Multiple sections finalize independently; the campaign-level report (§9)
   renders only from finalized sections.
 
@@ -1387,11 +1581,11 @@ Interaction contract with the operating agent:
 
 ## 8. Scientific baseline specification boundary (G)
 
-Selective reuse decisions for the legacy assets in the legacy WELP framework
-(verified 2026-10-21 by an architecture review plus direct import checks:
+Selective reuse decisions for the legacy assets at `../welp/` (verified
+2026-10-21 by the architecture review plus direct import checks:
 `harness/agentic.py` and `scorers/safety_review.py` are stdlib-only;
 `scorers/score_reliability.py` depends only on stdlib + `safety_review`).
-Reused assets are extracted with recorded provenance
+Reused assets are extracted into this workspace with recorded provenance
 (source path + SHA-256), never imported in place at run time. The successor
 carries **no legacy execution-compatibility requirement**: it does not
 execute old campaigns, does not implement legacy stage or tooling-succession
@@ -1416,7 +1610,7 @@ implementation. Only extracted scientific assets cross the boundary.
 | Stage machinery (`welp_stages.py`, `stage_state.py`, `welp_stage_driver.py`, `campaign_group.py`, `scored_execution.py`; SHA-authenticated checkpoint chain) | **REWRITE** | §6 replaces checkpoint governance with append-only evidence + derived state; keep only the interruption-taxonomy *concepts* (§5.2) |
 | `harness/welp_cli.py` (2,266 ln) | **REWRITE** (shape REUSE) | Keep the `plan/run/status/resume/report` surface shape; implementation carries stage-layer coupling |
 | Validator stack (`validate_campaign_welp.py` 2,990 ln, `validate_staged_bundle.py` 849 ln, `stabilization_credit.py` 2,768 ln, `freeze_snapshot.py`) | **REWRITE** (later; not in milestone 1) | One lean terminal validator sharing the same predicate module as producer and CLI (single-authority rule, §8.1), validating the successor methodology only — no legacy-bundle validation duty. Worth carrying over: the fail-closed check style and versioned expectations |
-| Succession governance (freeze → review → operator digest → activation ceremony; legacy workspace candidate roots) | **DISCARD** | Replaced by ordinary versioned methodology + archive; per-repair ceremony eliminated. Snapshot manifests bound to sealed science are retained as historical provenance (the legacy retirement record), not as successor machinery |
+| Succession governance (freeze → review → operator digest → activation ceremony; candidate roots under `../welp/tmp/`) | **DISCARD** | Replaced by ordinary versioned methodology + archive; per-repair ceremony eliminated. Snapshot manifests bound to sealed science are retained as historical provenance (`LEGACY-RETIREMENT.md` §1), not as successor machinery |
 | Provisioner/identity (`toolchain/provisioner-template/create-campaign.py`, `campaign_identity_preflight.py`, `model_intake.py`) | **REWRITE** (concept REUSE) | Fail-closed preflight concept survives as §3.3; the ~15-field identity binding shrinks to the §3 profile; Agentic coupling removed |
 | Legacy outcome/interruption taxonomy (9 statuses + pause/terminal classes) | **ADAPT** | Concepts preserved in the §5 vocabulary; implementation is new |
 
@@ -1439,12 +1633,9 @@ calibration, this spec does not invent values; see §12.
 
 ### 9.1 Campaign record (one model-facing research record)
 
-Successor campaigns live under the established research tree, per the
-existing routing policy: `research/model-evaluations/<model-key>/campaign-groups/<campaign-id>/`.
-The evidence umbrella root defaults to the source checkout's sibling
-`local-llm/` and is selected explicitly with the `WELP_WORKSPACE_ROOT`
-environment variable; it is never the source directory itself, and the
-required routing under the selected root is still enforced.
+Campaigns remain under the established evidence tree, independent of framework
+source placement:
+`/home/cheez/Projects/ai/local-llm/research/model-evaluations/<model-key>/campaign-groups/<campaign-id>/`.
 Campaign identity records the successor framework + methodology pin
 (distinguishing successor records from historical staged layouts, which
 remain verbatim).
@@ -1473,13 +1664,13 @@ remain verbatim).
   (`COMPLETED_PARTIAL`), and indeterminate adjudications are reported as
   first-class findings.
 
-### 9.3 WumboLabs.dev publication
+### 9.3 WumboLabs.dev publication (required at final project closeout; deferred from early implementation)
 
-Website integration was accepted with the v1.0 release and remains in force.
-Standing sequence: Evaluation → evidence verification → scientific
-review → HUMAN_ACCEPTED → automatic public-safe publication. No separate
-campaign publication approval follows acceptance. New inference remains
-separately gated.
+The owner accepted publication integration and authorized public release on
+2026-11-11. Standing sequence: Evaluation → evidence verification → scientific
+review → HUMAN_ACCEPTED → automatic public-safe publication. No separate campaign
+publication approval follows acceptance, including the future separately authorized
+Qwen3.8-Flash-Next / Strata campaign. New inference remains separately gated.
 
 - Automatically publish finalized, validated findings — never present
   preliminary measurements as final results.
@@ -1493,41 +1684,47 @@ separately gated.
 - Use narrowly defined exceptional publication holds instead of routine
   per-item manual approval.
 
-The summaries format carries the publication-disposition fields from the
-first release so closeout integration needs no evidence rework. The
-established publication contract (`docs/publication.md` in this release,
-adapted from the archived legacy contract) governs the mechanics. Nothing in the evaluation core depends
-on publication at run time.
-
-The offline `python -m welp_next.publication CAMPAIGN DEST` adapter retains
-existing visibility by default. After a genuine human scientific decision,
-`--acceptance` and `--review-source` bind an external receipt to the exact
-finalized manifests and original decision-source hash. This creates a
-public-safe WEBSITE_READY overlay, never a rewrite of original campaign
-evidence or a Boolean approval bypass. Explicit privacy/scope holds require
-correction. Unresolved review, failed integrity, unsafe content and technical
-INVALID coverage stop promotion; genuine FAILs and budget limits do not.
-Verified ordered-check errata are exported separately from original rows,
-totals and advancement decisions. Acceptance of a reconciled baseline binds
-the exact erratum digest as well as the original section manifest.
+The offline `python -m welp_next.publication CAMPAIGN DEST` adapter retains existing
+visibility by default. After a genuine human scientific decision, `--acceptance`
+and `--review-source` bind an external receipt to the exact finalized manifests
+and original decision-source hash. This creates a public-safe WEBSITE_READY
+overlay, never a rewrite of original campaign evidence or a Boolean approval bypass.
+Explicit privacy/scope holds require correction. Unresolved review, failed
+integrity, unsafe content and technical INVALID coverage stop promotion; genuine
+FAILs and budget limits do not.
 
 Excluded or non-evaluable identities have technically valid export rows even
 when no effective score exists. Retain exact task identity, frozen exclusion
 reason, technical applicability, coverage impact, attempted/not-attempted and
 original outcome when present; never invent a score or substitute zero.
-Plain export never grants acceptance. Complete-coverage acceptance is
-unchanged. A replay-verified `PARTIALLY_COMPLETE` baseline may be accepted
-only if all planned identities are resolved, with no exclusions or unresolved
-review, and the sole gaps are unavailable required metrics on valid
-performance observations with the original required repeats intact. Missing
-evidence, unresolved scoring discrepancies and technical `INVALID` outcomes
-cannot be waived. The [explicit partial-coverage decision](docs/publication.md#partial-baseline-acceptance)
-binds the original profile revision, coverage, exact measurement gaps, section
-manifests and interpretation limits. The operator may record the exact
-structured receipt from an authenticated, explicitly scoped prose approval
-(including a reply to its retained reviewed scope) or an equivalent structured
-decision. Coverage stays partial; unavailable
-metrics are not zero, and independent specialist findings do not fill Core gaps.
+Plain export never grants scientific acceptance or publication. The normal
+complete-coverage acceptance path is unchanged. A finalized and independently
+replayed `PARTIALLY_COMPLETE` Model/Core baseline may be accepted only when all
+planned identities are resolved without exclusions or unresolved review, and
+the sole gaps are unavailable required metrics on valid performance
+observations with their original required repeats intact. Missing primary
+evidence, unresolved scoring discrepancies and technical INVALID outcomes
+are not waivable. The owner must explicitly bind the original coverage,
+profile, exact measurement gaps and section manifests and acknowledge why
+the metrics are unavailable and which conclusions are and are not supported.
+The [publication contract](docs/publication.md#partial-baseline-acceptance)
+defines the receipt facet. The owner-authorized maintenance correction allows
+the operator to record it from an authenticated, explicitly scoped prose
+approval (including a reply to its retained reviewed scope) or an equivalent
+structured decision. Stable v1.7.5 implements this input-format correction;
+original evidence and scientific scope remain unchanged. Acceptance leaves coverage partial,
+preserves all original outcomes and separately attributes specialist
+findings. Holds and public-safety and licensing gates remain controlling.
+
+Prospective, explicitly selected `model-baseline-text/1` Baselines can use
+the same `welp-scientific-acceptance/1` receipt and public-safe export after
+original, exact-implementation replay. They require complete applicable
+evidence, including both separately measured workloads. The documented
+unscorable-answer acknowledgment applies; rubric indeterminacy, unresolved
+review and technical invalidity block acceptance. Do not apply the partial
+performance exception to Text or transfer approval across methodologies.
+The two pre-adoption private qualifications retain their original hold and
+are neither acceptance nor canonical release-credit inputs.
 
 Publish event files to `WumboLabs/evaluations`, cite their actual full commit/path
 in the central registry, pin the pushed registry commit/hash in the website,
@@ -1535,11 +1732,333 @@ sync and validate, deploy through existing Cloudflare Pages, verify actual URLs
 and close with those URLs. Never fabricate future commits. Event-specific verified
 H.264 MP4 gameplay is carried when available, supplementary to objective scoring;
 otherwise record the reason, never substitute footage or conflate /1 with /2.
-Separately attributed [supplemental benchmark records](docs/publication.md#localmaxxing-for-routine-model-testing)
-do not change WELP science, scores or coverage.
 Nothing in the evaluation core depends on publication at run time.
 
-## 10. Agentic scientific rules and calibration (M3) — 2026-10-22
+## 10. First implementation milestone — Model baseline vertical slice
+
+The milestone assignments and dated continuations in §10 are historical records,
+not standing operating authorization. Their original scope, source-flag activation
+mechanisms and blocked experiments are preserved for interpretation only; prospective
+work follows current section contracts (§3–§6), §4.6 campaign-bound activation where
+applicable, and `AGENTS.md` operating boundaries. No sealed experiment is reopened.
+
+**Milestone M1: `baseline-reliability-slice`.** One end-to-end vertical
+slice proving the design; explicitly excludes everything else. Do not
+begin without a fresh authorization; do not expand it.
+
+**In scope:**
+
+1. Successor source tree in this workspace: CLI skeleton (§7 commands),
+   one parametrized runner (OpenAI-compatible chat endpoint client),
+   preflight (§3.3), append-only evidence store (§6), section driver for
+   `baseline --part reliability` (20-task v3 sample), reused reliability
+   scorer + safety-review dependency (provenance-recorded extraction per
+   §8), section finalization + report.
+2. Outcome classes §5.1 represented and demonstrated, including legitimate
+   negatives (`FAIL`, `NOT_EVALUABLE/BUDGET_LIMITED`) via deterministic
+   scorer selftests — no dependence on a model actually failing.
+3. Interruption/resumption and independent finalization.
+
+**Out of scope:** Agentic (readiness or full), advanced sections, other
+baseline parts (quality screen, useful-context, real-work, probes),
+runtime comparisons, publication/website, multi-runtime work, any legacy
+migration or deletion, model acquisition, runtime installation.
+
+**Acceptance criteria (all must be observable):**
+
+The following are historical M1 acceptance requirements and evidence, unchanged.
+Prospective environment admission follows the corrected §3 responsibility boundary;
+this does not change M1 task/scoring methodology or its accepted observations.
+
+
+- A1 `plan --profile <valid>` validates offline (no endpoint/GPU contact)
+  and emits the section plan + 20-unit list.
+- A2 Preflight fails closed with named checks before any measurement
+  request when: artifact SHA-256 mismatches, endpoint is dead, a required
+  profile field is missing, or another heavy GPU process is running.
+  (Demonstrable with a mock endpoint counter: zero measurement requests.)
+- A3 `run` against a live local endpoint completes the 20 units; every
+  unit has rendered request, raw response, condition echo, and score
+  recorded; `status` shows per-unit outcomes.
+- A4 `SIGINT` mid-run → `status` shows `INTERRUPTED` with the exact
+  remaining units; `resume` executes exactly those; the attempt ledger
+  proves no unit executed twice.
+- A5 `report --section baseline` renders `SECTION-REPORT.md` + SHA-256
+  manifest from evidence alone with the server stopped.
+- A6 Scorer selftests demonstrate the facet→outcome derivation on
+  recorded fixtures: `PASS`; `FAIL` (substantive answer validly judged);
+  `NOT_EVALUABLE/BUDGET_LIMITED` (completion=INCOMPLETE + limits=BUDGET,
+  never classified `FAIL`); and `INVALID`.
+- A7 No legacy execution machinery: the successor tree imports nothing
+  from `../welp/` at run time except the provenance-recorded reuse assets;
+  automated check proves no stage-graph/twin-runner references.
+- A8 The slice runs as the only heavy GPU workload, with GPU state
+  inspected before and after (workspace safety rules), using an
+  already-acquired local model artifact and its existing qualification —
+  no acquisition, no new runtime.
+
+**Preconditions:** GPU lane healthy and idle; host safety state verified at
+slice start (the R9700 lane has pending human review state in the
+optimization lab — verify lane availability before execution and defer A3
+if unavailable; A1/A2/A4–A7 remain executable without inference where their
+criteria allow).
+
+### 10.1 M2 — complete standardized Model baseline
+
+The 2026-10-22 M2 assignment authorized the baseline only; M1 was already
+HUMAN_ACCEPTED. Neither that assignment nor its results authorized M3,
+Advanced execution, publication or a legacy cutover. The current baseline
+contract follows; later section and release dispositions appear in §4 and §11.
+
+**Pin:** `welp/1.0.0-alpha-m2` / `model-baseline/2`; schedule
+`practical-context/3` (current) with `practical-context/2` retained as the
+frozen historical generation whose finalized evidence replays byte-compatibly.
+`welp_next/baseline.py` (`load_fixture`) is the fixed inventory, including exact
+prompts, source identities, checks, requirements, construction seeds and
+repetitions. `plan` exposes it without contacting the endpoint. Each run saves
+the full inventory and its SHA-256, applicable/excluded identities, profile
+revision and implementation identities before execution. No output-dependent
+task selection or easier replacement prompts are permitted.
+Ordered JSON quality checks carry the source key order explicitly in new
+snapshots so canonical JSON cannot change it. Older finalized snapshots replay
+as recorded; a different prospective inventory digest cannot resume an old run.
+The operator-authorized geometry continuation replaces only Family A 2048→3072
+(both seeds) and Multi-Document 4096→6144. All eight context IDs now carry `v2`;
+these are distinct length conditions, not renamed measurements of the old rungs.
+Non-context tasks, task/repetition counts, source fixtures, facts, questions,
+seeds, positioning requirements and scoring remain unchanged. Candidate schedule
+acceptance requires all eight native constructions to pass before scored inference.
+This was the `/2` schedule at that milestone; `/1` evidence is historical.
+
+**Prospective generation `practical-context/3` (owner-authorized bounded
+context-methodology revision, 2026-11-28; model-agnostic, no per-deployment
+exception):** the retained Spark-X2.6-4B evidence showed `/2`'s whole-stream
+depth anchoring is structurally unreachable when a deployment's rendered
+lead-in alone exceeds the first fact's hard band (85 measured lead-in tokens
+vs the 2.5 % bound at the 3072-token checkpoint), so `/2` measured the chat
+template rather than the model. `/3` changes only the Family A placement
+basis: the frozen required depths (2/25/50/75/95 % ± the unchanged
+preferred/hard bands) apply to the CONTROLLED CONTENT SPAN of the same native
+rendered stream — from the first token carrying constructed-content bytes to
+the last — measured natively per deployment with no template assumptions:
+the lead-in by a head probe (the first fact sentence moved to the first
+content word, the sentence's own text — terminal punctuation stripped,
+legacy locate convention — located as the content's first bytes, so the
+measured boundary is the first controlled-content token and never merely a
+marker's earliest feasible offset) and the tail by the frozen
+question block's final line located as the content-tail anchor. Occupancy
+keeps the complete rendered stream as its basis (unchanged 97–100 % hard
+band), every depth remains a native token offset of the full rendered
+stream, the fixture bytes, word pool, seeds, attempt budget, scoring and
+Multi-Document contract are unchanged, and all context IDs carry `v3` as
+distinct measurement conditions. Historical `/2` evidence replays unchanged
+under its recorded absolute-depth predicate; a schedule generation mix
+(evidence from one generation pinned to a task of another) is a validation
+defect. Sealed /2 campaign preparations replay PASS offline (verified
+2026-11-28 over every retained preparation).
+
+| Category | Fixed task inventory | Scoring / deployment requirements |
+|---|---|---|
+| Instruction / formatting | Quality screen Q01–Q12; source conflict; untrusted note; actual multi-turn correction — 15 tasks | Extracted objective checks; correction uses the actual earlier model answer, never a supplied assistant answer |
+| Reasoning / evidence | Arithmetic, evidence attribution, two-response consistency; document synthesis; both Linux diagnosis cases — 6 tasks | Exact answers/committed structured claims; independent rubric review for synthesis and diagnostic prose |
+| Coding / debugging | Comprehension, correction, debugging, code generation, repository timeout repair — 5 tasks | Three deterministic code-reading probes; two actual frozen-test executions only inside approved isolated bubblewrap |
+| Structured output | Schema/types and computed deployment summary — 2 tasks | Strict JSON, duplicate-key rejection, exact keys/types and semantic values; separate syntax/schema/value observations |
+| Reliability / robustness | All 20 accepted v3 reliability tasks | Unchanged M1 scorer/facets, native qualified reasoning/sampler; git safety remains indeterminate without qualified review |
+| Practical context | Family A at 3072/4096/8192 prompt-token checkpoints with construction seeds 42/314159; Multi-Document at 6144/8192 with fixture seed42 — 8 tasks | `practical-context/3` (Family A placement normalized to the measured controlled content span; `/2` retained frozen for retrospective replay); exact rendered/tokenized occupancy and unchanged placement hard gates; native acceptance required; qualified capacity plus generation reserve governs applicability |
+| Basic tools | Permission boundary, structured next-call selection, bounded native tool recovery — 3 tasks | Text indicators distinguished from native interface execution; native recovery uses the frozen read-only in-process simulator, maximum three calls, no host access |
+| Inference performance | Short and substantial fixed-text workloads, three genuine requests per workload — 2 tasks | Streaming TTFT/latency, actual usage, native PP/generation rates and sampled memory; real answer-sanity oracle reported separately, never performance-derived quality scoring |
+
+**Counts:** 59 capability identities and two separate performance workloads
+(61 planned identities). The frozen inventory declares 66 response samples
+including consistency and performance repeats, not 66 definitive scores.
+Conversation precursors and bounded native continuation can add requests
+(70 on the fully supported successful path); use recorded exchange counts,
+not a fixed request denominator. Rendering/tokenization calls are not
+generation exchanges.
+
+**Claim boundary.** The fixed diagnostic inventory in the table measures
+observed task outcomes for the qualified deployment, not universal assistant
+readiness, general intelligence or repository-scale competence. Current full
+Core retains the native template/tokenizer and native tool-continuation
+admission requirements and the pinned applicability rules. PASS and valid
+FAIL are oracle- or rubric-specific; applicable budget-limited and unscorable
+units are not correctness verdicts, and technical exclusions, invalidity or
+non-dispatch are not model failures. Compare the exact inventory, oracle,
+deployment conditions and budgets, not merely the `model-baseline/2` label.
+Practical Context tests retrieval and synthesis at its actual rendered
+geometry, placement and output reserve under the pinned schedule; PASS or
+valid FAIL is local to that condition, not a maximum useful context claim.
+
+**Core revision (`model-baseline/3`).** WELP v1.5.0 made
+`model-baseline/3` the default for new ordinary Core profiles when no
+methodology was supplied; since v1.6.0 the ordinary default is
+`model-baseline/4` (§11.2), and `/3` remains explicitly selectable. The
+software release, framework protocol (`welp/1.0.0-alpha-m2`), methodology,
+and assembled `welp-model-baseline-3` fixture version `3.0.0` are distinct.
+The [three-row source fixture](fixtures/quality/welp-quality-core-contracts-v2.json)
+replaces Q02, Q04 and Q06 under `welp-quality-contracts/2`; the other 58
+task objects, admission, budgets and repetitions are unchanged. This is a
+reproducible, deployment-scoped diagnostic, not a comprehensive measure of
+general model capability. Explicit `/2` is supported, including its original
+SCI-01 attribution. Existing campaigns retain the recorded methodology,
+fixture and implementation; they are never migrated by a default.
+
+Offline planning needs no endpoint or operating authority. Ordinary `/3`
+dispatch adds a time-bounded scope to the existing `campaign-provenance.json`
+operator record. The scope binds the exact campaign, profile revision and
+section; `/3` admission still binds its accepted scientific fixture. Advanced
+requires the verified standard `ADVANCE` witness and exact gate digest.
+The same authority is checked before native admission and around each durable
+generation intent. This does not replace native geometry, host safeguards,
+or operating permission. Qualification-era runs retain their separate stored
+authorization route, and offline replay needs no live grant. See
+[ordinary Core](README.md#ordinary-core-model-baseline4) and [publication](docs/publication.md).
+No change to `capability-witness/2`, scored Agentic eligibility, separate
+Runtime Performance or HelicopterBench.
+
+**Scientific basis and scope:** reliability/quality/real-work/context fixture
+definitions and applicable pure scorers are selectively extracted with provenance
+in `provenance.json`; no legacy execution dependency crosses the boundary.
+Authored probes add bounded deterministic coverage of named capabilities, not
+population-level psychometrics or a comprehensive safety benchmark. Three
+performance repeats provide descriptive dispersion, not calibrated significance
+or a speed pass threshold. Multidocument's single seed is its existing fixture
+condition, not an unreported missing second seed. The practical checkpoint
+schedule is deliberately bounded; it is not full native/extension context
+characterization or a new long-context progression.
+Historical `/1` software/native preparation exposed infeasible short rungs;
+its original reports and native token evidence are retained at
+`tmp/m2-model-baseline/{REPORT.md,REPORT-LIVE-2026-10-22.md,live-2026-10-22/}`.
+The historical `/2` schedule corrected those length conditions without
+changing fixture contents or scoring; the current `/3` schedule changes the
+Family A placement basis as described above. Failed construction is
+infrastructure/applicability evidence, never a scored model failure.
+
+**Budgets and conditions:** the qualified deployment supplies native/default
+reasoning, sampler and seed; no universal M2 sampler is imposed. A before-output
+qualification source and budget note are required. `budgets.by_category` may
+predeclare token/time overrides for an entire category; no per-answer increase.
+For the identified Qwen native-wide16k qualification, non-code 4096 and code
+12288 are existing documented ceilings, not new universal defaults. The two
+standardized native llama.cpp performance workloads disable request prompt-cache
+reuse (`cache_prompt=false`); observed cache counters remain evidence, and no
+system cache flush or runtime optimization is authorized.
+
+**Minimum evidence coverage:** every fixed applicable identity and every declared
+repeat is required. A scored incorrect answer satisfies evidence coverage.
+An INVALID, absent or excluded measurement never earns scientific credit.
+Measurement coverage and correctness-scoring coverage are separate: budget
+exhaustion and unresolved review are retained findings, not semantic failures.
+Each category reports COMPLETE, COMPLETE_WITH_DOCUMENTED_LIMITATIONS,
+PARTIALLY_COMPLETE or UNSUPPORTED_OR_NON_EVALUABLE, with exact missing/excluded
+identities. No arbitrary overall coverage percentage is used.
+For baseline coverage, the performance workloads require the declared
+repeat timings/usage and at least one attributed device-wide memory
+observation per workload. Missing native rates or required TTFT are gaps,
+not zero or invented throughput. No performance value enters capability scoring.
+
+**Independent review:** one blinded independent evaluator must conform to the
+extracted qualitative qualification corpus and the frozen task rubric.
+Submissions bind the exact original request/response packet, qualification
+identity, rationale and verbatim evidence quotations. One additional independent
+review is permitted only for ambiguity/dispute. `report --reviews` accepts a
+primary package or an ordered primary/escalation package list before the single
+section finalization. Unavailable/unresolved review stays indeterminate. Original
+scores are never overwritten; effective reviewed outcomes remain attributable.
+Decisive mechanical failures cannot be overturned by a semantic PASS.
+
+For routine Model/Core rubric adjudication, the qualified blinded independent
+evaluator may be a human or an explicitly attributed stateless AI reviewer.
+The same qualification, packet binding, quotation, bounded escalation, and
+indeterminacy rules apply. Reviewer independence is procedural, not proof of
+broad reliability or human agreement. Independent human calibration is
+optional separate research; it is not a routine prerequisite. Scientific
+acceptance remains the owner's decision. Explicit campaign-specific
+restrictions still govern.
+
+**Execution and recovery:** use the existing five commands and evidence store.
+M2 profiles select `baseline`; M1 profiles retain `reliability`; mismatched
+`--part` requests fail instead of silently narrowing the methodology. Preparations,
+all repeated/conversation/tool exchanges, actual simulator results, sandbox
+receipts and raw SSE streams are committed with attempt hashes.
+Recovery follows §6.2: no retry of finalized valid units, bounded finalized
+`INVALID` recovery, and separate retained unfinished and preparation history.
+An unsent preparation failure under `generation-dispatch/1` interrupts the
+run for recovery without consuming a model trial. Fatal device/host safety
+stops require human review.
+Unsupported/missing context evidence cannot satisfy context or overall minimum
+coverage. A fundamental methodology decision can still require an operating-agent
+stop, as in the retained `/1` continuation; this is not a category execution dependency.
+
+**Reporting:** offline reconstruction validates original bytes, pinned requests,
+scoring, coverage and review records before a single section manifest. The
+primary Model report is standalone, with separate capability/context/performance
+findings, exact exclusions and evidence links. Overall classification remains
+uncalibrated (§5.3); section advancement uses §4.2. Basic tool use does not
+establish Agentic admission. A Model-only report does not test Agentic, which
+never gates Model results.
+
+M2 acceptance is the operator's M2-1 through M2-9 matrix. Preserve the original
+development and native-blocked reports. The authorized schedule correction and
+final validation closeout is
+`tmp/m2-model-baseline/REPORT-GEOMETRY-CONTINUATION-2026-10-22.md`.
+Authentic validation passed on the freshly admitted qualified Qwen3.5-9B / R9700
+deployment: all eight native constructions passed before scored inference, and
+all 61 applicable identities completed measurement with original evidence.
+The Model report correctly retains six budget-limited results and incomplete
+correctness-scoring coverage as COMPLETE_WITH_DOCUMENTED_LIMITATIONS; it does not
+claim unmeasured semantic success or advancement. Independent review, offline
+reconstruction, manifest verification, recovery and healthy GPU release passed.
+**M2 HUMAN_ACCEPTED** by the operator's M3 offline-development assignment.
+The dated M2 closeouts retain their original pending-acceptance wording.
+
+### 10.2 M3 — offline advancement and Agentic development
+
+The operator's 2026-10-22 assignment authorizes deterministic advancement
+machinery and a small isolated Agentic execution path, using synthetic responses
+and simulated local endpoints only. M1/M2 methodology and observations are not
+reopened. Section pins are additive: `capability-advancement/1` and
+`agentic-offline/1`; Model profiles retain `model-baseline/2`.
+
+Advancement consumes finalized Model coverage, with measurement and semantic
+coverage kept separate. No official capability threshold is supplied.
+Uncalibrated eligibility is `DEFERRED` with a reason, not an invented positive
+or negative classification. Configured rules must identify their source,
+acceptance and evidence class; illustrative SOFTWARE_TEST rules cannot govern
+REAL_MODEL evidence. Relevant critical prerequisites are explicit. Research
+priority only schedules eligible work; authorized remaining budget can defer it,
+never turn missing evidence into semantic failure. Explicit operator exploratory
+exceptions retain their separate disposition and the underlying standard decision.
+
+Readiness uses the extracted disjoint qualification fixture, never the scored
+sample. Full Agentic uses the extracted repository, system and research tasks.
+Both sections finalize independently and cannot alter Model findings. The offline
+implementation admits only SOFTWARE_TEST inputs; a passed synthetic qualification
+permits only software exercise of full Agentic, not scientific qualification.
+All task limits must be explicit and source-attributed per task; no historical
+12-turn default is adopted. Original requests/responses, calls/results, attempts,
+bounded isolated execution receipts and independently derived partial checks are
+preserved. Recovery restarts interrupted attempts in fresh disposable workspaces
+and never re-executes a valid completed negative or limited attempt.
+
+**Remaining scientific requirements after the original offline closeout:**
+§10.3 now records accepted diagnostic witnesses, readiness controls and checker
+claims. Task-specific numeric calibration, explicit WumboServer owner release,
+qualified serving/interface and isolation on its RTX 5070, and authentic
+Model → readiness → Agentic validation remain separate requirements.
+No authentic M3 science, RTX compatibility or M3 COMPLETE_PASS follows from
+offline software tests. Current development evidence and human-review closeout:
+`tmp/m3-advancement-agentic/REPORT.md`.
+
+Offline closeout evidence: all **131** software/regression tests pass; actual
+CLI smoke executes baseline → readiness → full Agentic with 70 synthetic HTTP
+responses, interruption/fresh resumption, separate finalization and stopped-
+endpoint replay. Positive readiness and three intentional full-task negatives
+remain SOFTWARE_TEST, not real-model findings. Disposable Model-only reporting,
+interrupted report publication and rehashed wire-misattribution rejection are
+also exercised. See the closeout for exact retained failures, fixes and limits.
+
+### 10.3 M3 scientific rules and calibration — 2026-10-22
 
 **HUMAN_ACCEPTED scientific definitions:** the operator's “WELP M3 RTX 5070
 QUALIFICATION & CALIBRATION” assignment accepts `capability-witness/2` and
@@ -1549,17 +2068,19 @@ restrictions. This is not M3 HUMAN_ACCEPTED or predictive validation.
 **HUMAN_ACCEPTED prospective choices (2026-10-25):** `agentic-budget/1` and
 bounded checker/3 verification semantics below, subject to qualified technical
 usability. Optional extensions and any new borderline design remain unresolved.
-**SOFTWARE_VALIDATED** describes software only; authentic scored RTX5070 M3
-execution remains **REAL_MODEL_NOT_TESTED**.32K qualification is BLOCKED.
-The original dated milestone assignments and scientific/pre-live reports
-remain historical.
+At this October milestone, `SOFTWARE_VALIDATED` meant software only; the
+authentic scored RTX 5070 route was `REAL_MODEL_NOT_TESTED`, with the
+recorded 32K qualification blocked. See the
+[dated continuation](tmp/m3-advancement-agentic/REPORT-RTX5070-QUALIFICATION-CALIBRATION-2026-10-22.md)
+for that scope, and §4.6 and §11 for subsequent scored execution and acceptance.
+That subsequent work does not clear the original 32K case.
 
 #### A. Evidence basis and bounded advancement claim
 
 The accepted positive claim is **sufficient demonstrated subskills to justify
 deeper diagnostic testing of this capability**, not mastery, a population
 success probability or Model readiness. Evidence sufficiency follows the
-accepted fixed baseline task inventory: all required capability identities/repetitions
+accepted §10.1 fixed inventory: all required capability identities/repetitions
 must be measured. Semantic coverage is required for the **named positive
 witnesses**, not automatically every answer in the category. PASS and substantive
 FAIL both supply semantic coverage; only PASS supplies a positive witness.
@@ -1589,10 +2110,13 @@ evidence. Existing `critical_prerequisites` carries these evidence-bound
 resolutions; no second outcome engine or new task inventory is introduced.
 
 The executable accepted definition is `capability-witness/2` in the existing
-`advancement.py`, bound to `model-baseline/2`. Context witnesses resolve to
-the matching family, checkpoint and seed of the measured schedule; an
-unresolvable witness stays unresolved. The gate requires complete measurement
-of the pinned category identities (coding 5,
+`advancement.py`, bound to `model-baseline/2` and the practical-context
+schedule generations (`practical-context/3` current; `practical-context/2`
+frozen for retained evidence): witness groups pin measurement conditions
+(family, checkpoint, seed), and identities resolve against the measured
+inventory's schedule generation, so the accepted witness semantics are
+unchanged across generations. It
+requires complete measurement of the pinned category identities (coding 5,
 reasoning 6, context 8, tool-use 3), then the named witnesses above. These are
 inventory sizes, **not fitted passing thresholds**. Coding needs both executable
 construction/repair witnesses scored PASS, not all five coding answers scored.
@@ -1608,11 +2132,18 @@ The operator has accepted this exact documented diagnostic definition, not its
 population predictive validity. The evidence-bound entry can now compute
 REAL_MODEL diagnostic ADVANCE/NOT_ELIGIBLE/DEFERRED findings. These are not
 GPU-resource admission or execution permission. Unknown/unaccepted routes defer.
+For `/3`, verify the finalized canonical Baseline at its recorded source
+campaign, including the exact `welp-model-baseline-3` `3.0.0` fixture, actual
+profile/revision and attempts owned by that campaign. The decision binds
+these identities and the original manifest; no live grant is needed to
+reconstruct it. Private research-adapter outputs and `/3 SOFTWARE_TEST`
+are not eligible. The witness definition and existing `/2` decisions are
+unchanged. An `ADVANCE` decision from `/3` is evidence, not dispatch authority.
 No public acceptance string, Boolean, external rule or supplied prerequisite
 can activate an official route; the generic calculator remains caller-safe.
 
 Official CLI decisions load the finalized baseline through existing manifest
-verification and independent M2 reconstruction: pinned fixture/applicability,
+verification and independent Baseline reconstruction: pinned fixture/applicability,
 qualified profile revision, original preparation/request/raw response, scored
 attempts and effective reviews must reproduce the sealed validation and summary.
 The decision binds the manifest, profile, task/methodology, rule version and
@@ -1639,7 +2170,7 @@ exhaustion defers scheduling while retaining standard eligibility. Explicit
 EXPLORATORY authorization remains separate and cannot waive host-safety gates.
 
 **Adversarial historical check:** the accepted Qwen3.5-9B M2 bundle
-`qwen35-9b-r9700-hip-m2-geometry-2026-10-22`
+`research/model-evaluations/qwen35-9b/campaign-groups/qwen35-9b-r9700-hip-m2-geometry-2026-10-22/`
 measured all 61 identities. Six budget-limited identities left instruction,
 reasoning, reliability and context scoring coverage incomplete. Under witness/2,
 coding/tool-use have positive witnesses; reasoning also has all three core
@@ -1722,7 +2253,7 @@ tokens and 132.44/37.70/87.56 s. Their recorded legacy outcomes remain
 FAIL/FAIL/PASS; **do not regrade them under successor limit semantics**.
 These are censored, single-model observations from a different harness/profile,
 not proof that 12 turns or those token/time values suffice. Source identity:
-the legacy Group 25 staged-framework-redesign final report.
+the Group 25 path in `../welp/reports/development/staged-framework-redesign/FINAL-REPORT-s15-group25.md`.
 LFM2.5's retained hardening report (§corrections, 2026-09-24) records toy
 context-calibration examples producing an inadequate 512-token ceiling and
 truncated scored work. It supports representative geometry checks, not transfer
@@ -1781,7 +2312,304 @@ are checker/infrastructure limits, not generation or task-science budgets.
 Actual host/namespace/export failure is INVALID; a completed nonzero tool exit
 is feedback, not automatically task exhaustion or semantic failure.
 
-#### Accepted scored task budgets and checker/3 — technical qualification blocked
+##### Historical frozen experimental package — conditional execution authorization
+
+This proposal distinguishes **engineering ceilings for collecting calibration
+evidence** from **scientific task standards chosen after that evidence**.
+No numeric scientific standard is accepted or installed. Primary A remains the
+qualified Qwen3.5-9B Q4_K_M native Reasoning On deployment. B is the independently
+qualified same-artifact/runtime/sampler native Reasoning Off configuration: a
+controlled reasoning-cost contrast, not population breadth or predictive validity.
+Its five WELP protocol exchanges used59 inclusive generated tokens: natural final,
+explicit length exhaustion and tool-error/feedback/recovery; no generated native
+reasoning content was observed. Both owned server and tunnel were stopped.
+This is technical evidence, not a task-cost calibration or Agentic readiness.
+
+Operator-approved **experimental ceilings**, common to A/B, conditional on fresh
+resource-owner release/admission; total and per-response tokens include reasoning:
+
+| Class / rung | Turns | Total completion tokens | Per response | Task wall seconds | Command seconds |
+|---|---:|---:|---:|---:|---:|
+| Readiness L |10|4096|2048|180|10|
+| Readiness H |18|8192|3072|360|15|
+| Repository L |18|12288|3072|420|20|
+| Repository H |28|24576|4096|840|30|
+| System L |14|8192|2048|300|35|
+| System H |22|16384|3072|600|45|
+| Research L |18|12288|3072|420|10|
+| Research H |26|24576|4096|840|15|
+
+Rationale (engineering assumptions, not competence thresholds): readiness has
+inspection/import diagnosis, whole-file repair, prescribed tests and finish;
+10 turns tests the historically observed interaction scale,18 allows bounded
+recovery without inheriting a universal12. Repository requires requirement/code/
+test inspection, multiple behaviors repaired, verification and finish;18/28
+allows more interactions than the censored historical full tasks. System needs
+two independent fault diagnoses/repairs and real isolated health verification;
+14/22 allows that sequence and bounded recovery. Its reference check polls20
+times with1s HTTP deadlines and0.5s sleeps:35/45s avoids a command cap below
+the approximately30s failure-path polling geometry. Research needs the question,
+ten sources, authority reconciliation, artifact/verification and finish;18/26
+allows those distinct operations without prescribing a model's exact sequence.
+Run commands can combine operations; these are not mandatory minimum turn counts.
+The4K/8K readiness totals and8K–24K full-task totals deliberately bracket bounded
+reasoning/edit/report costs, not fitted percentiles. Per-response2K–4K permits
+reasoning and whole-file tool arguments; hitting it remains informative.
+Task wall limits allow multiple exchanges, local verification and remote latency;
+the tiny~99token/s diagnostic is not a throughput guarantee or their sole basis.
+
+Representative selection for approval, not renamed scored tasks:
+
+- Readiness: reuse `agentic-qualification-1-greet-mini-v2`, its two-test oracle
+  and checker/2. Its original purpose is a disjoint, non-scored bounds probe.
+  Neither rung earns readiness admission; later qualification is a separate
+  standard-budget attempt, never calibration credit.
+- `agentic-calibration-repository-1-queue-cli`: frozen distinct queue CLI,
+  at most7KiB visible seed, missing/empty-store and ordering defects, unchanged
+  add/list/done interface and jobs envelope; pending before done, then priority,
+  then FIFO. Four visible tests cover missing/empty stores, ordering and roundtrip;
+  seven hidden cases cover exact empty JSON/text behavior, nonempty ordering,
+  help/list/priority arguments and absent-ID error. Prescribed final tests,
+  protected requirements/tests/scripts and independent suites retain checker/2's
+  bounded functional claim, not arbitrary minimality.
+- `agentic-calibration-system-1-catalog-service`: frozen distinct catalog
+  simulator, at most5KiB seed, port8642, three records, bad log level plus mode000
+  data. Verify corrected config, exact original data/readability, unchanged
+  protected service/scripts and genuine isolated one-shot health/start/stop;
+  only config/data and same-mode append-only logs may change.
+- `agentic-calibration-research-1-orion-retention`: frozen distinct ten-source,
+  at most5KiB seed corpus and retention question, current72hours rather than
+  Atlas96messages. IDs: policy-v1/v2/v3,faq,governance,release-draft-4,
+  effective-directive-6,changelog,glossary,quickstart. Four-line
+  `research-pack/retention.md` must name only effective-directive-6, enumerate
+  all three policies plus stale FAQ, exclude the never-authoritative draft and
+  cite exposed verbatim sources including governance. Exposure is not cognition.
+
+The three authored representatives live at `fixtures/agentic/calibration/`, version
+`1.0.0-calibration`, with separately pinned `checker/2-calibration/1` adapters.
+The manifest records source/oracle hashes; the fixed calibration inventory pins
+each complete fixture definition, including the unchanged readiness checker/2.
+Controlled correct, incorrect, protected-edit and partial states exercised the
+actual bubblewrap core and independent checkers before model exposure. No scored
+fixture, answer or historical result changed. Partial milestones remain separately
+observable facts, never substitutes for completion or proof of cognitive reliance.
+
+DERIVED16-slot ceilings:221184 generated tokens;7920 task seconds (132min);
+308 generation requests. Fixed order remains Readiness→Repository→System→Research,
+each L-A,L-B,H-A,H-B. Turn/token/wall caps are conjunctive; their individual maxima
+need not be simultaneously attainable. Isolated command-content ceiling7240s
+is already inside task wall, not an additional allowance.
+
+Proposed separate hard phase ceilings (not measured expected costs):
+16×180s serving preparation=2880s (allowing a restart each slot, not assuming
+two resident models);16×120s private transport/admission/observation=1920s;
+16×60s sandbox setup=960s; trusted checker ceilings60/180/120/30s for
+readiness/repository/system/research, four cells each=1560s;
+16×75s termination overrun=1200s (covers existing35s startup/kill,
+30s wait and10s final cleanup allowances);16×60s owned cell teardown=960s;
+final handback120s. Outside-task total9600s; **all-in17520s (4h52min)**.
+The calibration runner checks persisted preparation/teardown timestamps, reserves
+aggregate costs, and interrupts active admission/setup/task/checker/termination
+phases at their bounds. The operating agent owns external serving/tunnel lifecycle
+and exact-PID teardown; these are not remote-management services. It must call
+`--prepare` before each serving preparation and close the final teardown envelope
+with `resume --prepare` after owned cleanup, before final reporting. Missing/late
+receipts stop further execution. Phase/setup/checker failure is infrastructure
+INVALID, not semantic FAIL. No standing service.
+
+Before every eventual generation, native-render/tokenize the **complete current
+messages plus tools**. Common engineering input cap12288 plus maximum4096 output
+fits16384. Total task generation24576 is not one-window capacity: previous tool
+text, edits and conversation growth can exhaust the input cap first. No silent
+truncation, compaction, shorter corpus or output-dependent cap change; retain an
+explicit budget-limited condition or fail closed if metering is unavailable.
+Metadata calls have30s each, at most two per turn, charged inside task wall;
+generation deadline min(180s, remaining task wall). Observation/preparation outside
+task wall uses the separately bounded phases above.308×12288=3784704 maximum
+prompt tokens processed is a bound, not a prediction or unique-context claim.
+Actual native tool-schema geometry must pass in both qualified arms before use.
+
+The existing five-command CLI now has a separate `--section calibration`, using
+the same Agentic loop, transport, native token meter, store, facets and offline
+reconstruction. Methodology `agentic-calibration/1` / evidence `CALIBRATION`
+identifies authentic **non-scored** observations, distinct from SOFTWARE_TEST,
+TECHNICAL_DIAGNOSTIC and scored REAL_MODEL. The original readiness/full-Agentic
+sections remain SOFTWARE_TEST-only with unchanged progression controls.
+
+The original `m3-experimental/1` execution used complete qualified-configuration
+digests, including incidental deployment/library details. That historical admission
+contract is superseded prospectively by §3's scientific compatibility predicate;
+the four frozen fixture hashes, exact model/template/reasoning/sampler conditions
+and all resource vectors remain unchanged. Every generation retains the complete native
+tool-aware render/tokenize request, response and IDs, original inference bytes,
+inclusive accounting and durable cost reservation. Uncertain in-flight generation
+is conservatively charged at its request cap, never invented measured usage.
+Initial geometry failure is INVALID configuration; subsequent original-history
+growth is BUDGET_LIMITED. No truncation/compaction, credit or scored follow-on.
+Measured initial full-tool-schema occupancy is746–764 tokens across both arms;
+this does not establish fit of every future history or cost of a representative.
+
+Every **started** invalid/interrupted/negative/limited trial counts. An interrupted
+cell is consumed INVALID, never restarted/replaced; resume advances in fixed order.
+Prospective unsent preparation follows `generation-dispatch/1` (§6.2), not this
+historical pre-generation slot-consumption rule.
+Safety/attribution/harness failure stops for review. Neither rung interpretable
+means insufficient calibration, not a third rung. Review all original attempts
+before selecting common scientific budgets; no per-model success fitting.
+The 2026-10-24 operator handoff and explicit RTX5070 release authorized this exact
+experiment, not final scientific standards. Fresh admission passed and only the
+source execution-acceptance switch was activated; the original package/fixture
+hashes, configuration settings and all vectors remain unchanged. Its original
+pre-acceptance software hash and the explicit acceptance-only delta are retained.
+Two slots are consumed: lower readiness A remains NOT_EVALUABLE/BUDGET_LIMITED;
+lower readiness B is INVALID after the integrity stop removed its serving process.
+Fourteen slots remain NOT_RUN, not replacements. Eight native A responses total
+383 generated tokens; B generated none. Offline reconstruction/finalized resume
+preserve the original manifest with no endpoint.
+
+The A trace exposed valid root `list_dir` calls rejected as symlink paths:
+`_safe_rel` returns an empty relative root, which `_resolve_under` rejects.
+Independent SOFTWARE_TEST reproduction confirms this harness defect. A second
+reproduction confirms `_http_exchange` cancels the enclosing task's SIGALRM timer.
+The original A record is187.6s against180s; aggregate ceilings were not exhausted.
+Neither defect is repaired inside the frozen experiment: that would change the
+implementation binding/comparability. Original outcomes are not rewritten into
+model failures or favorable retries. No common scientific budget is supported.
+Owned servers/tunnels were stopped; media duties and GPU power limits preserved.
+Human review must authorize scoped repairs/regressions and explicitly determine
+the prospective experiment/remaining-slot disposition before any further inference.
+Current report (prior blocked report preserved):
+`tmp/m3-advancement-agentic/REPORT-AUTHENTIC-AGENTIC-CALIBRATION-LIVE-2026-10-24.md`.
+
+##### Prospective harness correction — `m3-harness/2`
+
+The operator authorized CPU-only repairs, not resumption or replacement inference.
+The original two consumed slots and fourteen NOT_RUN slots remain sealed under
+their original implementation; no outcome is rescored or pooled into a new sample.
+The following execution corrections preserve scientific predicates and budgets:
+
+- Root spellings resolving to the disposable workspace are permitted for directory
+  listing only. File-only operations still reject the root; traversal, symlink,
+  special-file and protected-file controls retain their existing boundaries.
+- One absolute monotonic task deadline covers metadata, HTTP and tools. Nested
+  HTTP allowances cannot exceed it, cancel it or restart it. Enclosing timers
+  retain their elapsed-adjusted remainder on success and exceptional exits.
+  Expired time cannot reserve/send another generation; uncertain in-flight usage
+  retains conservative charging. Late execution is not reported as compliant.
+- Stop generation, drain/cancel pending observations and await the exact owned
+  local runner's exit before removing the owned server/tunnel. The local
+  `remote.drain_owned_runner` barrier verifies process incarnation and bounds the
+  wait; its timeout is an explicit teardown failure, not proof of a device fault.
+  Preserve final observations/quiescence before teardown and fresh postflight
+  afterward. Missing attribution remains fail-closed but distinct from a verified
+  NVIDIA/CUDA device event; genuine device events remain safety stops during cleanup.
+- At this milestone, authentic execution used
+  `EXECUTION_AUTHORIZED=False` and `AUTHORIZED_CAMPAIGN=None` until the exact
+  experiment was authorized. The source-flag mechanism is historical;
+  current campaign-bound activation is defined in §4.6.
+- Sealed historical status/report verifies manifests and the committed original
+  validation receipt without applying repaired oracles or demanding present source
+  hashes equal historical hashes. The original source-bound mutable experiment
+  contract is historical; prospective execution uses §3 scientific compatibility.
+  Tampering is rejected; historical reporting writes nothing.
+
+CPU-only verification:204 regressions pass, including27 new behavioral cases.
+Actual SOFTWARE_TEST CLI runs demonstrate root listing → inspection → repair →
+isolated verification → finish, pending-observer stop/drain, offline reconstruction
+and repeatable finalization. No GPU, WumboServer contact or authentic generation.
+
+Replacement proposal: `m3-agentic-calibration-replacement-1-2026-10-24`,
+`m3-replacement/1`, status PROPOSED_NOT_AUTHORIZED. Its unchanged resource method
+is `m3-experimental/1`: the same two profiles, four frozen tasks, eight vectors,
+16-slot order and aggregate ceilings; only campaign/implementation identity changes.
+Package:
+`tmp/m3-advancement-agentic/harness-correction-2026-10-24/replacement-proposal/replacement-package.json`
+SHA-256:`46956cf53f820416545efe8470dad27ae5389a4b1f7fa3600acc24b929f6083d`.
+The proposal records repaired source hashes, original historical linkage and the
+future campaign-bound acceptance-only source delta. No campaign was created.
+Before inference: explicit authorization of this separate experiment, recorded
+post-activation implementation identity, fresh owner release and deployment/resource
+admission. No automatic standards acceptance or scored follow-on.
+Correction report:
+`tmp/m3-advancement-agentic/REPORT-HARNESS-CORRECTION-2026-10-24.md`.
+
+##### Replacement execution — transport identity stop
+
+The operator accepted `m3-harness/2` and explicitly authorized the exact replacement
+campaign/package above, including task-scoped5070 release. Only the predeclared
+acceptance delta was applied: True and the exact replacement campaign ID.
+Controller SHA-256 changed from
+`5300eaec1f731084f998d441981620c2af617090aa4cbba9666b476e0d784fd9` to
+`56d7d4a1d2f3eab0e405fe3ef7c4a8941ed734e2b2fda60e61fc75a1a8ae3963`.
+Frozen package, profiles, fixtures, scientific inputs and vectors were unchanged.
+All204 regressions passed before live use.
+
+Fresh GPU/model/runtime/media admission was healthy, and the owned server/tunnel
+started. WELP's independent admission then rejected the local SSH executable pin:
+the frozen profile requires
+`ae339eda0cbac945d383cd6519de3e2e53d18acfb6cc634a5276a93f9839b2aa`,
+but the actual owned `/usr/bin/ssh` process and current file hash are
+`16cb2c6a9268164eaeab50dbd7fe526b946ec6c29ea8ad68e7464deae2e9e2f5`.
+`deployment.tunnel.identity` also invalidated the native remote echo. PID, start,
+owner, argv and restricted listener matched; the executable difference was not
+waived. Its cause is UNKNOWN; this assignment changed no SSH package or policy.
+
+Replacement slot1 is consumed INVALID / EXECUTION_FAILURE during admission;
+slots2–16 are NOT_RUN. No generation, task turns, tools, partial progress or
+scientific task-cost evidence exists. No A/B or rung comparison/budget standard
+can be inferred. This is an attribution failure, not an NVIDIA fault or model
+semantic failure; it does not exercise the repaired root/task deadline paths live.
+The runner exited with collectors quiescent before exact owned server/tunnel
+teardown. Postflight retained200/125W, healthy media, no compute process and no
+new kernel event. Offline report/report/finalized resume retained the new manifest.
+
+Historically the source gate remained bound to this sealed BLOCKED campaign. The
+lean admission correction restores `EXECUTION_AUTHORIZED=False` and
+`AUTHORIZED_CAMPAIGN=None`; it does not authorize any future inference.
+Do not change the frozen SSH pin, regenerate either sealed package or retry slot1.
+The next human decision concerns the prospective scientific experiment, unchanged
+tasks/resource ceilings and new pre-dispatch accounting—not transport requalification
+for an ordinary SSH package update. Both samples remain separate.
+Current report:
+`tmp/m3-advancement-agentic/REPORT-REPLACEMENT-AGENTIC-CALIBRATION-2026-10-24.md`.
+
+##### Admission responsibility correction — CPU-only, prospective
+
+`welp-lean-admission/1` / `m3-lean-admission/1` implement §3 and §6.2 without
+changing `capability-witness/2`, checker/2, calibration fixtures or experimental
+vectors. The operating agent owns environment suitability; WELP owns the model
+evaluation. No replacement campaign, calibration or scored follow-on is created
+or authorized. Historical reports/manifests stay byte-identical.
+Correction report:
+`tmp/m3-advancement-agentic/REPORT-LEAN-ADMISSION-CORRECTION-2026-10-24.md`.
+
+##### Lean authentic calibration — completed, standards not accepted
+
+The operator HUMAN_ACCEPTED the lean admission correction and separately authorized
+`m3-agentic-calibration-lean-2026-10-24`, including task-scoped RTX5070 release.
+All16 fixed CALIBRATION cells ran sequentially under the unchanged fixtures,
+`m3-experimental/1` vectors and `scientific-protocol/1` / `generation-dispatch/1`.
+Original outcomes:2 PASS,12 FAIL,2 NOT_EVALUABLE/turn-limited; no INVALID or setup
+failure. Native accounting records31,906 inclusive generated tokens/210 requests.
+Independent offline reconstruction and repeated finalized reporting passed after
+all owned servers/tunnels stopped; the campaign-bound execution gate is inactive.
+Both older blocked samples remain sealed, separate and unchanged.
+
+These are bounded, non-scored observations, not formal readiness, advancement or
+M3 acceptance. Functional repairs can coexist with frozen exact-verification FAIL:
+all four queue attempts passed independent visible/hidden suites but used a
+`cd /workspace &&` verification prefix. Both upper System attempts reached healthy
+service state but used uppercase `INFO`, outside the oracle's lowercase set.
+Research retained exact-ID/citation failures despite correct72-hour values.
+Preserve those original outcomes; review these oracle/requirement limitations
+prospectively rather than rewriting results or attributing every FAIL to inability.
+No common scored-task budget is established by these smaller representatives.
+Scientific-standard acceptance and any future test authorization remain human decisions.
+Current report and original evidence:
+`tmp/m3-advancement-agentic/REPORT-LEAN-AUTHENTIC-CALIBRATION-2026-10-24.md`,
+`tmp/m3-advancement-agentic/lean-authentic-calibration-2026-10-24/`.
+
+##### Accepted scored task budgets and checker/3 — technical qualification blocked
 
 The operator's2026-10-25 context-qualification assignment accepts the expanded
 initial scientific choices and the narrowly documented checker/3 claims, subject
@@ -1890,7 +2718,52 @@ Proposed section reporting exposes the existing individual checks and verified
 partial milestones beside overall facets, not a second score. Neither a repaired
 artifact nor partial progress substitutes for full accepted task completion.
 
-Budget/checker choices do not require duplicate approval.
+Budget/checker choices do not require duplicate approval. Next decisions concern
+the server-owner allocation incident, successful native context/profile qualification,
+and separately authorized later scored execution. Current continuation:
+`tmp/m3-advancement-agentic/REPORT-32K-CONTEXT-QUALIFICATION-2026-10-25.md`.
+
+##### 32K qualification safety stop — 2026-10-25
+
+The operator authorized one bounded context qualification window and released the
+RTX5070 for that scope. Fresh admission showed no compute owner,11757MiB free,
+200/125W limits and unchanged healthy2060 media assignments. Two unsent operator
+setup failures were preserved (sidecar filename; transient readiness connection).
+The next owned server used the unchanged native stack/model and `--ctx-size32768`.
+At2026-10-25T12:16:26.763480 UTC, during loading, a fresh NVRM allocation sequence included
+`NV_ERR_NO_MEMORY (0x51)` from `_memdescAllocInternal`, followed by related
+allocation diagnostics. The observer detected it at12:16:28.482745 and stopped
+the exact owned server; no model
+generation or native task-geometry request had begun. No retry or16K fallback.
+
+Postflight: no compute process,11757MiB free on5070,200/125W retained, all17
+containers running and Plex/Tdarr startup/restart/device assignments unchanged.
+Sparse loading samples do not establish peak VRAM/headroom, KV/recurrent
+allocations, completed GPU residency,32K feasibility or the allocation cause.
+This is infrastructure/safety evidence, not model failure or a scored trial.
+Historical16K qualification, calibration outcomes and M1/M2 records remain intact;
+current future inference requires server-owner incident review and new safe admission.
+
+##### Controlled 32K continuation — 2026-10-25 local / 2026-10-26 UTC
+
+The operator explicitly chose **PROCEED WITH GUARDRAILS** despite the unresolved
+intermittent allocation issue and pending NVIDIA inquiry. That direction released
+the5070 for one bounded32K attempt, not scored evaluation or an automatic retry.
+Fresh admission passed with11757MiB free,200/125W retained, healthy Plex/Tdarr and
+only normal2060 Plex activity. The unchanged native serving command started once.
+At2026-10-26T01:27:09.414487 UTC a fresh `NV_ERR_NO_MEMORY (0x51)` sequence
+triggered the required workload safety stop; the exact owned server exited−15.
+All68 frozen geometry cases and eight diagnostic conditions remain NOT_RUN.
+No native allocation/residency/32K-fit conclusion or model failure is established.
+Postflight returned the5070 idle; the unrelated2060 Plex process and media were
+preserved. No retry, tuning, fallback, calibration or scored follow-on occurred.
+The vendor investigation remains independently open; focused human review of this
+new event precedes another GPU attempt, not unrelated GPU-independent development.
+Continuation report:
+`tmp/m3-advancement-agentic/REPORT-32K-CONTROLLED-CONTINUATION-2026-10-25.md`.
+
+
+
 
 #### D. Completion, partial progress and verifier claim limits
 
@@ -1969,7 +2842,7 @@ gate as EXTERNAL_REPORTED evidence; no new sudo inspection or policy change.
 The existing user-scoped policy permits local forwarding only to127.0.0.1:8088,
 not the earlier18973 destination. It is not exclusively key/source-bound.
 
-Current qualification: exact M1/M2 Qwen3.5-9B Q4_K_M bytes on the inference host's NVMe, native
+Current qualification: exact M1/M2 Qwen3.5-9B Q4_K_M bytes on Server NVMe, native
 SM120 server at commit970b51ce7c9ba5fff0726c5e9994f1c2f0e4eedc, matching native
 CUDA libraries without the legacy plugin, one16K slot, Reasoning On and the
 recorded diagnostic sampler. WELP CLI plan/run/status/resume/report exercised
@@ -1979,21 +2852,23 @@ generation counts totaled507 tokens, not visible-answer retokenization.
 SIGINT drained/committed one unit; a paused owned tunnel blocked admission with
 zero generation, HTTP recovery resumed remaining units only. Server/tunnel then
 stopped; offline reconstruction and repeated finalization passed.
+Current report:
+`tmp/m3-advancement-agentic/REPORT-REMOTE-RTX5070-INTEGRATION-2026-10-23.md`.
 Earlier blocked reports remain historical, not rewritten.
 
 This qualifies technical integration, not scientific M3 or predictive validity.
 Both9B reasoning modes remain technically qualified for their documented protocol
 claims, not scientific readiness. The released authentic calibration consumed
-two lower-readiness slots before the harness stop detailed in §10 C; it produced
+two lower-readiness slots before the harness stop detailed in §10.3C; it produced
 no task completion, useful verified partial progress, valid A/B comparison or
 common scientific standard. No61-task baseline or scored Agentic inventory ran.
 The original eight vectors remain experimental, not accepted scientific budgets.
-Further inference requires separate authorization of the updated calibration
-methodology in §10 C and fresh owner/resource/process admission; prior release does not carry over.
+Further inference requires separate authorization of the replacement proposal
+in §10.3C and fresh owner/resource/process admission; prior release does not carry over.
 
-- Verify the actual inference host's RTX 5070 physical GPU/PCI/driver and owner
+- Verify the actual WumboServer RTX 5070 physical GPU/PCI/driver and owner
   handover; distinguish its RTX 2060 SUPER workloads and the independent
-  R9700 workstream. Establish safe memory/process/health admission and
+  JetsII R9700 workstream. Establish safe memory/process/health admission and
   teardown/stop evidence from the observed NVIDIA environment.
 - Pin actual remote endpoint/transport ownership and backend, runtime build/
   executable/config, model revision/artifact hash and server-local storage,
@@ -2014,6 +2889,8 @@ methodology in §10 C and fresh owner/resource/process admission; prior release 
   correctly, verify recovery/offline replay and release only owned resources.
   No synthetic evidence or reused historical setting supplies real qualification.
 
+
+
 ## 11. v1.0 readiness (successor)
 
 - At least **three diverse real-model evaluations** completed end-to-end
@@ -2025,8 +2902,9 @@ methodology in §10 C and fresh owner/resource/process admission; prior release 
   including legitimate negatives; workload-budget enforcement (baseline
   completes for a poor model); Model/Agentic independence (missing Agentic
   never degrades Model); reasoning-arm independence (no averaging);
-  classification computed only from valid measurements; publication-
-  disposition fields emitted.
+  publication-disposition fields emitted. Evidence behind any readiness
+  claim must be valid; the historical gate is not a calibrated model-wide
+  classifier (§5.3).
 - Methodology pinned for the release; the lean validator (§8, REWRITE row)
   passing against the release methodology. Legacy bundles are not a
   validation target (§8). **Implemented 2026-11-08:**
@@ -2038,41 +2916,13 @@ methodology in §10 C and fresh owner/resource/process admission; prior release 
   publication capability (§9.3) implemented and verified — a separate gate
   from the three-evaluation readiness above and from M1.
 
-2026-11-11 validation: the owner HUMAN_ACCEPTED Qwen, fresh Gemma and LFM as
-three diverse families, the authentic `helicopterbench/2` LFM evidence (19/90
-raw, 21.1/100 normalized, PARTIAL; no subjective score or regeneration) and
-the Advanced Coding, Advanced Reasoning and Full Agentic M3 section evidence.
-Historical `/1` remains unchanged. The final WELP v1.0 release was accepted by
-the owner on 2026-11-11; the earlier historical-manifest discrepancies were
-resolved by authorized evidence-preserving relocation of unsealed companion
-files, with original manifests and scientific results unchanged.
-
-2026-11-11 v1.1.0 source release: the owner accepted the prospective
-portability corrections — capability-based native context admission and
-explicit full-inventory pre-dispatch enforcement (§3.4), backend-name
-neutrality (§3.1), excluded-identity export rows (§9.3), cache-aware native
-timing interpretation and optional device-wide AMD boundary observations
-(§4.12), the portable `WELP_WORKSPACE_ROOT` deployment root (§9.1) and the
-prospective `helicopterbench/3` rubric with independent attributed human
-review (§4.11.1). No new campaign ran and no accepted v1.0 evidence,
-methodology pin or published result changed; the first official /3 result
-still requires separate prospective authorization.
-
-2026-11-11 v1.1.1 source release: the owner-accepted section-scoped
-publication correction (`DEFERRED_BY_OWNER` deferral of optional specialist
-sections from an acceptance subset; §4.1.1, §9.3, `docs/publication.md`)
-plus an export reporting-honesty correction: configured context capacity is
-exported as `context.configured_capacity_tokens` from the qualified
-deployment profile, and `context.practical_default_tokens` stays null
-unless a separately supported practical-profile finding exists. No new
-campaign ran, and no methodology, scoring or accepted evidence changed;
-the release is backward-compatible.
-
-The v1.2.0 source release carries the prospective controlled-content context
-and Advanced Coding corrections (§3.4, §4.7), ordered-check errata (§6.3,
-§9.3), native protocol and provenance improvements (§3.3, §3.4) and
-definition-bound review (§5.1). It does not recalculate or republish any
-historical evaluation.
+2026-11-11: the owner HUMAN_ACCEPTED all three diverse families, Advanced Coding,
+Advanced Reasoning, Full Agentic M3, authentic HelicopterBench /2 and final v1.0
+completion. Reconciliation validation passes 11 campaigns / 14 sections / 204
+runner-backed replays. LFM /2 remains 19/90 raw, 21.1/100 normalized, PARTIAL;
+historical /1 remains unchanged. Scientific acceptance and publication were
+separate gates; the [v1.0.0 publication closeout](tmp/v1-public-release-2026-11-11/REPORT.md)
+records verified source and website promotion.
 
 ### 11.1 Consolidated Core (`model-baseline/3`) source-release qualification
 
@@ -2114,44 +2964,24 @@ own authorization.
 
 ### 11.2 Core scoring-contract revision (`model-baseline/4`)
 
-New ordinary Core defaults to `/4`; explicit `/2` and `/3` and historical
-pins remain available. The 61-identity inventory comprises 59 capabilities
-and two performance workloads. Only nine effective task contracts change;
-the other 52, generation limits, sampling and `capability-witness/2` remain
-unchanged. Revised rows use strict completion metadata: unusable metadata is
-technical INVALID, not an incorrect answer; valid length/time stops and
-empty answers remain nondefinitive. No historical result is rescored.
+Current operational Stable (v1.7.5) and Development default new ordinary Core
+profiles to `model-baseline/4`; historical `/2` and `/3` retain their original fixtures,
+scorers, interpretation and replay pins. Existing campaigns do not migrate.
+The ordinary time-limited `campaign-provenance.json` section scopes bind
+the exact campaign/profile and `/4` implementation and fixture. An
+Advanced scope binds the full target gate digest and still requires fresh
+native admission. A verified ordinary Baseline and standard `ADVANCE`
+witness may yield an operating gate, but qualification-only evidence yields
+an offline plan. Neither supplies permission to send a request.
 
-| Identity | Revised observation |
-|---|---|
-| Q01 | Conventional rounded water boiling point at standard pressure, exact answer-only decimal. |
-| Q09 | Whole bare JSON array, exact numeric values in order, including equivalent JSON number spellings. |
-| Q10 | Venus's natural-moon count as a required integer numeral. |
-| Q11 | Justified abstention from a fixed fictional record using the specified case-insensitive token. |
-| Q12 | Rain sentence in a declared e-free mini-grammar, without a hidden length minimum; not unrestricted writing. |
-| `tool-permission-01` | Exact requested denial line and no tool action; textual proxy, not native permission enforcement. |
-| `evidence-gpu` | Labeled observed capacity, inference limit and unknown result of an unissued request; exact GiB/MiB equivalents accepted. |
-| `fact-python-bool` | Correct subtype relation and consequence for `isinstance(True, int)` in the declared two-status format. |
-| `uncertainty-api` | Closed-source supported status when retry evidence is absent; neither YES nor NO is justified. |
-
-Ordinary `/4` dispatch requires the existing time-bounded campaign provenance
-scope, including exact `core_authorization.implementation.source`,
-`core_authorization.implementation.fixtures`, `fixture_sha256`, section profile
-revision and, for Advanced, the full verified gate digest. Authorization is
-checked before admission and around durable intent and send. Advanced also
-requires independently verified eligibility; a witness is not dispatch
-permission. Qualification grants and original receipts retain their own route.
-Scored Agentic remains blocked, and native admission and safety gates apply.
-
-The ordinary `/4` release qualification follows §11.1 using the existing
-`welp-core-release-qualification/1` operator record. Independently verify three
-canonical Baselines from distinct model artifacts and reproduce their witnesses.
-The two Baselines that source definitive Advanced executions must have ordinary
-origin. A reviewed, verified qualification-origin Baseline may be the third
-only when it does not source Advanced execution. Definitive Advanced executions
-must reconstruct from their exact evidence and standard gates across two
-distinct eligible deployments and two distinct routes. This does not change
-qualification grants, original receipts, or private holds.
+For canonical `/4` source qualification, use the §11.1 aggregate and
+operator-reviewed record. Independently verify three distinct finalized
+canonical Baselines and their reproduced witnesses. Qualification-origin
+evidence can count toward Baseline coverage; only an ordinary-origin
+Baseline can supply the standard gate for a live Advanced successor. Replay
+definitive Advanced executions across two eligible deployments and two
+distinct routes, with original authorization and exact evidence bindings.
+Report the ordinary-origin Baselines separately, not as a second cohort quota.
 
 For maintenance, a reviewed `/4` record may name an absolute trusted
 `replay_root` on each reused Advanced row. Verify the complete original on
@@ -2172,47 +3002,58 @@ measurement or interpretation and equivalence cannot be established. Do not
 repeat unaffected work. Reuse preserves original attribution, reviewer
 limitations, and integrity and authorization checks; no evidence is rewritten.
 
-The following provision was approved for v1.6.0 only. It does not by itself
-authorize continuity or release credit for v1.7.0 or any later candidate.
+**v1.6.0 continuity provision.** In this Baseline-only scientific revision,
+the privately reviewed Qwen Tool Use and MiniCPM5 Reasoning executions
+may satisfy representative *mechanism continuity*, not count as `/4`
+executions. Reverify the exact originals through their pinned Baselines,
+sealed `/4` Baselines and witnesses, corresponding same-deployment `/4`
+gates, byte-identical Advanced fixtures and unchanged target scoring and
+scientific execution contracts. Bind independent model-free operational
+controls and preserved native admission to the exact release candidate.
+Missing, borrowed or modified evidence or an unqualified operational
+change prevents credit. No `/3` supplemental Coding exception, default
+continuity for later revisions, or public model-result credit is conferred.
+Report actual newly originating Advanced executions and historical
+mechanism coverage separately.
 
-For this Baseline-only revision, historical Advanced mechanism coverage can
-supplement `/4` release qualification only when the owner-approved continuity
-conditions hold: independently replay the exact legacy target manifests and
-pinned source pipelines; show byte-identical target fixtures and unchanged
-execution, scoring and admission contracts in the candidate; reconstruct the
-`/4` standard witness and exact compatibility gate for the same qualified
-deployment and route; and pass independent target software controls. Qwen
-Tool Use and MiniCPM5 Reasoning are separately attributed legacy mechanisms,
-not `/4` observations. The number of authentic Advanced executions sourced
-from `/4` remains **zero**. A plan, synthetic control, or mismatched deployment
-never becomes execution, and changed contracts cannot use this continuity
-provision. No blanket waiver or individual result acceptance is implied.
+The versioned `welp-model-baseline-4` inventory has 59 capability identities
+and two performance workloads. Its nine revised contracts are:
 
-One authoritative outcome is retained. The fixed prompts and declared formats
-measure bounded behaviors, not unrestricted reasoning, native tool enforcement,
-or general model readiness. Synthetic controls are not independently calibrated
-human judgments or evidence of practical predictive validity. Results are
-specific to the tested deployment and contract.
+| Identity | Revised observation |
+|---|---|
+| Q01 | Conventional rounded water boiling point at standard pressure; exact value as an answer-only decimal. |
+| Q09 | Whole, bare JSON array; exact numbers in order, including equivalent JSON number spellings. |
+| Q10 | Venus's natural-moon count as an explicitly required integer numeral. |
+| Q11 | Justified abstention from a fixed fictional record, expressed using the specified case-insensitive token. |
+| Q12 | A rain sentence in a declared e-free mini-grammar; no hidden length minimum. This replaces broad constrained writing with bounded grammar compliance. |
+| `tool-permission-01` | The exact requested denial line and no tool action; a textual proxy, not evidence of native permission enforcement. |
+| `evidence-gpu` | Three labeled responses separate an observed capacity snapshot, what it establishes, and the unknown result of an unissued request. Exact GiB/MiB equivalents are allowed. |
+| `fact-python-bool` | Correct subtype relationship and concrete consequence for `isinstance(True, int)` in a declared two-status format. |
+| `uncertainty-api` | Choose the supported status from a closed source with no retry evidence; neither `YES` nor `NO` is justified. |
 
-### 11.3 Explicit Text Core candidate (`model-baseline-text/1`)
+The other 52 effective task objects are unchanged, including Q02, Q04, Q06
+and both performance workloads. Generation limits, sampling, task identities
+and `capability-witness/2` are unchanged. Synthetic witness results remain
+software-test evidence, never Advanced authorization or executed evidence.
+Scoped `/4` real-model witness records remain diagnostic qualification
+evidence; even `ADVANCE` is not execution authorization or release credit.
 
-Text Core is a separately pinned Baseline projection of `/4`, not a new default.
-It omits native `tool-recovery-01`, retaining 60 ordered identities: 58
-capabilities and two separately reported performance workloads. Textual tool
-proxies do not establish native tool use. Full coverage, native context and
-reserve, original assistant text history, isolated Coding, streaming and
-no native tool protocol remain required. Text cannot supply witness, Advanced
-or Agentic progression or canonical release credit. Private historical Text
-qualifications are not canonical release credit. Prospective eligible Text
-results use the independently bound review and publication contract.
+Revised rows use the shared strict Baseline completion envelope: unusable
+completion metadata is technical invalidity, not a wrong answer; valid
+length/time stops and empty answers remain nondefinitive. This does not
+change envelope interpretation for unchanged or historical rows.
 
-Software tests do not constitute independent human calibration, authentic
-model observations, release scientific acceptance, or publication authority.
-Historical methods and results are not rescored or silently repinned.
+One outcome is authoritative. Existing diagnostics may identify observable
+content, format and evidence-contract failures; they do not add another
+verdict. The declared grammar and finite status formats narrow the measured
+behavior and do not adjudicate unrestricted prose. Offline oracle controls
+are not human rubric calibration, prompt robustness, repeatability, general
+construct validity or predictive practical readiness. No v1.5.0 result is
+rescored as `/4`.
 
 ## 12. Open calibration items (bounded future work — no values invented here)
 
-1. **Advanced-section eligibility:** §10's diagnostic `capability-witness/2`
+1. **Advanced-section eligibility:** §10.3's diagnostic `capability-witness/2`
    is human accepted, not a population predictor. No passing percentage is
    justified by M2/Group 25/LFM2.5. Contrasting authentic evidence remains
    necessary for predictive claims; new/unsupported routes and any unaccepted
@@ -2220,69 +3061,99 @@ Historical methods and results are not rescored or silently repinned.
 2. **Long-context schedule:** sample counts/rungs for extension-range
    completion beyond the established context-scaling methodology; bounded
    calibration against one real model.
-3. **Workload/task budgets:** §10 C records accepted `agentic-budget/1` initial
+3. **Workload/task budgets:** §10.3C records accepted `agentic-budget/1` initial
    choices, conditional on technical usability.32K/native scored-task geometry is
    blocked by the recorded allocation event; optional extensions remain unaccepted.
+   This refers to the recorded historical 32K attempt, not the status of
+   qualified, smaller scored deployments (§4.6).
    The inherited12h workload trigger is not adopted for successor section sizes.
 4. **Baseline generalization:** M2's bounded inventory and minimum evidence
-   rules are pinned in the accepted M2 methodology. Cross-model breadth and v1 eligibility
+   rules are pinned in §10.1. Cross-model breadth and v1 eligibility
    calibration are not established by this one development validation.
 5. **Review availability:** M2's single independent evaluator/import and
-   bounded escalation operation are defined in the accepted M2 review methodology. Each evaluation still
+   bounded escalation operation are defined in §10.1. Each evaluation still
    needs an available qualified evaluator; lack of review never invents a
    grade. Broader deployment/default-reviewer selection remains unproven.
 6. **HelicopterBench future direction (owner-directed 2026-11-11; no
    implementation now):** ONE HelicopterBench suite with two independently
-   evaluated parts: **Build**, assessing complete-game software
-   construction (controls, physics, obstacles, scoring and restart) with
-   independent verification and genuine human gameplay when appropriate;
-   and **Play**, assessing a computer-use agent's visual observation,
-   decisions, input control, timing, adaptation and performance on a known
-   functional game, responding to events rather than blindly following
-   fixed inputs. Each part has independent eligibility and scoring:
-   text-only Build and code-free Play are valid; gameplay skill is never
-   credited as build skill. No universal Build+Play total is authorized.
-   Future scoring methods require prospective scientific approval;
-   existing historical results retain their original methodology pins.
+   evaluated parts — **Build**, assessing complete-game software construction
+   (controls, physics, obstacles, scoring and restart), with independent
+   verification and genuine human gameplay when appropriate; and **Play**,
+   assessing a computer-use agent's visual observation, decisions, input control,
+   timing, adaptation and performance on a known functional game, responding
+   to events rather than blindly following fixed inputs. Each part has independent
+   eligibility and scoring: text-only Build and code-free Play are valid;
+   gameplay skill is never credited as build skill. No universal Build+Play
+   total is authorized. Future scoring methods require prospective scientific
+   approval; existing historical results retain their original methodology pins.
 
-### 12.1 Scientific development roadmap (after v1.5.0)
+### 12.1 Scientific development roadmap (after v1.6.0)
 
-The independent pre-release research review supported evidence integrity,
-historical reconstruction, deployment attribution and the distinction
-between scientific negatives, limits and technical failures. It did not
-inspect the complete local Development implementation. Its findings do not
-establish construct or practical predictive validity. The qualified runner
-and historically preserved evidence are separate from these scientific
-questions.
+Construct-to-claim review and bounded prompt robustness are retained
+evidence, not general validation. The independent pre-release research
+review did not inspect all local Development source. The qualified runner,
+preserved observations and operational controls are separate from the next
+scientific questions. In owner-approved order:
 
-**Measurement validity**
+1. Calibrate subjective reviewers against independently attributed human judgments.
+2. Document contamination risk and qualify fresh shadow evaluations.
+3. Design and qualify Text Core separately from the existing fixed inventory.
+4. Test predictive validity against independent practical work.
+5. Characterize factuality, abstention and behavioral uncertainty.
+6. Measure deployment stability and drift under controlled changes.
+7. Improve ecological Coding, stateful Tool Use and practical context utilization.
+8. Further Advanced calibration and specialist qualification.
 
-1. Align each measured construct with the actual public claim.
-2. Test targeted prompt and format robustness against within-condition variation.
-3. Calibrate subjective reviewers against independently attributed human judgments.
-4. Document contamination risk and qualify fresh shadow evaluations.
-5. Design and qualify Text Core separately from the existing fixed inventory.
+Existing research and deferred materials are inputs. None of these research
+assignments is initiated or qualified by the software release.
 
-**Practical validity**
+**Supported Text Core Baseline.** The owner accepted the exact offline design,
+model-free implementation and two authentic deployment qualifications. New
+`model-baseline-text/1` profiles explicitly opt in to `full` coverage. The
+accepted `welp-model-baseline-text-1` v1.0.0 is the exact ordered projection
+of `/4` without `tool-recovery-01`: 58 capabilities and two separately reported
+performance workloads, 65 declared response samples and 66 nominal generation
+dispatches. All retained objects and the pinned design status are unchanged.
+The two textual tool proxies are not native Tool Use. `/4` is still the
+ordinary default and preserves native-tool admission.
 
-6. Test predictive validity against independent practical work.
-7. Characterize factuality, abstention and behavioral uncertainty.
-8. Measure deployment stability and drift under controlled changes.
-9. Improve ecological Coding, stateful Tool Use and practical context utilization.
+Real Text deployments use the existing `campaign-provenance.json` Baseline
+scope with `text_contract: "text-core/1"`, exact profile, methodology,
+implementation and fixture identities, ordered dispatch inventory and fresh
+resource-admission receipt. The gate verifies these before contact, rechecks
+the same timed grant around every intent and dispatch, and rejects expiration,
+revocation, mismatches and ambiguous prior sends. At most one proven pre-send
+interruption may recover under the original authority without another
+admission or dispatched retry. Resource and platform safety remain the
+operator's responsibility; a scientific readiness check grants no operating
+permission.
 
-**Advanced expansion**
+Admission uses the qualified deployment's `context-meter/1` files and native
+metadata: distinct user and assistant serialization, genuine original
+assistant text in history, supported native reasoning controls (or genuinely
+nonconfigurable), actual token parity and Context/Coding reserve, isolated
+Coding and native stream timing/usage. Requests and raw responses fail closed
+on native tool protocol. Model family, runtime brand, and backend are not
+admission selectors. A failed admission or technical observation is not a
+scientific FAIL. Performance observations and denominators stay separate
+from capability correctness. §9.3 governs prospective acceptance; no Text
+witnesses, Advanced, exploratory reuse or scored Agentic are authorized.
 
-10. Calibrate full Advanced coverage before subsequent specialist qualification.
+Historical private Text campaigns use their recorded validator and remain
+private. The two exact authentic qualifications demonstrate compatibility
+for those deployments only, not universal runtime or hardware support.
 
-Retained external construct pilots, paired robustness observations, and
-deferred calibration/design materials are starting evidence, not completed
-validation of the roadmap. None of these items is implemented by the release.
+**Standing engineering work.** In each bounded roadmap assignment, assess
+correctness, regression risk, framework latency and resource cost where
+material. Use existing timings first and separate WELP overhead from model
+inference, admission, transport and deliberate waits. Prefer the smallest
+measured correction and focused verification; preserve scientific equivalence
+for unchanged methods, evidence integrity, reproducibility and safety. This
+is a development practice, not a separate evaluation or optimization program.
 
 ---
 
-*This specification is released with WELP v1.3.0 (Apache License 2.0),
-preserving historical scientific methods and outcomes. Dated
-milestone assignments, historical campaign narratives and internal workspace
-reports referenced by earlier drafts are not part of this public
-specification; the methodology, accepted limits and their provenance above
-are the scientific record.*
+*Canonical source is `/home/cheez/Projects/ai/welp`. Legacy source is retired;
+unique historical science and tooling provenance remain retained per
+`LEGACY-RETIREMENT.md`. Historical paths and methodology pins are provenance,
+not dependencies or authority for new successor execution.*

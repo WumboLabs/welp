@@ -220,7 +220,7 @@ def run(bundle_path, expected_sha256):
             signal.signal(signal.SIGALRM, previous)
         result = _reconstruct(root, expected_sha256)
         store.put_json(root / 'result.json', result)
-        files = {str(p.relative_to(root)): policy.file_sha(p) for p in root.rglob('*') if p.is_file()}
+        files = reporting.manifest_files(root)
         store.put_json(root / 'manifest.json', {'files': files})
         return result
 
@@ -318,7 +318,10 @@ def _reconstruct(root, expected_sha256):
             disposition = 'UNKNOWN_GENERATION' if intent_path.exists() else 'NO_GENERATION_INTENT'
         cases[name] = {'disposition': disposition, 'input_tokens': fit['input_tokens']}
         stop = disposition not in ('PARITY', 'GEOMETRY_INFEASIBLE')
-    actual_paths = {p for p in (root / SECTION / 'evidence').rglob('*') if p.is_file()}
+    evidence_root = root / SECTION / 'evidence'
+    if any(p.is_symlink() for p in evidence_root.rglob('*')):
+        _fail('unexpected symlink in generation evidence')
+    actual_paths = {p for p in evidence_root.rglob('*') if p.is_file()}
     if actual_paths != expected_paths:
         _fail('unexpected generation, score or fit evidence')
     metadata = sorted((root / 'metadata').glob('*.json'))

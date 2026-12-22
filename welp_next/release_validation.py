@@ -89,12 +89,13 @@ def _validate_section(campaign_root, section, *, baseline_replay_root, historica
                 'state': 'NOT_FINALIZED'}
     manifest = reporting.verify_manifest(target)  # shared predicate; raises on tamper
     result = {'section': section, 'present': True, 'verified': True,
-              'manifest': 'VERIFIED'}
+              'manifest': 'VERIFIED', 'verification': 'manifest_only'}
     run_json = target / 'run.json'
     v4_tasks = None
     if run_json.exists():
         config = _read(run_json)
         result['methodology'] = config.get('methodology')
+        result['evidence_kind'] = (config.get('profile') or {}).get('evidence_kind')
         result['profile_id'] = (config.get('profile') or {}).get('profile_id')
         result['profile_revision'] = config.get('profile_revision')
         if 'gate' in config:
@@ -149,9 +150,34 @@ def _validate_section(campaign_root, section, *, baseline_replay_root, historica
                       units_replayed=sum(value is not None for value in
                                          receipt['resolved_attempts'].values()),
                       technical_not_run_verified=[], replay_failures=[],
-                      state=receipt['state'])
+                      verification='replay', state=receipt['state'])
+        return result
+    if section in ('agentic', 'agentic-readiness') and run_json.exists():
+        from . import m3, scored
+        config, units = store.inventory(target)
+        fixture_path = target / 'fixture.json'
+        replay_failures = []
+        replayed = 0
+        if not fixture_path.is_file():
+            replay_failures.append('agentic: fixture missing')
+        else:
+            fixtures = _read(fixture_path)
+            validate = scored._validate_attempt if config.get('scored') else m3._validate_attempt
+            for name, attempts in units.items():
+                for row in attempts:
+                    if not row.get('finalized'):
+                        continue
+                    try:
+                        validate(config, fixtures, name, row)
+                        replayed += 1
+                    except policy.CheckError as exc:
+                        replay_failures.append(f'{name}: {exc}')
+        result.update(inventory_identities=len(units), units_replayed=replayed,
+                      replay_failures=replay_failures, verification='replay',
+                      verified=not replay_failures)
         return result
     if section in RUNNER_BACKED:
+        result['verification'] = 'replay'
         _, units = store.inventory(target)
         config = _read(run_json)
         replay_failures = []
@@ -200,7 +226,7 @@ def _validate_section(campaign_root, section, *, baseline_replay_root, historica
                                                      for rows in units.values()),
                                   technical_not_run_verified=[uid for uid in terminal_native_fit
                                                               if not units[uid]],
-                                  replay_failures=[], verified=True)
+                                  replay_failures=[], verified=True, verification='replay')
                     return result
             except policy.CheckError as exc:
                 replay_failures.append(str(exc))
@@ -373,8 +399,17 @@ def validate_campaign(campaign_root):
             'sections': results,
             'all_finalized_sections_verified': bool(results) and all(
                 r.get('verified') is True for r in results),
+            'all_finalized_sections_replay_verified': bool(results) and all(
+                r.get('verified') is True and r.get('verification') == 'replay'
+                for r in results),
             'publication_disposition': publication,
             'publication_disposition_emitted': publication is not None}
+
+
+def _record_replay_verified(record):
+    if 'all_finalized_sections_replay_verified' in record:
+        return record['all_finalized_sections_replay_verified']
+    return record.get('all_finalized_sections_verified', False)
 
 
 def _evaluation_from_record(record):
@@ -383,6 +418,8 @@ def _evaluation_from_record(record):
     gates = [r['advancement_gate'] for r in record['sections']
              if r['section'] in ADVANCEMENT_SECTIONS and r.get('advancement_gate')]
     if not (baseline and baseline.get('verified')):
+        return None
+    if baseline.get('evidence_kind') != 'REAL_MODEL':
         return None
     if baseline.get('methodology') in (*policy.VERSIONED_CORE_METHODS, policy.METHODOLOGY_TEXT):
         return None
@@ -393,7 +430,7 @@ def _evaluation_from_record(record):
         'finalized_baseline': True,
         'advancement_decisions_exercised': bool(gates),
         'gate_decisions': gates,
-        'verified': record['all_finalized_sections_verified']}
+        'verified': _record_replay_verified(record)}
 
 
 def release_readiness(campaign_roots):
@@ -405,7 +442,7 @@ def release_readiness(campaign_roots):
         if entry is None:
             continue
         for source in campaigns:
-            if not source['all_finalized_sections_verified']:
+            if not _record_replay_verified(source):
                 continue
             for section in source['sections']:
                 reference = section.get('baseline_reference', {})

@@ -148,54 +148,189 @@ software controls do not create model observations. The exact-package CPU
 regression and private evidence remain separate from the immutable public
 manifest and are not included in the package.
 
-## v1.7.5 maintenance candidate
+## v1.7.0 source release scope
 
-Partial-baseline acceptance accepts an authorized original prose decision or
-a linked reviewed scope using the existing scientific acceptance receipt.
-The original decision digest and science, evidence, publication and safety
-requirements stay unchanged. This is publication-only software maintenance;
-qualification checks the exact package and historical replay, without new
-model inference or scientific execution.
+The explicit `model-baseline-text/1` Baseline retains 58 capabilities and two
+separate performance workloads. Its textual tool proxies are not native tool
+execution. Ordinary Core remains `/4`; historical methods and results retain
+their original pins. Text cannot provide canonical release scientific credit
+or Advanced or Agentic advancement. Prospective Text acceptance and publication
+are separately governed; private qualifications are not canonical evidence.
 
-## v1.7.4 maintenance candidate
+An exact newly extracted candidate requires its own complete CPU regression,
+including the external historical controls, and a separately evaluated formal
+scientific qualification. The v1.6.0 SPEC §11.2 continuity decision is
+candidate-specific and does not silently carry over to v1.7.0. SPEC §11.1
+requires three independently reconstructed canonical Baselines from distinct
+model artifacts and their three reproduced witnesses, plus definitive
+Advanced execution across two eligible deployments and two routes, with
+owner-reviewed scientific diversity and any specific technical limitations.
 
-The opt-in paired meter preserves literal-token handling and native geometry.
-Authenticated loopback transport and direct native properties support runtimes
-that do not implement the legacy configuration echo. The maintenance scope
-does not change fixtures, scoring, completion reserves, evidence ownership, or
-scientific and operating authorization. Technical admission is not scored
-execution or a substitute for the formal release qualification record.
+The original frozen v1.7.0 package passed 599/599 CPU tests, but its formal
+source-release qualification was blocked. The existing §11.2 verifier is
+scoped to the v1.6.0 manifest. Its unchanged historical-contract check also
+rejects the candidate's shared `request_body` and `reconstruct_response`
+changes. The old v1.6.0 decision and the private Text results supply no new
+release credit.
 
-## v1.7.2 maintenance candidate
+The revised candidate accepts ordinary `/4` Advanced evidence through the
+existing `welp validate --qualification` aggregate. It verifies a single
+Core methodology, the originating Baseline and standard `ADVANCE` witness,
+the exact deployment, target gate and pinned Advanced inventory, original
+ordinary authority and admission, and definitive replay of every Advanced
+identity. Valid scientific FAIL counts; technical invalidity, missing or
+unresolved evidence, duplicate diversity and qualification-only plans do not.
+The historical §11.2 v1.6.0 verifier and its inputs are unchanged.
 
-For a campaign spanning builds, select the trusted local verifier for each
-pinned section. Verify release provenance independently before use: a match
-to recorded hashes is not authority to run an unknown implementation.
-Use absolute paths outside the campaign containing `welp_next/` and
-`fixtures/`. Omit a root only if the running build is the correct verifier.
-For example, from the original working directory with this package on the
-Python import path and `WELP_WORKSPACE_ROOT` set to the evidence workspace:
+Canonical `/4` coverage includes verified qualification-origin Baselines in
+the operator-reviewed cohort. The result reports ordinary-origin coverage
+separately without requiring three ordinary origins. A qualification-origin
+Baseline cannot supply a live Advanced gate, even with a destination grant.
+
+The previous frozen candidate passed 605/605 CPU tests for its bytes. The
+[pre-dispatch review](../../../tmp/core-v4-canonical-authentic-release-qualification/REPORT.md)
+found that it incorrectly required three ordinary origins; it was not used
+for authentic execution. The retained Liquid `/4` Baseline and witness
+supplied Baseline-only coverage under the original hold; only the Qwen Tool
+Use and MiniCPM5 Reasoning routes required new ordinary source Baselines.
+
+Use the existing workspace launcher for pinned Development execution:
+
+```sh
+launch/welp development --candidate-root /absolute/verified/extraction \
+  --manifest-sha256 "$qualified_manifest_sha256" plan --profile /absolute/lane-profile.json --json
+```
+
+Use the SHA-256 from the independently verified qualification receipt, not
+from the extraction being checked. The launcher verifies the published file
+inventory, hashes and modes before imports, including the source and fixtures.
+Only the normal top-level `tmp/` scratch directory is outside that check; it
+cannot be a symlink. Keep published files unchanged during execution. Use the same
+leading options for `run`, `status`, `resume`, `report`, and `validate`.
+Omitting them selects the usual Development checkout, not the candidate.
+Candidate mode also sets the Python module path for child collectors to the
+verified root; the caller's working directory is unchanged.
+Ordinary live authority still binds the actual imported source/fixture
+inventories, profile, section and time window. Candidate selection is not
+execution authority; the Stable pin and launcher mode are unchanged.
+
+The corrected package passed 606/606 CPU tests on a fresh verified
+extraction. At cohort correction, formal `/4` qualification returned
+`ready: false`: three historical canonical Baselines and witnesses, zero
+ordinary-origin Baselines, and no authentic Advanced executions. The
+[correction report](../../../tmp/core-v4-release-cohort-correction/REPORT.md)
+records the exact package, verified entrypoint and outstanding scope.
+
+ATT59 completed and independently replayed both authorized Advanced sections:
+Qwen Tool Use recorded three definitive scientific FAILs; MiniCPM5 Reasoning
+recorded three definitive PASSes. In ATT60, the owner accepted that exact
+mixed-origin cohort for private release qualification. The corrected frozen
+v1.7.0 candidate returned exit `0`, `ready: true`: three canonical Baselines,
+three reproduced standard witnesses, and two definitive Advanced executions
+across distinct ordinary-origin deployments and routes. The accepted 606/606
+exact-package receipt still applies. The
+[final validation report](../../../tmp/v1.7.0-final-release-validation/REPORT.md)
+records the candidate, owner decision and machine-readable result. Public
+release, publication of individual campaigns and Stable promotion remain
+separate; all publication holds remain in force.
+
+ATT61 publicly released [WELP v1.7.0](https://github.com/WumboLabs/welp/releases/tag/v1.7.0).
+Independent public readback matched `main`, the annotated tag's peeled
+commit, all 217 public files and their Git modes, the release notes, and the
+uploaded archive byte-for-byte. See the
+[public release verification](../../../tmp/v1.7.0-public-source-release/REPORT.md).
+ATT62 promoted operational Stable to exact public v1.7.0 commit
+`382d455d4d7c99790843a7a579ddfc5fa0839823`. The
+[Stable promotion report](../../../tmp/v1.7.0-stable-promotion/REPORT.md)
+records offline launcher and replay verification and the retained v1.6.0
+rollback. Campaign publication holds remain unchanged.
+
+Historical evidence is replayed in place; it is not migrated or rescored.
+Software qualification, scientific readiness, public release and Stable
+promotion remain separate.
+
+## Stable — sealed Baseline paths
+
+The v1.7.0 verifier can validate a Baseline yet reject Advanced planning when
+`report` used a relative campaign path and the profile uses an absolute one.
+Use absolute campaign paths for new Stable finalizations. Never rewrite a seal
+or change a profile to make a summary match.
+
+For a relative seal, replay from the original working directory. Stable v1.7.1
+checks that the recorded spelling identifies the same campaign and Baseline,
+then reproduces the full summary in that spelling, retaining witness hashes.
+For an older build, set `WELP_BASELINE_REPLAY_ROOT` to its trusted exact
+source and fixtures. The original verifier still performs the replay.
+The [Batch 12 offline recovery](../../../tmp/sealed-summary-path-compatibility/REPORT.md)
+established Sage Coding eligibility, not execution authority.
+
+## v1.7.1 maintenance qualification — formally qualified
+
+The [isolated patch candidate](../../../tmp/v1.7.1-patch-release-qualification/REPORT.md)
+passed 609/609 exact-package tests and reproduced the Sage and Flint Coding
+gates. All three accepted `/4` Baselines and witnesses replayed under their
+recorded pins. The initial formal validation exited 2: both historical Advanced executions
+used v1.7.0 source, not the candidate. The Baseline replay root does not
+override the ordinary Advanced execution inventory check.
+
+The [ATT66 continuation](../../../tmp/v1.7.1-authentic-advanced-qualification/REPORT.md#authorized-continuation)
+verified the two new candidate-specific Advanced sections after maintenance
+clearance. Qwen Tool Use produced three definitive FAILs and MiniCPM5
+Reasoning three PASSes. All six identities replayed independently.
+
+The owner accepted the exact ATT66 cohort for private qualification.
+[ATT67 final validation](../../../tmp/v1.7.1-final-release-validation/REPORT.md)
+exited 0 with `ready: true` using the frozen v1.7.1 archive, three original
+Baselines and witnesses, and the two new Advanced executions. No continuity
+exception was used.
+
+[WELP v1.7.1](https://github.com/WumboLabs/welp/releases/tag/v1.7.1) was
+published at `18275ce1ecaaa7b1c787ae6eb7576a4db8bd72d2`. [ATT68](../../../tmp/v1.7.1-public-source-release/REPORT.md)
+independently verified the public commit, annotated tag, all 217 files and
+the byte-identical uploaded archive. [ATT69](../../../tmp/v1.7.1-stable-promotion/REPORT.md)
+promoted that commit to Stable, verified Sage and Flint planning under their
+original replay pins, and retained immediate rollback to v1.7.0.
+
+## Mixed-version campaign replay
+
+Stable v1.7.2 includes the [Batch 12 correction](../../../tmp/mixed-version-campaign-verification/REPORT.md).
+[Promoted Stable verification](../../../tmp/v1.7.2-stable-promotion/REPORT.md)
+reproduced Sage's relative-sealed v1.7.0 Core and v1.7.1 Coding together,
+plus Flint's two v1.7.0 sections. Both offline exports remained
+`NOT_FOR_PUBLICATION` / `PENDING_HUMAN_GATE`.
+
+Use the original working directory for relative seals. Select trusted local
+builds independently of the evidence. Verify release provenance first; the
+inventory check proves a match, not that an unknown build is trustworthy.
+Supply absolute extraction roots outside the campaign, each containing
+`welp_next/` and `fixtures/`. For example, with the Development package on
+`PYTHONPATH`, `WELP_WORKSPACE_ROOT` set to the evidence workspace and a new
+destination outside the campaign:
 
 ```sh
 export WELP_BASELINE_REPLAY_ROOT=/absolute/trusted-core-build
 export WELP_CODING_REPLAY_ROOT=/absolute/trusted-coding-build
-python3 -m welp_next validate --campaign "$campaign" --section coding --json
-python3 -m welp_next validate --campaign "$campaign" --json
-python3 -m welp_next.publication "$campaign" "$destination"
+python3 -P -B -m welp_next validate --campaign "$campaign" --section coding --json
+python3 -P -B -m welp_next validate --campaign "$campaign" --json
+python3 -P -B -m welp_next.publication "$campaign" "$destination"
 ```
 
-Other pinned Advanced targets use `WELP_ADVANCED_REASONING_REPLAY_ROOT`,
+Omit a selector only when the running build is the correct verifier. Other
+pinned Advanced targets use `WELP_ADVANCED_REASONING_REPLAY_ROOT`,
 `WELP_ADVANCED_LONG_CONTEXT_REPLAY_ROOT` or `WELP_ADVANCED_TOOL_USE_REPLAY_ROOT`.
-The source and fixture inventories must match before import. A selected
-Advanced section still requires its bound Baseline, witness and authorization.
-`--section` checks only the named section of one campaign; omit it for
-whole-campaign verification. It cannot be combined with `--qualification`.
+A selected build must match the section's recorded source and fixture inventories
+before import. No automatic search or fallback. Advanced replay still verifies
+its source Baseline, witness, gate and recorded authorization.
 
-Export checks the whole campaign again. For a `NOT_FOR_PUBLICATION` campaign
-without `summaries/classification.json`, the verified Baseline supplies its
-original classification (null means `NOT_ASSIGNED`), including when applying
-a scientific receipt. The visibility record remains mandatory; no summary
-is created. All [acceptance and hold requirements](publication.md) still apply.
+`--section` returns just that section's receipt, not a campaign verdict.
+It requires one campaign and cannot be combined with `--qualification`.
+Omit `--section` to check the whole campaign. Export repeats whole-campaign
+validation; it neither finalizes missing sections nor grants acceptance.
+For `NOT_FOR_PUBLICATION` campaigns without a campaign classification file,
+the verified Baseline's classification is used (null means `NOT_ASSIGNED`),
+including when applying a legitimate acceptance receipt. The visibility
+record, manifest binding, scientific coverage and hold checks remain
+mandatory. See [publication](publication.md).
 
 For `/4` source qualification (SPEC §11.2), use the existing reviewed record.
 An Advanced row with `replay_root` names the exact trusted execution build.
@@ -212,60 +347,172 @@ be ruled out. A passing replay cannot establish equivalence of unobserved live
 behavior. Preserve the original scientific evidence and its limitations.
 Release and Stable promotion remain separate.
 
-Baseline verification and Advanced planning reproduce the sealed summary
-using its original campaign path spelling. For a relative seal, replay from
-the original working directory. The path must identify the same campaign
-and Baseline; every summary field must match. For historical Advanced plans,
-set `WELP_BASELINE_REPLAY_ROOT` to a trusted extraction of the recorded
-implementation and fixtures. Do not rewrite the seal or profile.
+## ATT72 — v1.7.2 frozen maintenance candidate
 
-The explicit `model-baseline-text/1` Baseline retains 58 capabilities and two
-separate performance workloads. Its textual tool proxies are not native tool
-execution. Ordinary Core remains `/4`; historical methods and results retain
-their original pins. Text cannot provide canonical release scientific credit
-or Advanced or Agentic advancement. Prospective Text acceptance and publication
-are separately governed.
+[Offline qualification](../../../tmp/v1.7.2-maintenance-qualification/REPORT.md)
+passed 612/612 exact-package tests with no skips or warnings. The frozen
+archive SHA-256 is `98e41918c128f57f6e1d11ff22add5af5b47536948f8d0647ffee4ba4a3d77fd`.
+Sage and Flint each verified 64/64 with unchanged private exports. Select
+the retained `tmp/core-v4-release-cohort-correction/formal-extraction` for
+both Baselines and Flint Coding, and `tmp/v1.7.1-final-release-validation/formal-extraction`
+for Sage Coding (absolute paths under the canonical WELP workspace).
+Do not rely on Stable continuing to point at the historical verifier.
 
-An exact newly extracted candidate requires its own complete CPU regression,
-with the external historical controls and no package or evidence mutation,
-and a separately evaluated formal scientific qualification. The existing
-`welp validate --qualification` command uses the
-`welp-core-release-qualification/1` operator record for ordinary `/4`
-qualification. SPEC §11.1 requires three independently reconstructed canonical
-Baselines from distinct model artifacts and their three reproduced witnesses.
-The two Baselines sourcing definitive Advanced executions must have ordinary
-origin; a reviewed, verified qualification-origin Baseline may count as the
-third only when it does not source Advanced execution. Advanced executions
-must be reconstructed from exact evidence and standard gates across two
-distinct eligible deployments and two distinct routes, with owner-reviewed
-diversity and any technical limitations. Definitive scientific FAIL is valid
-release evidence. Qualification grants and private holds remain unchanged.
+At ATT72, the three ATT67 `/4` Baselines and witnesses reproduced, but prior
+Advanced results replay as history, not as v1.7.2 executions. The older `/3`
+qualification record also fails the candidate source check; use the
+retained v1.7.1 verifier to reproduce that historical receipt. No continuity
+exception applies.
 
-Local lane-aware execution can select a trusted frozen candidate explicitly.
+## ATT73 — authentic v1.7.2 Advanced component verification
 
-The v1.6.0 SPEC §11.2 continuity provision is historical and does not transfer
-to this candidate. Software qualification, scientific release validation,
-public release and operational promotion are separate decisions.
+[ATT73](../../../tmp/v1.7.2-authentic-advanced-qualification/REPORT.md)
+independently verified six definitive observations under the frozen ATT72
+candidate: Qwen Tool Use 0 PASS / 3 FAIL and MiniCPM5 Reasoning 3 PASS /
+0 FAIL. Both standard gates bind original ordinary `/4` Baselines; the
+third, Liquid, remains qualification-only. Both grants retired and the
+RTX 5070 was verified released. The private cohort was subsequently
+accepted and formally verified at ATT74.
 
-## Advanced Tool Use native-fit qualification
+## ATT74 — v1.7.2 formally qualified
 
-Prospective exchanges require the exact native prompt and unchanged reserve
-to fit the qualified slot before generation intent. The separate technical
-qualification route is for a bound private first request, correlated tool
-continuation, exact-capacity request, and one-token overflow denial. It does
-not use ordinary Advanced authorization. The operator binds the original
-deployment, technical profile, request inventory, resource admission,
-implementation digests, and limits to an independent authority digest.
-No tool is invoked by this route; representative feedback is precommitted
-input, not a new observation attributed to the model.
+[Formal validation](../../../tmp/v1.7.2-final-release-validation/REPORT.md)
+exited 0 with `ready: true` against the owner-accepted ATT73 cohort and
+the unchanged ATT72 archive. Coverage: three canonical `/4` Baselines
+and witnesses, two ordinary-origin deployments, two authentic Advanced
+routes, and six definitive outcomes. This decision qualified source only
+and did not change any campaign publication hold.
 
-Use `python3 -m welp_next.native_fit_qualification run <private-bundle>
---authority-sha256 <digest>` only after fresh deployment and device admission.
-Use `verify <evidence-root>` with the same digest offline. Retire the live
-authority and independently reconcile metadata, native starts, original
-responses, and handback. Do not resume an interrupted qualification or count
-it as scored work. An engineering or historical replay result does not
-substitute for candidate-specific scientific execution.
+## ATT75 — v1.7.2 public source release
+
+[WELP v1.7.2](https://github.com/WumboLabs/welp/releases/tag/v1.7.2)
+is published at commit `856ff134a92daf54f24151f9ce7c061bb80e5e75`.
+[Independent public verification](../../../tmp/v1.7.2-public-source-release/REPORT.md)
+matched public main, the annotated tag, all 217 source files and modes,
+and the original 773,431-byte archive
+(`98e41918c128f57f6e1d11ff22add5af5b47536948f8d0647ffee4ba4a3d77fd`).
+Source publication did not itself move the operational lane.
+
+## ATT76 — v1.7.2 operational Stable
+
+[ATT76](../../../tmp/v1.7.2-stable-promotion/REPORT.md) installed the exact
+public commit and changed only the launcher pin. The launcher SHA-256 is
+`9e05397efe2abb3d20ac9929024fff972cf6cd39a95c43826d477b683121ae99`.
+Default `/4`, explicit `/2` and `/3`, and opt-in Text Core planning passed.
+Immediate rollback is v1.7.1; the historical replay roots are independent
+of the moving Stable checkout. Use the exact tested commands and replay
+roots in ATT76 from the original Local LLM working directory. Publication
+holds and testing authority are unchanged. No scientific acceptance or
+Local LLM Testing handback occurred. Website synchronization remains separate.
+
+## ATT79 — native-fit qualification blocked before dispatch
+
+[ATT78](../../../tmp/advanced-tool-use-native-fit/REPORT.md) is accepted for
+Development implementation and offline verification. [ATT79](../../../tmp/advanced-tool-use-native-fit-qualification/REPORT.md)
+found no supported non-scored route through that dispatch guard. The Advanced
+section runs the frozen scored fixture; the separate deployment diagnostic
+does not apply the guard to each tool exchange. A standalone token count,
+diagnostic run, or offline test does not establish authentic guarded dispatch.
+
+No GPU claim, inference, package freeze, or new qualification credit. Keep
+Stable on v1.7.2 and Local LLM Testing paused at Batch 14. Review a scoped
+non-scored path through the same guard before retrying qualification.
+
+## ATT80 — technical native-fit qualification
+
+The separate `native-fit-qualification/1` path shares the guarded Advanced
+Tool Use dispatch. Use `python3 -m welp_next.native_fit_qualification run
+<private-bundle> --authority-sha256 <digest>` only after independent resource
+admission. The bundle binds the original deployment, technical profile,
+exact inventory, implementation and limits. Replay via `verify <evidence-root>`
+with the same digest, without the endpoint or active authority. The fixed
+representative feedback is request data, not a new model observation. No
+scoring, witness, scientific cohort credit or publication eligibility.
+
+[ATT80](../../../tmp/advanced-tool-use-native-fit-closeout/REPORT.md)
+verified the original Qwen3-8B Q5_K_M, CUDA b12556, 16K slot with reasoning
+off. Native usage matched the 166-, 213- and 12,288-token prompts. With the
+same 4,096-token reserve, the 12,289-token control did not create a generation
+intent or native generation start. All four technical receipts reproduced
+offline, and the RTX 5070 was released. This does not qualify another model,
+runtime, configuration or scored campaign. Stable remains v1.7.2;
+Local LLM Testing remains paused at Batch 14.
+
+The isolated v1.7.3 candidate kept the same authentically qualified source
+and passed 628/628 offline software tests, with no skips. Technical
+qualification and historical compatibility do not transfer candidate-specific
+scientific execution credit.
+
+## ATT81 — authentic v1.7.3 scientific qualification
+
+[ATT81](../../../tmp/v1.7.3-authentic-advanced-qualification/REPORT.md)
+independently verified both frozen-candidate routes: Qwen3-4B Tool Use
+three definitive FAILs; MiniCPM5 Reasoning three PASSes. All ten Qwen
+generation prompts matched the preceding native-fit receipts and native
+generation accounting; neither route had a technical INVALID or a reroll.
+Both sections replayed 3/3 with the original three Baselines and witnesses.
+The RTX 5070 was released and both campaigns remain `NOT_FOR_PUBLICATION`.
+
+ATT81 retained the exact private proposal as `PENDING_OWNER_ACCEPTANCE`.
+That original record remains unchanged.
+
+## ATT82 — formal v1.7.3 release qualification
+
+[ATT82](../../../tmp/v1.7.3-final-release-validation/REPORT.md) records the
+owner's acceptance of the exact ATT81 cohort and component receipt for
+source-release qualification only. The frozen candidate's offline
+`validate --qualification` exited 0 with `ready: true`; all five formal
+component rows matched ATT81. Neither historical Advanced execution nor
+technical qualification supplied candidate-specific credit.
+
+ATT82 did not authorize publication. Both successor campaigns remain
+`NOT_FOR_PUBLICATION`.
+
+## ATT83 — v1.7.3 public source release
+
+[WELP v1.7.3](https://github.com/WumboLabs/welp/releases/tag/v1.7.3) was
+published from the exact ATT80 source package after separate owner
+authorization. [ATT83](../../../tmp/v1.7.3-public-source-release/REPORT.md)
+verified public `main`, the annotated tag, all 220 source files and modes,
+and a byte-identical anonymous download of the qualified archive.
+
+The release commit is `fb30da59427acf47d023d07b881ab52cf7edd5bb`.
+ATT83 did not authorize Stable promotion or website synchronization.
+
+## ATT84 — v1.7.3 operational Stable
+
+[ATT84](../../../tmp/v1.7.3-stable-promotion/REPORT.md) installed the exact
+public commit in the existing locked, detached worktree. The launcher refuses
+a checkout/pin mismatch; v1.7.2 is the immediate rollback. Read-only offline
+checks verified historical and mixed-version replay, an incomplete historical
+cohort that remained incomplete, and the retained non-scored native-fit
+receipt. Accepted software (628/628) and formal qualification were not rerun.
+
+The original Batch 14 Qwen3-8B standard Advanced Tool Use gate still returns
+`ADVANCE` under the original `/4` verifier, and v1.7.3 checks native fit
+before each generation intent. Planning does not guarantee that future tool
+histories will fit. The section remains `NOT_RUN`; website synchronization,
+testing handback and any live execution require separate approval.
+
+## v1.7.5 operational release
+
+The [v1.7.5 release](https://github.com/WumboLabs/welp/releases/tag/v1.7.5)
+passed 635/635 exact-package software checks and formal offline qualification.
+Stable is pinned to `888d680550b1f29e2aa16e0a2d92347ecb40cfc6`; v1.7.4 is the immediate rollback.
+Authenticated scoped prose and linked reviewed context are supported by the
+existing acceptance receipt; no change to evidence, scientific methodology
+or existing accepted results. See the [release report](../../../tmp/partial-baseline-prose-acceptance/REPORT.md).
+
+## v1.7.4 operational release
+
+The [v1.7.4 release](https://github.com/WumboLabs/welp/releases/tag/v1.7.4)
+passed 631/631 exact-package software checks and formal offline qualification.
+Historical scientific execution retains its original attribution. Paired
+native metering and authenticated runtime properties are opt-in. Operational
+Stable is pinned to `03b7d11ebb5fa5732aafc901d4238bf0f4d34ce9`; v1.7.3 is
+the immediate rollback. The [release closeout](../../../tmp/v1.7.4-release-closeout/REPORT.md)
+records public and operational verification. No new testing authorization or
+individual result publication follows from this release.
 
 ## Software verification
 

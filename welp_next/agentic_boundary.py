@@ -113,7 +113,9 @@ CAPTURE_STDERR_PATH = "/dev/.welp-capture-stderr"
 STDERR_FD_TOKEN = "<host-stderr-fd>"
 TRUSTED_DRIVER_MOUNT = "/trusted/suite_driver.py"
 
-BOUNDARY_SCRATCH_ROOT = PROJECT_ROOT / "tmp" / "m3-advancement-agentic" / "sandbox"
+BOUNDARY_SCRATCH_ROOT = (
+    Path(os.environ.get("WELP_SCRATCH_ROOT", PROJECT_ROOT / "tmp"))
+    / "m3-advancement-agentic" / "sandbox")
 
 #: Declared engineering bounds (documented, equal for all tasks; explicit).
 NPROC_LIMIT = 8

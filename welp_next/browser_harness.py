@@ -27,6 +27,7 @@ model outcome.
 import json
 import os
 import shutil
+import signal
 import struct
 import subprocess
 import tempfile
@@ -157,14 +158,11 @@ def verify_game(html_bytes: bytes, *, browser_binary: str,
     browser_dir = str(real.parent)
     scratch = Path(tempfile.mkdtemp(dir=work_root, prefix="heli-verify-"))
     result_path = scratch / "verification-result.json"
-    result_fd = os.open(result_path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    result_fd = os.open(result_path,
+                        os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     work = scratch / "work"
     work.mkdir()
     (work / "game.html").write_bytes(html_bytes)
-    driver_file = scratch / "driver.py"
-    driver_file.write_text(driver_source)
-    profile = scratch / "browser-profile"
-    profile.mkdir()
     argv = [
         "bwrap",
         "--unshare-all",
@@ -182,7 +180,7 @@ def verify_game(html_bytes: bytes, *, browser_binary: str,
         "--ro-bind", "/etc/fonts", "/etc/fonts",
         "--ro-bind", browser_dir, browser_dir,
         "--ro-bind", str(work), "/work",
-        "--bind", str(profile), "/profile",
+        "--tmpfs", "/profile",
         "--bind-fd", str(result_fd), "/out/result.json",
         "--chdir", "/tmp",
         "--setenv", "PATH", "/usr/bin:/bin",
@@ -195,23 +193,51 @@ def verify_game(html_bytes: bytes, *, browser_binary: str,
         "/work/game.html", "/out/result.json", browser_binary,
     ]
     start = time.monotonic()
+    timed_out = False
+    returncode = None
+    raw_result = b""
     try:
-        completed = subprocess.run(
-            argv, input=driver_source.encode(), stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=timeout_seconds, cwd=str(scratch),
-            pass_fds=(result_fd,), env={"PATH": "/usr/bin"})
+        process = subprocess.Popen(
+            argv, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, cwd=str(scratch),
+            pass_fds=(result_fd,), env={"PATH": "/usr/bin"}, start_new_session=True)
+        try:
+            process.communicate(input=driver_source.encode(), timeout=timeout_seconds)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.communicate()
         elapsed = time.monotonic() - start
-    except subprocess.TimeoutExpired:
+        returncode = process.returncode
+        if not timed_out:
+            try:
+                os.lseek(result_fd, 0, os.SEEK_SET)
+                chunks = []
+                remaining = 1048576
+                while remaining > 0:
+                    chunk = os.read(result_fd, min(65536, remaining))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    remaining -= len(chunk)
+                raw_result = b"".join(chunks)
+            except OSError:
+                raw_result = b""
+    finally:
         os.close(result_fd)
+        shutil.rmtree(scratch, ignore_errors=True)
+    if timed_out:
         return {"environment_error": f"verification timeout after {timeout_seconds}s",
                 "sandbox": "bwrap"}
-    os.close(result_fd)
-    if not result_path.exists():
+    if not raw_result:
         return {"environment_error": "verification produced no result capture",
-                "sandbox": "bwrap", "returncode": completed.returncode}
+                "sandbox": "bwrap", "returncode": returncode}
     try:
-        record = json.loads(result_path.read_text())
-    except ValueError:
+        record = json.loads(raw_result.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
         return {"environment_error": "unreadable verification result", "sandbox": "bwrap"}
     record["sandbox"] = "bwrap"
     record["isolation"] = {"mount": "host-root-not-mounted", "network": "namespace-loopback-only",

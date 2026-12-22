@@ -304,14 +304,36 @@ def model_text(summary, config, model):
 
     return '\n'.join(lines)
 
+def manifest_files(root, *, exclude_bytecode=False):
+    """Hash the regular files under ``root`` for a section/bundle manifest.
+
+    Only the root ``manifest.json`` is excluded (nested files that happen to
+    share that name are evidence and remain bound). Symlinks and non-regular
+    entries fail closed so hashed evidence cannot resolve outside the tree.
+    """
+    root = Path(root)
+    manifest = root / 'manifest.json'
+    files = {}
+    for path in sorted(root.rglob('*')):
+        rel = path.relative_to(root)
+        if exclude_bytecode and '__pycache__' in rel.parts:
+            continue
+        if path.is_symlink():
+            raise policy.CheckError(f'manifest.symlink: {rel}')
+        if path.is_dir():
+            continue
+        if not path.is_file():
+            raise policy.CheckError(f'manifest.non_regular: {rel}')
+        if path == manifest:
+            continue
+        files[str(rel)] = policy.file_sha(path)
+    return files
+
+
 def verify_manifest(section):
     section = Path(section)
     manifest = store.read_json(section / 'manifest.json')
-    run_path = section / 'run.json'
-    text_core = run_path.exists() and policy.is_text_core(store.read_json(run_path).get('profile') or {})
-    actual = {str(p.relative_to(section)): policy.file_sha(p)
-              for p in section.rglob('*') if p.is_file()
-              and (p != section / 'manifest.json' if text_core else p.name != 'manifest.json')}
+    actual = manifest_files(section)
     if manifest.get('files') != actual:
         raise policy.CheckError('manifest.files: missing, added or altered evidence/report')
     return manifest
@@ -606,10 +628,7 @@ def report_section(campaign, reviews=None):
         else:
             store.put(report, text)
         ensure_json(section / 'validation.json', result)
-        text_core = policy.is_text_core(config['profile'])
-        files = {str(p.relative_to(section)): policy.file_sha(p)
-                 for p in section.rglob('*') if p.is_file()
-                 and (p != section / 'manifest.json' if text_core else p.name != 'manifest.json')}
+        files = manifest_files(section)
         store.put_json(section / 'manifest.json', {'schema_version': 1,
                        'profile_revision': config['profile_revision'], 'files': files})
         verify_manifest(section)

@@ -88,7 +88,7 @@ class ReleaseValidation(unittest.TestCase):
         # pure aggregation over validator records: a finalized, replay-
         # verified baseline with an exercised gate counts as one evaluation
         verified_baseline = {'section': 'baseline', 'present': True, 'verified': True,
-                             'profile_id': 'p-1'}
+                             'profile_id': 'p-1', 'evidence_kind': 'REAL_MODEL'}
         gated = {'section': 'runtime-performance', 'present': True, 'verified': True,
                  'profile_id': 'p-1', 'advancement_gate': {'decision': 'ADVANCE'}}
         entry = release_validation._evaluation_from_record(

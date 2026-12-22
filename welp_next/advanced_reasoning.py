@@ -246,8 +246,7 @@ def report_section(campaign):
                 raise policy.CheckError('finalization.report: refusing rewrite')
         else:
             store.put(report, text.encode())
-        files = {str(p.relative_to(target)): policy.file_sha(p)
-                 for p in target.rglob('*') if p.is_file() and p.name != 'manifest.json'}
+        files = reporting.manifest_files(target)
         store.put_json(target / 'manifest.json', {'schema_version': 1, 'files': files,
                                                 'profile_revision': config['profile_revision']})
         reporting.verify_manifest(target)
