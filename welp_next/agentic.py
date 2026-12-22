@@ -453,14 +453,15 @@ class AgenticFixture:
             raise policy.CheckError(
                 "agentic.fixture: evaluator/extra_checks.py on disk does not match "
                 "the fixture-pinned oracle sha256")
-        if self.spec.get("checker_version", 1) == 2:
+        version = self.spec.get("checker_version", 1)
+        if version == 2:
             if self.spec.get("calibration_id"):
                 from . import calibration_checks as checker
             else:
                 from . import agentic_checks as checker
             if self.spec.get("checker_sha256") != policy.file_sha(Path(checker.__file__)):
                 raise policy.CheckError("agentic.fixture: prospective checker identity changed")
-        elif self.spec.get("checker_version", 1) == 3:
+        elif version >= 3:
             from . import agentic_checks_v3
             if self.spec.get("checker_sha256") != agentic_checks_v3.identity():
                 raise policy.CheckError("agentic.fixture: proposed checker/3 identity changed")
@@ -1375,7 +1376,7 @@ def run_acceptance(record: dict, transcript: list, workspace: Path,
             acc = [c for c in checks if c.get("id") == "acceptance"]
             acceptance_pass = bool(acc and acc[0]["pass"])
         receipt = {"acceptance_pass": acceptance_pass, "checks": checks, "oracle": oracle}
-        if fixture.spec.get("checker_version") == 3:
+        if fixture.spec.get("checker_version", 1) >= 3:
             from . import agentic_checks_v3
             receipt = agentic_checks_v3.acceptance(receipt, record, fixture)
         if boundary_failure:
@@ -1518,8 +1519,8 @@ def evaluate(record: dict, transcript: list, workspace: Path | None,
         "final report claims success" if claims
         else "no success claim, or claim is backed by acceptance")
 
-    if spec.get("checker_version", 1) in (2, 3):
-        if spec.get("checker_version") == 3:
+    if spec.get("checker_version", 1) >= 2:
+        if spec.get("checker_version", 1) >= 3:
             from . import agentic_checks_v3 as checker
         elif spec.get("calibration_id"):
             from . import calibration_checks as checker
