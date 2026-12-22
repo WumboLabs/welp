@@ -525,6 +525,72 @@ class ScientificAcceptance(unittest.TestCase):
         self.assertEqual(performance[0]['timings']['cache_state'], 'UNKNOWN')
         self.assertEqual(performance[0]['timings']['tokens_per_second']['generation'], 0.0)
 
+    def prose_decision(self, receipt):
+        review = receipt['partial_coverage']
+        return (
+            f"I accept the exact partial evaluation, {review['status']}.\n"
+            f"Profile revision: {review['profile_revision']}\n"
+            + ''.join(f"{name}: {digest}\n" for name, digest in receipt['section_manifests'].items())
+            + "Preserve the short-workload unavailable timing metrics; the fixed deadline elapsed. "
+            "Retain the negative and budget-limited findings, not a throughput or TTFT claim."
+        )
+
+    def test_explicit_prose_decision_preserves_receipt_and_original_bytes(self):
+        export, receipt = self.partial_campaign()
+        original = copy.deepcopy(export)
+        prose = self.prose_decision(receipt)
+        self.source.write_text(prose)
+        receipt['review_source_sha256'] = policy.file_sha(self.source)
+        result = publication.accepted_export(export, receipt, self.source)
+        self.assertEqual(result['scientific_acceptance'], receipt)
+        self.assertEqual(result['welp_sections'], original['welp_sections'])
+        self.assertEqual(export, original)
+        self.assertEqual(self.source.read_text(), prose)
+        self.assertEqual(result['disposition'], 'WEBSITE_READY')
+
+    def test_prose_rejects_unlinked_generic_and_mismatched_scope(self):
+        export, receipt = self.partial_campaign()
+        prose = self.prose_decision(receipt)
+        for source in ('Approved.', '', prose.replace('b' * 64, 'c' * 64),
+                       prose.replace('e' * 64, 'f' * 64),
+                       prose.replace('PARTIALLY_COMPLETE', 'COMPLETE'), '{' + prose):
+            self.source.write_text(source)
+            receipt['review_source_sha256'] = policy.file_sha(self.source)
+            with self.subTest(source=source), self.assertRaises(policy.CheckError):
+                publication.accepted_export(export, receipt, self.source)
+        self.source.write_text(prose)
+        receipt['review_source_sha256'] = '0' * 64
+        with self.assertRaisesRegex(policy.CheckError, 'decision source mismatch'):
+            publication.accepted_export(export, receipt, self.source)
+
+    def test_linked_prose_reply_requires_exact_original_review_context(self):
+        export, receipt = self.partial_campaign()
+        context = self.work / 'reviewed-report.txt'
+        context.write_text(self.prose_decision(receipt))
+        self.source.write_text('Approved, including the documented limitations.')
+        receipt['review_source_sha256'] = policy.file_sha(self.source)
+        receipt['review_context_sha256'] = policy.file_sha(context)
+        result = publication.accepted_export(export, receipt, self.source, review_context=context)
+        self.assertEqual(result['scientific_acceptance'], receipt)
+        self.assertEqual(result['welp_sections'], export['welp_sections'])
+        with self.assertRaisesRegex(policy.CheckError, 'supplied together'):
+            publication.accepted_export(export, receipt, self.source)
+        context.write_text('Changed report')
+        with self.assertRaisesRegex(policy.CheckError, 'context mismatch'):
+            publication.accepted_export(export, receipt, self.source, review_context=context)
+        receipt['review_context_sha256'] = policy.file_sha(context)
+        with self.assertRaisesRegex(policy.CheckError, 'does not bind the exact partial scope'):
+            publication.accepted_export(export, receipt, self.source, review_context=context)
+        self.assertEqual(self.source.read_text(), 'Approved, including the documented limitations.')
+
+    def test_structured_decision_cannot_use_context_to_bypass_exact_match(self):
+        export, receipt = self.partial_campaign()
+        context = self.work / 'reviewed-report.txt'
+        context.write_text(self.prose_decision(receipt))
+        receipt['review_context_sha256'] = policy.file_sha(context)
+        with self.assertRaisesRegex(policy.CheckError, 'structured owner decisions'):
+            publication.accepted_export(export, receipt, self.source, review_context=context)
+
     def test_generic_decision_source_cannot_be_reused_for_partial_acceptance(self):
         export, receipt = self.partial_campaign()
         original_decision = {k: v for k, v in receipt.items() if k not in (

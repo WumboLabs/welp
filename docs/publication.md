@@ -299,16 +299,33 @@ For this path only, add `partial_coverage` with these exact keys:
 | `unavailable_because` | The same workload IDs, each mapped to the owner's nonempty, evidence-backed explanation. An observed deadline does not establish its root cause. |
 | `supported_conclusions`, `unsupported_conclusions` | Nonempty public-safe prose identifying the conclusions accepted and what the record does not establish. |
 
-For partial acceptance, the original owner decision body must be a JSON object
-containing exactly the resulting receipt fields other than `schema`,
-`reviewed_at` and `review_source_sha256`. This includes `decision`, `basis`,
-`campaign_id`, `section_manifests` and `partial_coverage`, plus any applicable
-deferrals, scoring errata or human-review binding. Save and hash the exact
-decision bytes; the operator adds the three receipt metadata fields. The
-exporter matches the scope in both records, but cannot authenticate authorship
-or adjudicate review prose. A generic `HUMAN_ACCEPTED` decision cannot accept
-partial coverage. Keep the baseline; an accepted specialist remains separately
-attributed and does not fill a Core gap.
+The owner may authorize this exact scope in ordinary prose or in structured
+JSON. The operator retains the authenticated original decision bytes unchanged
+as `--review-source` and records their SHA-256 in `review_source_sha256`.
+The operator transcribes the approved scope into the existing structured
+receipt, including the exact gaps, evidence-backed reasons, conclusions,
+manifest bindings, and any deferrals or errata. A valid structured original
+decision continues to match the receipt exactly, excluding `schema`,
+`reviewed_at` and `review_source_sha256`.
+
+For a prose decision the operator must verify actual authorship, affirmative
+authorization of the exact scope and interpretation limits, and any reply
+linkage before recording HUMAN_ACCEPTED. If the owner explicitly approves a
+prior reviewed report or message, retain that original reviewed context and
+its provenance privately alongside the original reply; supply its exact
+bytes with `--review-context` and their SHA-256 as the optional
+`review_context_sha256` receipt field. This is the same decision, not a new
+approval. Either the original decision itself or its linked reviewed context
+must cite the exact profile revision, all section manifest digests and any
+applicable errata or human-review digests, and `PARTIALLY_COMPLETE`.
+The exporter checks these anchors and hashes, not natural-language intent or
+authorship. The operator must not substitute a newly generated draft for the
+original source/context, infer acceptance from ambiguous or unrelated prose,
+or broaden the approved interpretation. An unlinked generic approval is
+insufficient. Preserve both the original decision and reviewed context when
+applicable; only digests and the structured receipt enter the public export.
+Keep the baseline; an accepted specialist remains separately attributed and
+does not fill a Core gap.
 The public envelope is still `wumbolabs-labs-publication/1`; it keeps the original
 coverage, rows, observed repeat data, and the partial receipt facet, with
 limitations in existing `quality.key_guardrails`. Historical complete receipts

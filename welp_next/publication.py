@@ -227,10 +227,12 @@ def _require_reused_v4_baseline(source, config):
                 'publication.source: reused /4 unscorable outcomes need an independently bound source review')
 
 
-def export_campaign(campaign, *, acceptance=None, review_source=None):
+def export_campaign(campaign, *, acceptance=None, review_source=None, review_context=None):
     """Replay original evidence before exporting it or applying owner acceptance."""
     if (acceptance is None) != (review_source is None):
         raise policy.CheckError('publication.acceptance: receipt and decision source are both required')
+    if review_context is not None and acceptance is None:
+        raise policy.CheckError('publication.acceptance: review context requires a decision receipt')
     campaign = Path(campaign)
     validated = release_validation.validate_campaign(campaign)
     if not validated['sections'] or not validated['all_finalized_sections_verified']:
@@ -490,7 +492,7 @@ def export_campaign(campaign, *, acceptance=None, review_source=None):
     if acceptance is not None:
         return _accepted_export(result, acceptance, review_source, baseline_evidence,
                                 verified_ordinary_core=ordinary_core and not qualification,
-                                verified_text_core=verified_text_core)
+                                verified_text_core=verified_text_core, review_context=review_context)
     return result
 
 
@@ -555,7 +557,7 @@ def _documented_limitations(section, evidence, source, basis):
             '{indeterminate} indeterminate (UNSCORABLE_ANSWER).').format(**totals)
 
 
-def accepted_export(export, acceptance, review_source):
+def accepted_export(export, acceptance, review_source, *, review_context=None):
     """Apply an operator-recorded scientific decision, never an approval flag.
 
     The operator must obtain the actual human decision before recording it.
@@ -563,11 +565,11 @@ def accepted_export(export, acceptance, review_source):
     by hashes; the public receipt contains neither private source bytes nor names.
     This does not authenticate a reviewer or replace scientific review.
     """
-    return _accepted_export(export, acceptance, review_source)
+    return _accepted_export(export, acceptance, review_source, review_context=review_context)
 
 
 def _accepted_export(export, acceptance, review_source, baseline_evidence=None, *,
-                     verified_ordinary_core=False, verified_text_core=False):
+                     verified_ordinary_core=False, verified_text_core=False, review_context=None):
     def require(condition, message):
         if not condition:
             raise policy.CheckError('publication.acceptance: ' + message)
@@ -708,16 +710,44 @@ def _accepted_export(export, acceptance, review_source, baseline_evidence=None, 
     if partial_binding is not None:
         receipt['partial_coverage'] = partial_review
     public_safe(receipt)
+    require((review_context is None) == ('review_context_sha256' not in acceptance),
+            'review context and its digest must be supplied together')
+    require(review_context is None or partial_binding is not None,
+            'review context is only supported for an explicit partial-coverage prose decision')
     if partial_binding is not None:
-        # A generic but correctly hashed owner decision cannot approve partial coverage.
         try:
             decision = json.loads(source)
-        except ValueError as exc:
-            raise policy.CheckError(
-                'publication.acceptance: partial review needs a structured owner decision source') from exc
-        require(decision == {k: v for k, v in receipt.items()
-                             if k not in ('schema', 'reviewed_at', 'review_source_sha256')},
-                'original owner decision does not explicitly authorize the exact partial scope')
+        except (ValueError, UnicodeDecodeError):
+            try:
+                approval = source.decode('utf-8')
+            except UnicodeDecodeError as exc:
+                raise policy.CheckError('publication.acceptance: original prose decision must be UTF-8') from exc
+            require(approval.strip() and not approval.lstrip().startswith(('{', '[')),
+                    'original prose decision must be nonempty, not malformed JSON')
+            scope = approval
+            if review_context is not None:
+                context = Path(review_context).read_bytes()
+                require(acceptance['review_context_sha256'] == hashlib.sha256(context).hexdigest(),
+                        'original reviewed context mismatch')
+                try:
+                    scope = context.decode('utf-8')
+                except UnicodeDecodeError as exc:
+                    raise policy.CheckError('publication.acceptance: original reviewed context must be UTF-8') from exc
+                receipt['review_context_sha256'] = acceptance['review_context_sha256']
+            identities = {partial_binding['profile_revision'], *manifests.values(),
+                          *(item['manifest_sha256'] for item in exclusions.values()),
+                          *errata.values()}
+            if human_review_sha is not None:
+                identities.add(human_review_sha)
+            cited = set(re.findall(r'(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])', scope))
+            require(identities <= cited and re.search(r'\bPARTIALLY_COMPLETE\b', scope),
+                    'original prose decision or its reviewed context does not bind the exact partial scope')
+        else:
+            require(review_context is None,
+                    'structured owner decisions must match the receipt without review context')
+            require(decision == {k: v for k, v in receipt.items()
+                                 if k not in ('schema', 'reviewed_at', 'review_source_sha256')},
+                    'original owner decision does not explicitly authorize the exact partial scope')
     result = dict(export, disposition='WEBSITE_READY',
                   scientific_acceptance=receipt,
                   reason='HUMAN_ACCEPTED scientific review; routine public-safe publication is standing-authorized.')
@@ -797,6 +827,8 @@ def main(argv=None):
                         help='external evidence-bound HUMAN_ACCEPTED review receipt')
     parser.add_argument('--review-source', type=Path,
                         help='private original human decision source (hashed, never exported)')
+    parser.add_argument('--review-context', type=Path,
+                        help='private original scope explicitly approved in a linked prose reply (hashed, never exported)')
     parser.add_argument('--gameplay-media', type=Path,
                         help='event-bound captured MP4 descriptor; requires ffprobe')
     parser.add_argument('--gameplay-unavailable-reason',
@@ -806,7 +838,7 @@ def main(argv=None):
         raise policy.CheckError('publication.destination: export must not mutate its scientific source')
     value = export_campaign(args.campaign,
                             acceptance=store.read_json(args.acceptance) if args.acceptance else None,
-                            review_source=args.review_source)
+                            review_source=args.review_source, review_context=args.review_context)
     if args.gameplay_media and args.gameplay_unavailable_reason:
         raise policy.CheckError('publication.media: captured footage and unavailable reason are exclusive')
     if args.gameplay_media:

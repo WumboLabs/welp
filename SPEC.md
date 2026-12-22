@@ -1523,7 +1523,10 @@ performance observations with the original required repeats intact. Missing
 evidence, unresolved scoring discrepancies and technical `INVALID` outcomes
 cannot be waived. The [explicit partial-coverage decision](docs/publication.md#partial-baseline-acceptance)
 binds the original profile revision, coverage, exact measurement gaps, section
-manifests and interpretation limits. Coverage stays partial; unavailable
+manifests and interpretation limits. The operator may record the exact
+structured receipt from an authenticated, explicitly scoped prose approval
+(including a reply to its retained reviewed scope) or an equivalent structured
+decision. Coverage stays partial; unavailable
 metrics are not zero, and independent specialist findings do not fill Core gaps.
 
 Publish event files to `WumboLabs/evaluations`, cite their actual full commit/path

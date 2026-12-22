@@ -148,6 +148,15 @@ software controls do not create model observations. The exact-package CPU
 regression and private evidence remain separate from the immutable public
 manifest and are not included in the package.
 
+## v1.7.5 maintenance candidate
+
+Partial-baseline acceptance accepts an authorized original prose decision or
+a linked reviewed scope using the existing scientific acceptance receipt.
+The original decision digest and science, evidence, publication and safety
+requirements stay unchanged. This is publication-only software maintenance;
+qualification checks the exact package and historical replay, without new
+model inference or scientific execution.
+
 ## v1.7.4 maintenance candidate
 
 The opt-in paired meter preserves literal-token handling and native geometry.

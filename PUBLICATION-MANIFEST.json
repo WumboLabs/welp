@@ -1,6 +1,6 @@
 {
   "schema": "welp-public-source-manifest/1",
-  "release": "WELP v1.7.4",
+  "release": "WELP v1.7.5",
   "legacy_reference_commit": "228dfe6cd0785470d7e4f778f0e3f08ca413bbc7",
   "license": "Apache-2.0",
   "files": [
@@ -24,27 +24,27 @@
     },
     {
       "path": "README.md",
-      "bytes": 25983,
+      "bytes": 25984,
       "mode": 420,
-      "sha256": "6ed064847ccfc05fc624bd2a25c0273d9e8e1c32aa2024539457eafa1bc3859c"
+      "sha256": "8829db09786e78397ee1553eba75d8ddcbea398a922de644ed796098999cb6e3"
     },
     {
       "path": "SPEC.md",
-      "bytes": 152514,
+      "bytes": 152712,
       "mode": 420,
-      "sha256": "9c57194ae2fabf82d958a49b756d6b297909c3c9afa892b640fc643c17b0ea43"
+      "sha256": "29863b274b4fa1d988f7ec08670f1272fa0ffd9d88ba119bbd4483300a23b1d2"
     },
     {
       "path": "docs/publication.md",
-      "bytes": 23163,
+      "bytes": 24291,
       "mode": 420,
-      "sha256": "642136e1b7c27de85578a13ca77038f26b1d91e8053b626a670727122a72d494"
+      "sha256": "db0933d192cf52d5986d568db14bb595a47646f3db487d8c771a1a528cf3f5f6"
     },
     {
       "path": "docs/release-validation.md",
-      "bytes": 16904,
+      "bytes": 17355,
       "mode": 420,
-      "sha256": "c6855d43e432645ebf65f8a5ae9481a649a8a30cb02de5b298888a45cd1a9b23"
+      "sha256": "aabfd403cd302e0e6c41595a30c5b6a3f9db12429abf7e2d5a5b72f87c3887c4"
     },
     {
       "path": "fixtures/agentic/calibration/manifest.json",
@@ -918,9 +918,9 @@
     },
     {
       "path": "tests/test_publication_acceptance.py",
-      "bytes": 33580,
+      "bytes": 37658,
       "mode": 420,
-      "sha256": "02d015f39133510ae9678b05d68580f313fe4627c2e1db8b3c6382f4a8912ef5"
+      "sha256": "3cf514c2053a750ab7d7686c4627be604350eb2110f022bccd2920c305ee0317"
     },
     {
       "path": "tests/test_publication_core_v4.py",
@@ -1176,9 +1176,9 @@
     },
     {
       "path": "welp_next/publication.py",
-      "bytes": 49613,
+      "bytes": 51995,
       "mode": 420,
-      "sha256": "354b2db1acf5899075cd75af883f9306a2869b9c1a5efa18e39bd389ae22c177"
+      "sha256": "864b62cb6b374919ef3cfd0d6a9ce2115cf5e29f62b597a5257e4ce0ea62c672"
     },
     {
       "path": "welp_next/release_continuity.py",
