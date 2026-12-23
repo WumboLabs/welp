@@ -208,7 +208,7 @@ class TextFixtureAndAdmission(unittest.TestCase):
         code, plan = cli('plan', '--profile', support.write_profile(
             self.work, default, name='default.json'))
         self.assertEqual(code, 0, plan)
-        self.assertEqual(plan['framework']['methodology'], policy.METHODOLOGY_M4)
+        self.assertEqual(plan['framework']['methodology'], policy.METHODOLOGY_M5)
 
     def test_precommitment_refuses_missing_dependencies_without_generation(self):
         variants = {}

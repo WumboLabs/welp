@@ -848,7 +848,7 @@
       "path": "tests/test_core_v4.py",
       "bytes": 21395,
       "mode": 420,
-      "sha256": "16868872e29f0818493faa1f45cb18eb4afdcb2ed54bb908053d9435374fd5a6"
+      "sha256": "eabfca45cfebe28358d98ccafa9320ed3b0195c11f6b68a20874b183282f6880"
     },
     {
       "path": "tests/test_core_v4_advanced.py",
@@ -1040,7 +1040,7 @@
       "path": "tests/test_text_core.py",
       "bytes": 44677,
       "mode": 420,
-      "sha256": "81a7ae57a8a15d84ddf97b9a7df54f1443d655dd976e83df52f5df25fb97f2b4"
+      "sha256": "ead09501a7ba31afd03d68ffadaa7bdaef54f869d4c2e3afa6fe659fd06a4a03"
     },
     {
       "path": "welp_next/__init__.py",

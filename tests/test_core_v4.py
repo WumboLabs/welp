@@ -233,7 +233,7 @@ class CoreV4Integration(unittest.TestCase):
             del default['framework']['methodology']
             code, default_plan = cli('plan', '--profile', support.write_profile(
                 cls.work, default, name='default-profile.json'))
-            if code != 0 or default_plan['framework']['methodology'] != policy.METHODOLOGY_M4:
+            if code != 0 or default_plan['framework']['methodology'] != policy.METHODOLOGY_M5:
                 raise AssertionError(default_plan)
             code, plan = cli('plan', '--profile', path)
             if code != 0:
