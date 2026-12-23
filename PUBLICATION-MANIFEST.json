@@ -660,9 +660,9 @@
     },
     {
       "path": "tests/__main__.py",
-      "bytes": 5995,
+      "bytes": 6445,
       "mode": 420,
-      "sha256": "749dde675966606edfe17280743d26d8531ea36b50730734dc89e54cea69bb30"
+      "sha256": "2540370e822cb25c490756173d3afd344ecf487d4df5c41b541d74a54f98192c"
     },
     {
       "path": "tests/artifacts/core-v4-reference/REFERENCE-ANCHORS.md",
@@ -1242,9 +1242,9 @@
     },
     {
       "path": "welp_next/release_validation.py",
-      "bytes": 41601,
+      "bytes": 41954,
       "mode": 420,
-      "sha256": "42e00f3e7ffa6d89d9ab8d82cc4b468c25ff896f2605eef0aba8672e34488068"
+      "sha256": "561bd3a8a7281c300268eca56b55415aa10229ae52e0bd5d66a4de173d6bcf8e"
     },
     {
       "path": "welp_next/remote.py",

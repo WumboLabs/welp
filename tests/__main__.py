@@ -63,6 +63,10 @@ INTEGRATION_MODULES = frozenset({
     "test_text_core",
 })
 
+# Timing-sensitive deadline tests (tight <2s real-time assertions) run outside
+# the parallel worker pool so CPU contention cannot cause spurious 50ms slips.
+SERIAL_MODULES = frozenset({"test_harness_correction"})
+
 _RAN_RE = re.compile(r"^Ran (\d+) tests? in ", re.M)
 
 
@@ -140,10 +144,14 @@ def main(argv=None) -> int:
         for mod in modules:
             results.append(_run_module(mod, args.verbose))
     else:
+        parallel_mods = [m for m in modules if m not in SERIAL_MODULES]
+        serial_mods = [m for m in modules if m in SERIAL_MODULES]
         with ThreadPoolExecutor(max_workers=jobs) as pool:
-            futures = {pool.submit(_run_module, mod, args.verbose): mod for mod in modules}
+            futures = {pool.submit(_run_module, mod, args.verbose): mod for mod in parallel_mods}
             for fut in as_completed(futures):
                 results.append(fut.result())
+        for mod in serial_mods:
+            results.append(_run_module(mod, args.verbose))
     wall = time.monotonic() - wall_start
     results.sort(key=lambda r: r["module"])
     failed = [r for r in results if not r["ok"]]

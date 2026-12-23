@@ -640,8 +640,14 @@ def _qualified_advanced(root, section, accepted, baselines):
         _require_qualification(original['verified'], f'{root}/{section}: original Advanced replay failed')
         # The pinned verifier already checked the exact execution inventory.
         # Candidate replay independently checks the same fixture, grant, admission and outcomes.
+        # Pre-v1.8.0 verifiers omit the additive v1.8.0 diagnostic keys
+        # ('evidence_kind', 'verification'); every historical key must still match exactly.
         result = _validate_section(root, section, baseline_replay_root=replay_root, historical_replay=True)
-        _require_qualification(result == original, f'{root}/{section}: incompatible candidate replay')
+        _require_qualification(
+            result.get('verified') is True
+            and all(result.get(k) == v for k, v in original.items())
+            and (set(result) - set(original)) <= {'evidence_kind', 'verification'},
+            f'{root}/{section}: incompatible candidate replay')
         attribution['qualification_basis'] = 'historical-advanced-replay'
     else:
         result = validate_section(root, section, baseline_replay_root=replay_root)
