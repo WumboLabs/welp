@@ -1,6 +1,6 @@
 # WELP — Modular Model Evaluation
 
-**Operational Stable:** [`v1.7.5`](https://github.com/WumboLabs/welp/releases/tag/v1.7.5) (`888d680550b1f29e2aa16e0a2d92347ecb40cfc6`, `worktrees/stable`).
+**Current Public Source Release & Operational Stable:** [`v1.8.0`](https://github.com/WumboLabs/welp/releases/tag/v1.8.0) (`worktrees/stable`; immediate rollback: [`v1.7.5`](https://github.com/WumboLabs/welp/releases/tag/v1.7.5) at `888d680550b1f29e2aa16e0a2d92347ecb40cfc6`).
 **Canonical workspace:** `/home/cheez/Projects/ai/welp` (`worktrees/development` for engineering development).
 
 - **Normative scientific specification:** [`SPEC.md`](SPEC.md)
