@@ -336,7 +336,7 @@ For this path only, add `partial_coverage` with these exact keys:
 
 **Owner-authorized maintenance correction, December 22:** the prose route was
 introduced in operational Stable v1.7.5 and remains supported in operational
-Stable v1.9.1 and Development. The historical
+Stable v1.9.2 and Development. The historical
 v1.7.4 release retains its original input-format restriction.
 
 The owner may authorize this exact scope in ordinary prose or in structured

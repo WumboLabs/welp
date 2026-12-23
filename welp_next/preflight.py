@@ -264,10 +264,13 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
             # reasoning route instead of the historical <think> suffix probe).
             # Replay the same native metadata transport during admission and execution.
             from . import context
+            meter_origin = policy.meter_origin_relative(profile)
+            def meter_post(path, value, *, raw_body=None):
+                return metadata(path, value, raw_body=raw_body, origin_relative=meter_origin)
             probe = {"messages": [{"role": "user", "content": "WELP preflight template rendering only."}],
                      **profile["reasoning"]["controls"]}
-            first = context.observe_prompt(profile, probe, metadata)
-            repeat = context.observe_prompt(profile, probe, metadata)
+            first = context.observe_prompt(profile, probe, meter_post)
+            repeat = context.observe_prompt(profile, probe, meter_post)
             replay = []
             for witness in declaration.get("witnesses") or []:
                 name = witness.get("name")
@@ -284,9 +287,9 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
                     if hashlib.sha256(witness_bytes).hexdigest() != witness["request"]["sha256"]:
                         raise _HttpFailure("meter.witness.request", {"witness": name})
                     measurement = context.observe_prompt(
-                        profile, body, lambda path, value: metadata(path, value, raw_body=witness_bytes))
+                        profile, body, lambda path, value: meter_post(path, value, raw_body=witness_bytes))
                 else:
-                    measurement = context.observe_prompt(profile, body, metadata)
+                    measurement = context.observe_prompt(profile, body, meter_post)
                 ids = policy.meter_observation_ids(profile, measurement)
                 replay.append({"name": name,
                                "request_sha256": (witness.get("request") or {}).get("sha256"),
@@ -298,10 +301,10 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
                                    "witness_replay": replay}
             if policy.native_configuration(profile) and not live_text and "controls_contrast" in profile["reasoning"]:
                 body = {**probe, **profile["reasoning"]["controls_contrast"]}
-                echo["contrast_probe"] = context.observe_prompt(profile, body, metadata)
+                echo["contrast_probe"] = context.observe_prompt(profile, body, meter_post)
             if live_text:
                 history = policy.text_history_probe(profile)
-                measurement = context.observe_prompt(profile, history, metadata)
+                measurement = context.observe_prompt(profile, history, meter_post)
                 controls_contrast = profile["reasoning"].get("controls_contrast")
                 echo["text_history"] = {
                     "request": measurement.pop("render_request"), "response": measurement.pop("render_response"),
@@ -309,9 +312,9 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
                 if controls_contrast is not None:
                     contrast = {**history, **controls_contrast}
                     echo["text_history"].update(contrast_request=contrast,
-                                                contrast_response=metadata(policy.meter_prompt_path(profile), contrast))
+                                                contrast_response=meter_post(policy.meter_prompt_path(profile), contrast))
                 if not policy.protocol_defects(profile, echo):
-                    echo["text_reserve"] = _text_reserve_evidence(profile, declaration, metadata)
+                    echo["text_reserve"] = _text_reserve_evidence(profile, declaration, meter_post)
         elif policy.is_native_llama_cpp(profile):
             probe = {"messages": [{"role": "user", "content": "WELP preflight template rendering only."}],
                      **profile["reasoning"]["controls"]}
@@ -379,16 +382,18 @@ def validate_text_reserve(profile, echo):
     retained = {}
     expected = set()
     declaration = policy.context_meter_declaration(profile)
+    prompt_required = policy.meter_contract(profile) != policy.TOKEN_METER_CONTRACT
     for uid, task, row, request, original in _text_reserve_inputs(profile, declaration):
         expected.add(uid)
         measurement = rows.get(uid) or {}
         prompt = (measurement.get("render_response") or {}).get("prompt")
         tokens = policy.meter_observation_ids(profile, measurement)
         reserve = policy.task_budget(profile, task)["max_tokens"]
-        if (measurement.get("render_request") != request or not isinstance(prompt, str) or not prompt
+        if (measurement.get("render_request") != request
+                or (prompt_required and (not isinstance(prompt, str) or not prompt))
                 or not tokens or len(tokens) + reserve > policy.usable_context_capacity(profile)
                 or (original is not None and (
-                    prompt != original["render_response"]["prompt"]
+                    (prompt_required and prompt != original["render_response"]["prompt"])
                     or tokens != policy.meter_observation_ids(profile, original)))):
             raise CheckError(f"text_core.reserve: native geometry, parity or reserve mismatch for {uid}")
         if row is not None:

@@ -177,7 +177,7 @@ def _result(profile, bindings, meter, error, qualified):
             'tokenize_request', 'tokenize_response', 'input_tokens', 'context_capacity'}:
         _fail('malformed meter evidence')
     paired = policy.paired_meter(profile)
-    method = policy.PAIRED_METER_CONTRACT if paired else 'native_apply_template_tokenize_with_tools'
+    method = policy.meter_contract(profile) if paired else 'native_apply_template_tokenize_with_tools'
     if (meter['method'] != method
             or meter['request_sha256'] != bindings['request_sha256']
             or policy.digest(meter['render_request']) != bindings['request_sha256']

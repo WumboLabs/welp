@@ -1,6 +1,6 @@
 {
   "schema": "welp-public-source-manifest/1",
-  "release": "WELP v1.9.1",
+  "release": "WELP v1.9.2",
   "legacy_reference_commit": "228dfe6cd0785470d7e4f778f0e3f08ca413bbc7",
   "license": "Apache-2.0",
   "files": [
@@ -30,15 +30,15 @@
     },
     {
       "path": "README.md",
-      "bytes": 91094,
+      "bytes": 92112,
       "mode": 420,
-      "sha256": "62df6288eb1042c5b98916d09f7bfa3ef3669881d9cba26915566dbbcdd8a7e2"
+      "sha256": "1cd99495f39edcf96dd09c4b6055b43dbb83aab790e0f6921d31019f814986c0"
     },
     {
       "path": "SPEC.md",
       "bytes": 212595,
       "mode": 420,
-      "sha256": "460557922de409dfdacfc1dc61c207e64a0cd8d40fc516c48e83f0a2d9fec2cd"
+      "sha256": "af4cee45d9435893db5a222103a8fc3883c880c150ff8ca919486a93589ed986"
     },
     {
       "path": "docs/core-provenance.md",
@@ -50,13 +50,13 @@
       "path": "docs/publication.md",
       "bytes": 26237,
       "mode": 420,
-      "sha256": "81a2d3c3e64f172fa5ae457e6217f2d732482af4c2396c60f3fbcbe0c4f108c9"
+      "sha256": "8bb6188a390f3f4b96287bbfaeed2506ec8f64106bdc83d21e01fd1353993da0"
     },
     {
       "path": "docs/release-history.md",
-      "bytes": 3916,
+      "bytes": 4455,
       "mode": 420,
-      "sha256": "34713727bdc937f126704c6e67b4f88a193ea0333c1cabe7c4348e0328a14e01"
+      "sha256": "c15a2fd8e07876df06c4adb3c7605412e75e2e1fef10735b243726547de09d35"
     },
     {
       "path": "docs/release-validation.md",
@@ -948,9 +948,9 @@
     },
     {
       "path": "tests/test_paired_meter.py",
-      "bytes": 4556,
+      "bytes": 15832,
       "mode": 420,
-      "sha256": "4c962d3ff459fedc00af0c6b2b2762751d9b080786d6df34c38dbf504afbf20b"
+      "sha256": "c90ab6d98b818ce78a7030fd2bc7001005fbf8b1506dc9dd3fae8faea4942856"
     },
     {
       "path": "tests/test_plan_preflight.py",
@@ -1140,15 +1140,15 @@
     },
     {
       "path": "welp_next/context.py",
-      "bytes": 51028,
+      "bytes": 51149,
       "mode": 420,
-      "sha256": "654796e2bad4efcd12aba4a306da86524e7b65330643ae206c6d52e4885dfff3"
+      "sha256": "34855d322608f6f54ad22e93584bfb0048824b2ed44f6719ce64645e2fee7089"
     },
     {
       "path": "welp_next/diagnostic.py",
-      "bytes": 19820,
+      "bytes": 19824,
       "mode": 420,
-      "sha256": "c4ab233900cbe8253d01bc80814c383683a4ae6014f617cf3cad42b431952bbd"
+      "sha256": "9c5e48984c2fa2ede485014bf729ad060f1934015cf8380baaa05a8d32dfeb24"
     },
     {
       "path": "welp_next/heli_cdp_driver.py",
@@ -1188,9 +1188,9 @@
     },
     {
       "path": "welp_next/native_fit.py",
-      "bytes": 15598,
+      "bytes": 15600,
       "mode": 420,
-      "sha256": "3f2521ba9ca106beb5e04f4b2ff941baa8635a827cd3efbab0e17e5a80918446"
+      "sha256": "44152d807f8ba52ad7259c694decf112f4cdb02e3d1f0ae1bc1d67e7d05165cd"
     },
     {
       "path": "welp_next/native_fit_qualification.py",
@@ -1218,15 +1218,15 @@
     },
     {
       "path": "welp_next/policy.py",
-      "bytes": 133773,
+      "bytes": 137718,
       "mode": 420,
-      "sha256": "f0ad6ada3ba4fa8d48c3d4d62c535ec57206fcc7daf194dc14bcf994a2a280ae"
+      "sha256": "6ad8f83bfd3179046b40e33f0c83d0618796e2f47aa42583f37083dc9d30817d"
     },
     {
       "path": "welp_next/preflight.py",
-      "bytes": 22201,
+      "bytes": 22581,
       "mode": 420,
-      "sha256": "fb01844cb82b35287b4abe8da1606f06c64b0fdd350d1bebe5d7937ea922acea"
+      "sha256": "cba8ca5bc78d0454d22947fbbecd6732529ea705fc1b010c94bbba79147fbdd6"
     },
     {
       "path": "welp_next/profile_author.py",
@@ -1384,20 +1384,5 @@
       "mode": 420,
       "sha256": "56d64941e1f0e3a6ee9dbca584e74e84778c35acfe822666e71457c4e631e440"
     }
-  ],
-  "exclusions": [
-    "raw campaigns",
-    "private reviewer attribution",
-    "internal agent instructions",
-    "model weights",
-    "host configuration",
-    "credentials",
-    "temporary files",
-    "private execution milestones"
-  ],
-  "validation": {
-    "result": "EXTERNAL_QUALIFICATION_RECORD",
-    "note": "The exact package is frozen before testing; see the release qualification record for actual regression and evidence results."
-  },
-  "legacy_scientific_acceptance_date": "2026-11-11"
+  ]
 }

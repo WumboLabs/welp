@@ -44,6 +44,7 @@ import json
 import math
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from . import policy, preflight
@@ -83,7 +84,8 @@ def _post_json(profile: dict, path: str, payload: dict, *, deadline=None, same_o
     paths with identical special-token behavior to inference. This runs at
     execution time only, never offline.
     """
-    url = profile["runtime"]["serve"]["endpoint"].rstrip("/") + path
+    base = profile["runtime"]["serve"]["endpoint"].rstrip("/")
+    url = urllib.parse.urljoin(base, path) if policy.meter_origin_relative(profile) else base + path
     body = policy.canonical(payload)
     headers = preflight.runtime_headers(profile)
     request = urllib.request.Request(
@@ -176,7 +178,7 @@ def measure_factory(profile: dict, messages: list, markers: dict, client=None,
         return len(ids), offsets
 
     meta = {
-        "method": policy.PAIRED_METER_CONTRACT if paired else _MEASURE_METHOD,
+        "method": policy.meter_contract(profile) if paired else _MEASURE_METHOD,
         "engine": f"{engine['name']}/{engine['version']}",
         "model_sha256": profile["model"]["artifact"]["sha256"],
         "template_sha256": profile["model"]["tokenizer_chat_template"]["sha256"],
@@ -301,7 +303,7 @@ def measure_native_request(profile: dict, body: dict, *, deadline=None, exact=Fa
     transport = {} if deadline is None else {"deadline": deadline}
     if exact or paired:
         transport["same_origin"] = True
-    evidence = {"method": policy.PAIRED_METER_CONTRACT if paired else "native_apply_template_tokenize_with_tools",
+    evidence = {"method": policy.meter_contract(profile) if paired else "native_apply_template_tokenize_with_tools",
                 "request_sha256": policy.digest(body), "render_request": payload,
                 "render_response": None, "tokenize_request": None,
                 "tokenize_response": None, "input_tokens": None,
@@ -563,7 +565,7 @@ def validate_construction(profile: dict, original_task: dict, prepared_task: dic
 
     meta = evidence.get("measure_meta") or {}
     paired = policy.paired_meter(profile)
-    method = policy.PAIRED_METER_CONTRACT if paired else _MEASURE_METHOD
+    method = policy.meter_contract(profile) if paired else _MEASURE_METHOD
     if meta.get("method") != method:
         raise policy.CheckError(f"{name}: measure_meta.method must be {method}")
     if paired:

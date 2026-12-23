@@ -189,7 +189,7 @@ def _attempt(profile, uid, path, admission):
     # Metadata, not generation; preserve actual native rendering/token identities.
     if policy.paired_meter(profile):
         meter = context.measure_native_request(profile, _body(profile, uid, messages))
-        prompt = meter['render_response']['prompt']
+        prompt = meter['render_response'].get('prompt')
         tokens = meter['render_response']['tokens']
     else:
         render, tokenize = context.token_client(profile)

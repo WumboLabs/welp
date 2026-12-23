@@ -117,6 +117,8 @@ COVERAGE_REQUIREMENTS = ("full", "partial")
 #: declared transports bind adapter, geometry and original usage witnesses.
 CONTEXT_METER_CONTRACT = "context-meter/1"
 PAIRED_METER_CONTRACT = "context-meter-paired/1"
+TOKEN_METER_CONTRACT = "context-meter-tokens/1"
+SINGLE_ROUTE_METER_CONTRACTS = (PAIRED_METER_CONTRACT, TOKEN_METER_CONTRACT)
 METER_WITNESS_CLASSES = ("serialization", "literal_protection", "tool_continuation")
 
 #: Facet vocabularies (SPEC §5.1). Exactly these values, nothing else.
@@ -580,8 +582,20 @@ def context_meter_declaration(profile: dict) -> dict | None:
     return declaration if isinstance(declaration, dict) else None
 
 
+def meter_contract(profile: dict) -> str | None:
+    return (context_meter_declaration(profile) or {}).get("contract")
+
+
 def paired_meter(profile: dict) -> bool:
-    return (context_meter_declaration(profile) or {}).get("contract") == PAIRED_METER_CONTRACT
+    return meter_contract(profile) in SINGLE_ROUTE_METER_CONTRACTS
+
+
+def strict_paired_meter(profile: dict) -> bool:
+    return meter_contract(profile) == PAIRED_METER_CONTRACT
+
+
+def meter_origin_relative(profile: dict) -> bool:
+    return meter_contract(profile) == TOKEN_METER_CONTRACT
 
 
 def native_configuration(profile: dict) -> bool:
@@ -606,28 +620,43 @@ def paired_token_ids(profile: dict, response: object) -> list[int] | None:
     if not isinstance(response, dict) or "error" in response:
         return None
     ids = response.get("tokens")
+    margin = context_meter_declaration(profile)["context_margin"]
+    slack = response.get("context_slack")
+    slack_ok = (type(slack) is int and slack == margin
+                if strict_paired_meter(profile) or "context_slack" in response
+                else True)
     if (not isinstance(ids, list) or any(type(n) is not int or n < 0 for n in ids)
             or type(response.get("count")) is not int or response["count"] != len(ids)
             or type(response.get("max_model_len")) is not int
             or response["max_model_len"] != profile["runtime"]["context_capacity"]
-            or type(response.get("context_slack")) is not int
-            or response["context_slack"] != context_meter_declaration(profile)["context_margin"]):
+            or not slack_ok):
         return None
     return ids
 
 
 def meter_observation_ids(profile: dict, observation: dict, *, response_key="render_response") -> list[int] | None:
-    """Read the native vector from a retained paired or two-route observation."""
+    """Read the native vector from a retained single-route or two-route observation."""
     rendered = observation.get(response_key)
-    if not isinstance(rendered, dict) or not isinstance(rendered.get("prompt"), str):
+    if not isinstance(rendered, dict):
         return None
     request, response = observation.get("tokenize_request"), observation.get("tokenize_response")
     if paired_meter(profile):
-        if request is not None or response is not None or not rendered["prompt"]:
+        if request is not None or response is not None:
             return None
+        strict = strict_paired_meter(profile)
+        if strict or "prompt" in rendered:
+            if not isinstance(rendered.get("prompt"), str) or not rendered["prompt"]:
+                return None
         ids = paired_token_ids(profile, rendered)
-        room = rendered.get("remaining_context_tokens")
-        return ids if ids and type(room) is int and room == max(0, usable_context_capacity(profile) - len(ids)) else None
+        if not ids:
+            return None
+        if strict or "remaining_context_tokens" in rendered:
+            room = rendered.get("remaining_context_tokens")
+            if type(room) is not int or room != max(0, usable_context_capacity(profile) - len(ids)):
+                return None
+        return ids
+    if not isinstance(rendered.get("prompt"), str):
+        return None
     if request != meter_token_request(rendered["prompt"]) or not isinstance(response, dict):
         return None
     ids = response.get("tokens")
@@ -642,16 +671,19 @@ def _validate_file_reference(value: Any, field: str) -> None:
 
 def _validate_meter_declaration(declaration: dict, capacity: int) -> None:
     """Structural validation; content verification runs at admission."""
-    contracts = (CONTEXT_METER_CONTRACT, PAIRED_METER_CONTRACT)
+    contracts = (CONTEXT_METER_CONTRACT, *SINGLE_ROUTE_METER_CONTRACTS)
     if declaration.get("contract") not in contracts:
         _fail("capabilities.context_meter.contract", f"must be one of {contracts}")
-    if declaration["contract"] == PAIRED_METER_CONTRACT:
+    if declaration["contract"] in SINGLE_ROUTE_METER_CONTRACTS:
         margin = declaration.get("context_margin")
         if type(margin) is not int or not 0 <= margin < capacity:
             _fail("capabilities.context_meter.context_margin", "must be an integer below native capacity")
     for key in ("adapter", "geometry_evidence"):
         _validate_file_reference(declaration.get(key),
                                  f"capabilities.context_meter.{key}")
+    if declaration.get("deployment_identity") is not None:
+        _validate_file_reference(declaration["deployment_identity"],
+                                 "capabilities.context_meter.deployment_identity")
     witnesses = declaration.get("witnesses")
     if not isinstance(witnesses, list) or not witnesses:
         _fail("capabilities.context_meter.witnesses", "must be a nonempty list")
@@ -696,6 +728,44 @@ def _historical_adapter_candidates(path: str) -> list[Path]:
                 / "root-stale-snapshot" / "welp_next" / declared.name
             )
     return candidates
+
+
+def _deployment_identity_doc(profile: dict) -> tuple[dict | None, list[str]]:
+    """Verify optional hashed artifact + loaded-runtime identity evidence.
+
+    Used when a native endpoint's properties cannot report the absolute
+    artifact path directly (e.g. omitted or non-absolute runtime default).
+    Never overrides an explicit contradictory absolute path from the endpoint.
+    """
+    declaration = context_meter_declaration(profile)
+    ref = (declaration or {}).get("deployment_identity")
+    if ref is None:
+        return None, []
+    defects = _meter_file_defects(ref, "deployment_identity")
+    if defects:
+        return None, defects
+    doc, error = _meter_json(str(ref.get("path", "")))
+    if error is not None or not isinstance(doc, dict):
+        return None, ["meter.deployment_identity.body"]
+    artifact = profile["model"]["artifact"]
+    exe = doc.get("runtime_executable")
+    args = doc.get("launch_args")
+    reported = doc.get("reported_model_path")
+    checks = [
+        ("artifact_path", doc.get("artifact_path") == artifact["path"]),
+        ("artifact_sha256", doc.get("artifact_sha256") == artifact["sha256"]),
+        ("model_alias", doc.get("model_alias") == profile["runtime"]["serve"]["model_id"]),
+        ("runtime_executable", isinstance(exe, dict)
+         and isinstance(exe.get("path"), str) and exe["path"].startswith("/")
+         and bool(_HEX64.fullmatch(str(exe.get("sha256"))))),
+        ("launch_args", isinstance(args, list) and bool(args)
+         and all(isinstance(item, str) for item in args)
+         and artifact["path"] in args),
+        ("reported_model_path", reported is None
+         or (isinstance(reported, str) and bool(reported.strip()) and not reported.startswith("/"))),
+    ]
+    bad = [f"meter.deployment_identity.{name}" for name, ok in checks if not ok]
+    return (None if bad else doc), bad
 
 
 def _meter_file_defects(reference: Any, name: str) -> list[str]:
@@ -773,9 +843,11 @@ def meter_evidence_defects(profile: dict) -> list[str]:
         if not ok:
             defects.append("meter." + name)
 
-    check("contract", declaration.get("contract") in (CONTEXT_METER_CONTRACT, PAIRED_METER_CONTRACT))
+    check("contract", declaration.get("contract") in (CONTEXT_METER_CONTRACT, *SINGLE_ROUTE_METER_CONTRACTS))
     for key in ("adapter", "geometry_evidence"):
         defects.extend(_meter_file_defects(declaration.get(key), key))
+    _, identity_defects = _deployment_identity_doc(profile)
+    defects.extend(identity_defects)
     witnesses = declaration.get("witnesses")
     if not isinstance(witnesses, list) or not witnesses:
         check("witnesses", False)
@@ -1576,15 +1648,26 @@ def _generic_meter_defects(profile: dict, echo: object) -> list[str]:
     expected_request = {"messages": [{"role": "user",
                                       "content": "WELP preflight template rendering only."}],
                         **profile["reasoning"]["controls"]}
+    prompt_required = meter_contract(profile) != TOKEN_METER_CONTRACT
     rendered = probe.get("render_response")
     prompt = rendered.get("prompt") if isinstance(rendered, dict) else None
     tokens = meter_observation_ids(profile, probe)
     check("render.echo", probe.get("request") == expected_request
-          and isinstance(prompt, str) and bool(prompt))
+          and (not prompt_required or (isinstance(prompt, str) and bool(prompt))))
     check("tokenize", bool(tokens))
     if direct:
+        model_path = native_props.get("model_path")
+        artifact_path = profile["model"]["artifact"]["path"]
+        if model_path == artifact_path:
+            path_ok = True
+        elif isinstance(model_path, str) and model_path.startswith("/"):
+            path_ok = False
+        else:
+            identity_doc, id_defects = _deployment_identity_doc(profile)
+            path_ok = (identity_doc is not None and not id_defects
+                       and model_path == identity_doc["reported_model_path"])
         check("model.identity", native_props.get("model_alias") == profile["runtime"]["serve"]["model_id"]
-              and native_props.get("model_path") == profile["model"]["artifact"]["path"])
+              and path_ok)
         build = native_props.get("build_info")
         check("build", isinstance(build, str) and bool(build.strip()))
         params = settings.get("params") if isinstance(settings, dict) else None
@@ -1594,15 +1677,19 @@ def _generic_meter_defects(profile: dict, echo: object) -> list[str]:
             controls = profile["reasoning"].get("controls_contrast")
             alternate = echo.get("contrast_probe") or {}
             response = alternate.get("render_response")
+            alternate_tokens = meter_observation_ids(profile, alternate)
+            contrast_differs = (isinstance(response, dict) and response.get("prompt") != prompt
+                                if prompt_required else alternate_tokens != tokens)
             check("reasoning", controls is not None
                   and alternate.get("render_request") == {**expected_request, **controls}
-                  and bool(meter_observation_ids(profile, alternate))
-                  and response["prompt"] != prompt)
+                  and bool(alternate_tokens)
+                  and contrast_differs)
     repeat = {key: probe.get("repeat_" + key)
               for key in ("render_response", "tokenize_request", "tokenize_response")}
     repeated = repeat["render_response"]
     repeat_prompt = repeated.get("prompt") if isinstance(repeated, dict) else None
-    check("determinism", bool(tokens) and repeat_prompt == prompt
+    check("determinism", bool(tokens)
+          and (not prompt_required or repeat_prompt == prompt)
           and meter_observation_ids(profile, repeat) == tokens)
     witnesses = (context_meter_declaration(profile) or {}).get("witnesses") or []
     replay = probe.get("witness_replay")
@@ -1622,7 +1709,7 @@ def _generic_meter_defects(profile: dict, echo: object) -> list[str]:
             row_tokens = meter_observation_ids(profile, row)
             check(f"witness.replay.{name}", witness is not None
                   and row.get("request_sha256") == (witness.get("request") or {}).get("sha256")
-                  and isinstance(row_prompt, str) and bool(row_prompt)
+                  and (not prompt_required or (isinstance(row_prompt, str) and bool(row_prompt)))
                   and bool(row_tokens)
                   and len(row_tokens) == row.get("live_tokens") == witness.get("meter_tokens"))
         check("witness.replay.names", seen == set(declared))

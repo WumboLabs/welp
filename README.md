@@ -1,11 +1,11 @@
 # WELP — Modular Model Evaluation
 
-**Current Public Source Release & Operational Stable:** [`v1.9.1`](https://github.com/WumboLabs/welp/releases/tag/v1.9.1) (`worktrees/stable`; immediate rollback: [`v1.9.0`](https://github.com/WumboLabs/welp/releases/tag/v1.9.0) at `53849b5ec2f040476ea7f5bc3236074964538f38`).
+**Current Public Source Release & Operational Stable:** [`v1.9.2`](https://github.com/WumboLabs/welp/releases/tag/v1.9.2) (`worktrees/stable`; immediate rollback: [`v1.9.1`](https://github.com/WumboLabs/welp/releases/tag/v1.9.1) at `cb332c0bf221fccff507a55ae1ae4f54aecb02f2`).
 **Canonical workspace:** `/home/cheez/Projects/ai/welp` (`worktrees/development` for engineering development).
 
 - **Normative scientific specification:** [`SPEC.md`](SPEC.md)
 - **Operating authorization & safety:** [`AGENTS.md`](AGENTS.md)
-- **Historical release records (`v1.0.0`–`v1.9.0`):** [`docs/release-history.md`](docs/release-history.md)
+- **Historical release records (`v1.0.0`–`v1.9.1`):** [`docs/release-history.md`](docs/release-history.md)
 - **Release validation & publication guides:** [`docs/release-validation.md`](docs/release-validation.md), [`docs/publication.md`](docs/publication.md), [`docs/core-provenance.md`](docs/core-provenance.md)
 
 ## Practical Operator Guide
@@ -396,29 +396,43 @@ Offline Agentic execution accepts only explicitly synthetic SOFTWARE_TEST profil
   metering is SOFTWARE_TEST only. Generated Python requires working bubblewrap
   isolation, never host execution. Integration exclusions are not model failures.
 
-For paired native metering, declare `capabilities.context_meter.contract` as
-`context-meter-paired/1` and supply the qualified integer `context_margin`.
-The endpoint-relative `POST /tokenize` accepts the chat body and returns its
-native `prompt`, `tokens`, `count`, `max_model_len`, `context_slack`, and
-`remaining_context_tokens`. WELP uses those IDs directly, never retokenizes the
-display prompt, and subtracts the verified margin without changing the
+For single-route native metering, declare `capabilities.context_meter.contract`
+as `context-meter-paired/1` or `context-meter-tokens/1` and supply the qualified
+integer `context_margin` (never assumed zero when omitted on the wire).
+`context-meter-paired/1` posts to endpoint-relative `POST /tokenize` and
+requires `prompt`, `tokens`, `count`, `max_model_len`, `context_slack`, and
+`remaining_context_tokens` on every response. `context-meter-tokens/1` posts to
+origin-relative `POST /tokenize` (supporting runtimes such as Project Maya or
+vLLM-style servers that mount `/tokenize` at the server origin rather than under
+`/v1`) and requires authoritative native `tokens`, `count`, and `max_model_len`;
+if any optional field (`prompt`, `context_slack`, `remaining_context_tokens`) is
+present, WELP still validates it fail-closed.
+WELP uses those IDs directly, never retokenizes display text or reconstructs
+prompts approximately, and subtracts the qualified margin without changing the
 completion reserve. Raw marker probes use the same route with `content`,
-`add_special: false`, and `parse_special: true`, plus the native count, capacity
-and margin in the response. Existing adapter, original usage witness, and
-geometry evidence requirements apply. `context-meter/1` keeps its two-route
-contract and historical replay.
+`add_special: false`, and `parse_special: true`. Existing adapter, original
+usage witness, and geometry evidence requirements apply. `context-meter/1`
+keeps its two-route contract and historical replay.
 
 For a private endpoint requiring bearer authentication, set
 `runtime.serve.auth: "bearer-env"` and supply `WELP_RUNTIME_BEARER_TOKEN` in
 the WELP process environment, never in a profile or evidence. Authenticated
 requests stay on the configured loopback origin without proxy or redirect
-handling. A paired profile can select `runtime.serve.configuration:
+handling. A single-route meter profile can select `runtime.serve.configuration:
 "native-properties"` and an origin-relative `echo_path` (for example
-`/props`). WELP checks the runtime's reported model alias/path, template,
-build presence, capacity, and sampler defaults directly. Declare native
-contrast controls when the profile sends configurable reasoning controls.
-The model artifact digest and backend identity remain operator-established
-provenance, not assertions copied into a synthetic echo.
+`/props`). WELP checks the runtime's reported model alias, model path,
+template, build presence, capacity, and sampler defaults directly. Explicit
+contradictory absolute `model_path` values always fail closed. When a native
+endpoint cannot report the absolute artifact path (omitted or a non-absolute
+runtime placeholder such as `"pack/full"`), a matching `model_alias` alone is
+insufficient: the profile must supply a hashed
+`capabilities.context_meter.deployment_identity` JSON record binding
+`artifact_path`, `artifact_sha256`, `model_alias`, `runtime_executable`
+(`path`/`sha256`), `launch_args` (containing `artifact_path`), and the exact
+`reported_model_path`. Declare native contrast controls when the profile sends
+configurable reasoning controls. The model artifact digest and backend identity
+remain operator-established provenance, not assertions copied into a synthetic
+echo.
 
 For a new complete Model/Core assignment, precommit
 `"coverage": {"requirement": "full"}` in the profile. `plan` lists required,
