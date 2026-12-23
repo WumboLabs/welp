@@ -7,7 +7,8 @@ never a retest or reinterpretation of earlier results.
 
 | Release | Commit | Scope / Summary | Primary Record |
 |---|---|---|---|
-| **v1.8.0** *(Current Operational Stable)* | `v1.8.0` | Repository consolidation, ATT96 integrity stabilization, ATT97 S1–S7 scientific scoring & reviewer blinding, process-isolated sandbox oracle (`welp-sandbox-isolated-oracle/1`), fast/parallel test runner, `welp profile freeze`, and full prospective `model-baseline/5` integration (`/4` remains default) | `tmp/v1.8.0-release-closeout/REPORT.md` |
+| **v1.9.0** *(Current Operational Stable)* | `v1.9.0` | Adopts `model-baseline/5` (`welp-core-contracts/5`, `welp-reliability-scorer/4`) as ordinary Core default following diverse authentic RTX 5070 + R9700 qualification; fixes collector `PYTHONPATH` for attempt-bound memory observation; preserves `/2`–`/4` selection and historical replay | `tmp/core-v5-adoption-release/REPORT.md` |
+| **v1.8.0** *(Previous Stable / Rollback)* | `d35a1660c26bc32eb1be52c311cfe1699cadfd92` | Repository consolidation, ATT96 integrity stabilization, ATT97 S1–S7 scientific scoring & reviewer blinding, process-isolated sandbox oracle (`welp-sandbox-isolated-oracle/1`), fast/parallel test runner, `welp profile freeze`, and full prospective `model-baseline/5` integration (`/4` default) | `tmp/v1.8.0-release-closeout/REPORT.md` |
 | **v1.7.5** *(Previous Stable / Rollback)* | `888d680550b1f29e2aa16e0a2d92347ecb40cfc6` | Partial-baseline prose acceptance; public manifest SHA-256 `83c0f75fab2f8c5ac388ae1631d9477d28f00645511e72c3be5b9b172eaa0fe3` | `tmp/partial-baseline-prose-acceptance/REPORT.md` |
 | **v1.7.4** | `v1.7.4` | Maintenance closeout | `tmp/v1.7.4-release-closeout/REPORT.md` |
 | **v1.7.0** | `v1.7.0` | Public source release; Text Core and publication holds | `tmp/v1.7.0-public-source-release/REPORT.md` |

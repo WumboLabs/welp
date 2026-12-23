@@ -1,6 +1,6 @@
 # WELP — Modular Model Evaluation
 
-**Current Public Source Release & Operational Stable:** [`v1.8.0`](https://github.com/WumboLabs/welp/releases/tag/v1.8.0) (`worktrees/stable`; immediate rollback: [`v1.7.5`](https://github.com/WumboLabs/welp/releases/tag/v1.7.5) at `888d680550b1f29e2aa16e0a2d92347ecb40cfc6`).
+**Current Public Source Release & Operational Stable:** [`v1.9.0`](https://github.com/WumboLabs/welp/releases/tag/v1.9.0) (`worktrees/stable`; immediate rollback: [`v1.8.0`](https://github.com/WumboLabs/welp/releases/tag/v1.8.0) at `d35a1660c26bc32eb1be52c311cfe1699cadfd92`).
 **Canonical workspace:** `/home/cheez/Projects/ai/welp` (`worktrees/development` for engineering development).
 
 - **Normative scientific specification:** [`SPEC.md`](SPEC.md)
@@ -19,10 +19,9 @@
 
 ### Active methodologies
 
-- **Core Baseline ordinary default:** `model-baseline/4` (`PROSPECTIVE_CORE_FIXTURE_SHA256`).
-- **Prospective Core Baseline:** `model-baseline/5` (`PROSPECTIVE_CORE_V5_FIXTURE_SHA256`, explicitly selectable; `/4` remains the ordinary default).
+- **Core Baseline ordinary default (v1.9.0):** `model-baseline/5` (`welp-core-contracts/5`, `welp-reliability-scorer/4`, `PROSPECTIVE_CORE_V5_FIXTURE_SHA256`).
+- **Historical baselines:** `/2`, `/3`, and `/4` (`PROSPECTIVE_CORE_FIXTURE_SHA256`) remain explicitly selectable and replayable without mutation or rescoring.
 - **Text-only Core Baseline:** `model-baseline-text/1` (60 tasks, removes `tool-recovery-01`).
-- **Historical baselines:** `/2` and `/3` remain selectable and replayable without mutation.
 - **Independent sandbox oracle:** coding probes use `welp-sandbox-isolated-oracle/1` (candidate runs only in a `bwrap` RPC worker; the trusted host controller owns expected tests, assertions, and final verdict). Historical `v2`, `v1`, and legacy records remain replayable.
 
 ### Development & release testing

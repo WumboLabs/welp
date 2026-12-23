@@ -25,9 +25,16 @@ _SENSITIVE_ENV = re.compile(
 
 def _collector_env():
     """Environment for the profile-declared observation collector: retain
-    execution/Python runtime settings, drop credential-like variables."""
-    return {key: value for key, value in os.environ.items()
-            if not _SENSITIVE_ENV.search(key)}
+    execution/Python runtime settings, drop credential-like variables, and
+    ensure the active WELP source root is on PYTHONPATH for module collectors."""
+    env = {key: value for key, value in os.environ.items()
+           if not _SENSITIVE_ENV.search(key)}
+    root = str(policy.PROJECT_ROOT)
+    existing = env.get('PYTHONPATH', '')
+    parts = [p for p in existing.split(os.pathsep) if p] if existing else []
+    if root not in parts:
+        env['PYTHONPATH'] = os.pathsep.join([root, *parts])
+    return env
 
 
 def _valid_devices(observations):

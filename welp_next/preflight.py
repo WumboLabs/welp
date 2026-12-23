@@ -53,7 +53,7 @@ def core_profile(profile, section="baseline"):
     framework = profile.get("framework", {})
     if not isinstance(framework, dict) or "methodology" in framework:
         return profile
-    version, method = policy.FRAMEWORK_M2, policy.METHODOLOGY_M4
+    version, method = policy.FRAMEWORK_M2, policy.METHODOLOGY_M5
     root = profile.get("campaign_root")
     if isinstance(root, str) and Path(root).is_absolute():
         target = Path(root) / "sections" / section

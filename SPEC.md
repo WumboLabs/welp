@@ -8,11 +8,12 @@ safety live in [`AGENTS.md`](AGENTS.md).
 
 **Workspace & defaults:** Canonical Git metadata lives at
 `/home/cheez/Projects/ai/welp/.git` with linked worktrees `worktrees/stable`
-(pinned Operational Stable `v1.8.0`; previous Stable rollback `v1.7.5` at `888d680550b1f29e2aa16e0a2d92347ecb40cfc6`)
+(pinned Operational Stable `v1.9.0`; previous Stable rollback `v1.8.0` at `d35a1660c26bc32eb1be52c311cfe1699cadfd92`)
 and `worktrees/development`. Campaign storage defaults to sibling `local-llm/`
 (selectable via `WELP_WORKSPACE_ROOT`). Ordinary Core campaigns default to
-`model-baseline/4`; `model-baseline/5` is explicitly selectable; historical `/2`
-and `/3` pins and replay remain unchanged.
+`model-baseline/5` (adopted in `v1.9.0` following diverse RTX 5070 + R9700
+authentic qualification); historical `/2`, `/3`, and `/4` pins and replay remain
+explicitly selectable and unchanged.
 
 **Design authority:** the operator's established redesign decisions (relayed
 in the founding assignment, 2026-10-21) + evidence from

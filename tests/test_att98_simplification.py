@@ -203,7 +203,7 @@ class ProfileAuthorTests(unittest.TestCase):
                          'qualification_source': str(work / 'qualification.json')},
         }
         frozen, meta = profile_author.freeze_profile(concise)
-        self.assertEqual(frozen['framework']['methodology'], policy.METHODOLOGY_M4)
+        self.assertEqual(frozen['framework']['methodology'], policy.METHODOLOGY_M5)
         self.assertEqual(frozen['context']['target'], 8192)
         self.assertEqual(frozen['model']['artifact']['bytes'], len(b'GGUF-test-bytes'))
         self.assertEqual(frozen['model']['artifact']['sha256'], policy.file_sha(artifact_file))
@@ -296,9 +296,9 @@ class SimplificationAndCoreV5Tests(unittest.TestCase):
         self.assertFalse(policy.is_native_llama_cpp({'runtime': {'engine': {'name': 'vllm'}}}))
 
     def test_core_v5_integration_and_v4_ordinary_default(self):
-        # /4 remains the ordinary default when methodology is omitted
+        # /5 is the ordinary default when methodology is omitted (v1.9.0)
         resolved = preflight.core_profile({'framework': {'version': policy.FRAMEWORK_M2}})
-        self.assertEqual(resolved['framework']['methodology'], policy.METHODOLOGY_M4)
+        self.assertEqual(resolved['framework']['methodology'], policy.METHODOLOGY_M5)
 
         # /5 fixture SHA is pinned and matches load_inventory
         work = support.make_workdir('att98-v5')

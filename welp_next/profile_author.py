@@ -16,7 +16,7 @@ from urllib.parse import urljoin
 
 from . import policy, preflight
 
-DEFAULT_METHODOLOGY = policy.METHODOLOGY_M4
+DEFAULT_METHODOLOGY = policy.METHODOLOGY_M5
 DEFAULT_BUDGETS = {
     "max_tokens": 4096,
     "timeout_seconds": 180,

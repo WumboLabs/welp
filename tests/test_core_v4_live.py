@@ -187,7 +187,7 @@ class CoreV4RealOptIn(GenericMeterBase):
                 preflight.load_profile(explicit, core_baseline=True, section=section)
         unpinned = copy.deepcopy(self.profile)
         del unpinned['framework']['methodology']
-        self.assertEqual(preflight.core_profile(unpinned)['framework']['methodology'], policy.METHODOLOGY_M4)
+        self.assertEqual(preflight.core_profile(unpinned)['framework']['methodology'], policy.METHODOLOGY_M5)
         section = store.section_path(self.campaign)
         section.mkdir(parents=True)
         for methodology in (policy.METHODOLOGY_M2, policy.METHODOLOGY_M3, policy.METHODOLOGY_M4):
