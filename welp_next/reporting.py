@@ -412,9 +412,10 @@ def _validate(section, *, recorded_finalized):
     config, units = store.inventory(section)
     profile = store.read_json(section / 'profile.json')
     policy.validate_profile(profile, core_baseline=True)
-    if (profile['framework']['methodology'] == policy.METHODOLOGY_M4
+    if (policy.is_prospective_core(profile)
             and section.resolve() != store.section_path(profile['campaign_root']).resolve()):
-        raise policy.CheckError('validation.campaign: model-baseline/4 must use its recorded campaign')
+        method = profile['framework']['methodology']
+        raise policy.CheckError(f'validation.campaign: {method} must use its recorded campaign')
     if (policy.is_text_core(profile)
             and section.resolve() != store.section_path(profile['campaign_root']).resolve()):
         raise policy.CheckError('validation.campaign: Text Core must use its recorded campaign')

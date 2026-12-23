@@ -241,7 +241,7 @@ def _admission_routes(profile, admission):
                 rows.append(('/tokenize', tokens))
         if policy.native_configuration(profile) and 'controls_contrast' in profile['reasoning']:
             rows.append((route, echo['contrast_probe']['render_request']))
-    elif profile['runtime']['engine']['name'] == 'llama.cpp':
+    elif policy.is_native_llama_cpp(profile):
         probe = echo['template_probe']
         rows.extend([('/apply-template', probe['request']), ('/tokenize', {
             'content': probe['response']['prompt'], 'add_special': True, 'parse_special': True})])

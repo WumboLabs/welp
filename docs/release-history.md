@@ -1,0 +1,31 @@
+# WELP Historical Release Records
+
+This archive collects historical public source release records so `SPEC.md` stays
+focused on current normative requirements and `README.md` stays focused on
+practical operator guidance. Each release record describes its own acceptance,
+never a retest or reinterpretation of earlier results.
+
+| Release | Commit | Scope / Summary | Primary Record |
+|---|---|---|---|
+| **v1.7.5** *(Operational Stable)* | `888d680550b1f29e2aa16e0a2d92347ecb40cfc6` | Partial-baseline prose acceptance; public manifest SHA-256 `83c0f75fab2f8c5ac388ae1631d9477d28f00645511e72c3be5b9b172eaa0fe3` | `tmp/partial-baseline-prose-acceptance/REPORT.md` |
+| **v1.7.4** | `v1.7.4` | Maintenance closeout | `tmp/v1.7.4-release-closeout/REPORT.md` |
+| **v1.7.0** | `v1.7.0` | Public source release; Text Core and publication holds | `tmp/v1.7.0-public-source-release/REPORT.md` |
+| **v1.6.0** | `v1.6.0` | Core `/4` ordinary default & historical Advanced continuity | `tmp/v1.6.0-release-and-stable-promotion/REPORT.md` |
+| **v1.4.0** | `v1.4.0` | Documented-limitations publication policy | `tmp/v1.4.0-release-ministral-publication-2026-12-07/REPORT.md` |
+| **v1.3.1** | `v1.3.1` | Terminal-geometry verification maintenance release | `tmp/v1.3.1-release-inkling-publication-2026-12-06/REPORT.md` |
+| **v1.3.0** | `2eac8bac7b9ea23ed43ebb85e4ebb9d14a325014` | Partial-coverage exporter & source release | `tmp/public-source-release-2026-12-04/REPORT.md` |
+| **v1.2.0** | `0657985e2a41c8c3fcb3d8d5c218b68a7b5b66fb` | Prospective Coding `/2`, context `/3`, SCI-01, native admission & provenance | `tmp/public-source-release-2026-11-28/REPORT.md` |
+| **v1.1.1** | `036ae13f7f1c45afd2434265c782386be11d862f` | Section-scoped acceptance/publication fix (no scoring changes) | `tmp/v1.1-canonical-migration-release-2026-11-11/REPORT.md` |
+| **v1.1.0** | `97bd2e1fe51984af2a6600c799677c0a8dcc1e6e` | Canonical migration, §3.4 portability, prospective HelicopterBench `/3` | `tmp/v1.1-canonical-migration-release-2026-11-11/REPORT.md` |
+| **v1.0.0** | `v1.0.0` | Initial HUMAN_ACCEPTED v1.0 scientific/operational public source release | `tmp/v1-public-release-2026-11-11/REPORT.md` |
+
+## Standing distinction of identities
+
+A source release tag is distinct from:
+- a scientific methodology pin (`model-baseline/2`, `/3`, `/4`, `/5`, `model-baseline-text/1`, `agentic/3`, `coding-advanced/2`, `helicopterbench/3`),
+- a fixture or oracle revision,
+- an evidence or publication schema,
+- a deployment-profile revision, and
+- a dated owner acceptance decision.
+
+Always verify and report each measurement under its own recorded identities.

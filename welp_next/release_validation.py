@@ -103,11 +103,11 @@ def _validate_section(campaign_root, section, *, baseline_replay_root, historica
         reference = (config.get('profile') or {}).get('deployment', {}).get('reuse_baseline')
         advanced = section in policy.ADVANCED_GATE_SECTIONS.values()
         profile = config.get('profile') or {}
-        v4 = (profile.get('framework') or {}).get('methodology') == policy.METHODOLOGY_M4
+        v4 = policy.is_prospective_core(profile)
         if section != 'baseline' and (policy.is_text_core(profile)
                                       or config.get('methodology') == policy.METHODOLOGY_TEXT):
             raise policy.CheckError('validation: Text Core cannot authorize Advanced or Agentic evidence')
-        if section != 'baseline' and (v4 or config.get('methodology') == policy.METHODOLOGY_M4):
+        if section != 'baseline' and (v4 or policy.is_prospective_core_method(config.get('methodology', ''))):
             if not (advanced and v4 and policy.ordinary_core_run(config)):
                 raise policy.CheckError('validation: Advanced requires ordinary /4 evidence')
         if advanced and policy.is_versioned_core(profile) and (
@@ -538,8 +538,7 @@ def _qualified_baseline(root, accepted):
     target = store.section_path(root)
     config = _qualified_run(target, accepted)
     method = config['profile']['framework']['methodology']
-    fixture_sha = (policy.PROSPECTIVE_CORE_FIXTURE_SHA256 if method == policy.METHODOLOGY_M4
-                   else policy.CORE_BASELINE_FIXTURE_SHA256)
+    fixture_sha = policy.core_fixture_sha256(method)
     evidence = coding._core_source_evidence(
         root, config, replay_root=_qualification_path(accepted['replay_root']))
     _require_qualification(evidence['campaign_root'] == str(root)
@@ -558,7 +557,7 @@ def _qualified_baseline(root, accepted):
     scores = evidence['effective_scores']
     categories = evidence['task_categories']
     _require_qualification(scores.keys() == categories.keys(), f'{root}: incomplete Baseline inventory')
-    if method == policy.METHODOLOGY_M4:
+    if policy.is_prospective_core_method(method):
         fixture = _read(target / 'fixture.json')
         canonical = {task['id']: task['category'] for task in fixture['tasks']}
         coverage = evidence['coverage']
@@ -601,7 +600,7 @@ def _qualified_baseline(root, accepted):
             'witness_sha256': witness, 'witness_definition_sha256': decision['decisions']['definition_sha256'],
             'witness_decisions': {key: value['decision'] for key, value in decisions.items()},
             'supplemental_coding': limitations}
-    return result, method == policy.METHODOLOGY_M4 and policy.ordinary_core_run(config)
+    return result, policy.is_prospective_core_method(method) and policy.ordinary_core_run(config)
 
 
 def _qualified_advanced(root, section, accepted, baselines):
@@ -634,8 +633,8 @@ def _qualified_advanced(root, section, accepted, baselines):
     if 'replay_root' in accepted:
         from . import coding
 
-        _require_qualification(method == policy.METHODOLOGY_M4,
-                               'historical Advanced reuse requires ordinary /4 evidence')
+        _require_qualification(policy.is_prospective_core_method(method),
+                               'historical Advanced reuse requires ordinary /4 or /5 evidence')
         original = coding._pinned_replay(root, config, _qualification_path(accepted['replay_root']),
                                         section=section, baseline_replay_root=replay_root)
         _require_qualification(original['verified'], f'{root}/{section}: original Advanced replay failed')
@@ -700,7 +699,7 @@ def core_release_readiness(record_path):
         raise policy.CheckError(f'release.qualification: invalid record or missing evidence: {exc}') from exc
     sources = {row['baseline_manifest_sha256'] for row in advanced.values()}
     routes = {row['section'] for row in advanced.values()}
-    v4 = policy.METHODOLOGY_M4 in methods
+    v4 = any(policy.is_prospective_core_method(m) for m in methods)
     compatibility = {}
     if any('qualification_basis' in row for row in advanced.values()):
         observed = runner.observed_inventory()

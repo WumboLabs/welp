@@ -304,9 +304,11 @@ def load_inventory(profile):
         if policy.is_core_qualification(profile) and policy.is_core_real_baseline(profile) and (
                 policy.digest(fixture) != policy.CORE_BASELINE_FIXTURE_SHA256):
             raise policy.CheckError('core_baseline.fixture: differs from the accepted /3 fixture')
-        if (profile['framework']['methodology'] == policy.METHODOLOGY_M4
-                and policy.digest(fixture) != policy.PROSPECTIVE_CORE_FIXTURE_SHA256):
-            raise policy.CheckError('qualification.fixture: differs from the pinned /4 inventory')
+        method = profile['framework']['methodology']
+        if (policy.is_prospective_core_method(method)
+                and policy.digest(fixture) != policy.core_fixture_sha256(method)):
+            revision = method.rsplit('/', 1)[1]
+            raise policy.CheckError(f'qualification.fixture: differs from the pinned /{revision} inventory')
         return fixture, True
     return scoring.load_fixture(), False
 
@@ -432,8 +434,8 @@ def validate_core_run(config, fixture):
                 'campaign_record' in (config.get('execution_provenance') or {})):
             raise policy.CheckError('qualification.authorization: Text Core has no live grant')
     elif (policy.digest(fixture) != fixture_sha or fixture != baseline.load_fixture(profile)
-            or (methodology == policy.METHODOLOGY_M4
-                and fixture_sha != policy.PROSPECTIVE_CORE_FIXTURE_SHA256)):
+            or (policy.is_prospective_core_method(methodology)
+                and fixture_sha != policy.core_fixture_sha256(methodology))):
         raise policy.CheckError(f'qualification.fixture: differs from pinned {methodology} inventory')
 
     capture = config.get('execution_provenance') or {}
@@ -448,7 +450,7 @@ def validate_core_run(config, fixture):
             or (policy.ordinary_core_run(config)
                 and config['core_baseline_activation']['grant'] != capture['campaign_record'])):
         raise policy.CheckError('qualification.run: authorization route does not match captured provenance')
-    if policy.is_live_text(profile) or (methodology == policy.METHODOLOGY_M4 and policy.is_core_real_baseline(profile)):
+    if policy.is_live_text(profile) or (policy.is_prospective_core_method(methodology) and policy.is_core_real_baseline(profile)):
         verify_prospective_grant(config['core_baseline_activation'], capture, profile=profile)
     verify_core_inventory(capture.get('observed_inventory') or {}, observed_inventory())
 
@@ -551,7 +553,7 @@ def initialize(profile, section, part=None, *, inventory=None):
             validate_core_run(saved, store.read_json(section / 'fixture.json'))
             if policy.is_live_text(profile) and activation['sha256'] != saved['core_baseline_activation']['sha256']:
                 raise policy.CoreBaselineAuthorizationError('text_core.authorization: changed resume authority')
-            if activation is not None and config['methodology'] == policy.METHODOLOGY_M4:
+            if activation is not None and policy.is_prospective_core_method(config['methodology']):
                 if config['profile_revision'] != saved['profile_revision']:
                     raise policy.CheckError('recovery.profile: /4 profile revision changed')
                 original = saved['execution_provenance']
@@ -585,7 +587,7 @@ def initialize(profile, section, part=None, *, inventory=None):
                 or (policy.ordinary_core_run(config)
                     and activation['grant'] != config['execution_provenance']['campaign_record'])):
             raise policy.CoreBaselineAuthorizationError('core_baseline.authorization: changed during initialization')
-        if config['methodology'] == policy.METHODOLOGY_M4 or policy.is_live_text(profile):
+        if policy.is_prospective_core_method(config['methodology']) or policy.is_live_text(profile):
             verify_prospective_grant(activation, config['execution_provenance'], profile=profile)
     if qualification and not all(config['execution_provenance']['observed_inventory'][tree]['complete']
                                  for tree in ('source', 'fixtures')):
@@ -618,13 +620,8 @@ def wants_streaming(profile, task):
 
 
 def _native_llama_cpp(profile):
-    """The native llama.cpp serving stack: any profile whose declared runtime
-    engine is llama.cpp speaks the llama.cpp server contract (cache_prompt is
-    part of that server's completion endpoint regardless of the metadata
-    echo path), so the declared measurement condition is profile-independent.
-    Generic OpenAI-compatible endpoints (other engines) never receive
-    nonstandard request keys."""
-    return ((profile.get('runtime') or {}).get('engine') or {}).get('name') == 'llama.cpp'
+    """Delegate to policy.is_native_llama_cpp (single engine predicate)."""
+    return policy.is_native_llama_cpp(profile)
 
 
 def request_body(profile, task):
@@ -1268,7 +1265,7 @@ def execute(profile, task, path, revision, admission, preprepared=None, *, nativ
     live_text = policy.is_live_text(profile)
     core_real = policy.is_core_real_baseline(profile)
     core_route = False
-    if core_real or text_only or profile['framework']['methodology'] == policy.METHODOLOGY_M4:
+    if core_real or text_only or policy.is_prospective_core(profile):
         target = path.parents[2]
         scope = target.name
         scopes = (('baseline', *policy.ADVANCED_GATE_SECTIONS.values())
@@ -1299,7 +1296,7 @@ def execute(profile, task, path, revision, admission, preprepared=None, *, nativ
         gate_sha256 = policy.core_gate_sha256(profile, target)
         activation = admission.get(activation_key)
         config = store.read_json(target / 'run.json')
-        v4 = profile['framework']['methodology'] == policy.METHODOLOGY_M4
+        v4 = policy.is_prospective_core(profile)
         if (not policy.valid_core_baseline_receipt(profile, activation, section=scope, gate_sha256=gate_sha256)
                 or policy.ordinary_core_receipt(activation) != policy.ordinary_core_run(config)
                 or (not v4 and policy.ordinary_core_receipt(activation)
@@ -1318,7 +1315,7 @@ def execute(profile, task, path, revision, admission, preprepared=None, *, nativ
             return policy.require_core_advanced_activation(profile, scope, gate_sha256, expected=expected)
 
         check_grant()
-        if profile['framework']['methodology'] == policy.METHODOLOGY_M4 or live_text:
+        if policy.is_prospective_core(profile) or live_text:
             verify_prospective_grant(activation, dispatch_provenance(profile), profile=profile)
     m2 = policy.is_full_baseline(profile)
     started = now()

@@ -1,59 +1,43 @@
-# WELP — Modular model evaluation
+# WELP — Modular Model Evaluation
 
-**WELP [v1.7.5](https://github.com/WumboLabs/welp/releases/tag/v1.7.5) is the verified public release and operational Stable — canonical workspace `/home/cheez/Projects/ai/welp`.**
-[SPEC.md](SPEC.md) is the scientific authority; [AGENTS.md](AGENTS.md) governs
-operating authorization and safety. The owner's 2026-11-11 release assignment
-accepts final completion, Advanced Coding, Advanced Reasoning and Full Agentic M3.
-The [accepted reconciliation](tmp/v1-manifest-reconciliation-2026-11-11/REPORT.md)
-records 11 verified campaigns / 14 sections / 204 runner-backed replays.
-Historical milestone records remain unchanged, not current approval gates.
-The [v1.2.0 source release record](tmp/public-source-release-2026-11-28/REPORT.md)
-tracks the prospective Coding /2 and context /3 corrections, SCI-01, native
-admission, provenance and review. No earlier methodology or result was replaced.
-The [v1.3.0 source release record](tmp/public-source-release-2026-12-04/REPORT.md)
-binds the public commit to the accepted partial-coverage exporter and the
-canonical llama.cpp meter bridge. The public bridge differs from the qualified
-canonical source only in a docstring; no scientific methodology, result, or
-publication schema was replaced.
-The [v1.3.1 maintenance release record](tmp/v1.3.1-release-inkling-publication-2026-12-06/REPORT.md)
-binds the offline terminal-geometry verification correction. Unexecuted
-technical dispositions do not become attempts or outcomes; original
-execution versions and partial scientific coverage remain unchanged.
-The [v1.4.0 release record](tmp/v1.4.0-release-ministral-publication-2026-12-07/REPORT.md)
-binds the documented-limitations publication policy to the verified release.
-Valid, finalized unscorable Core outcomes may be published with canonical
-evidence and explicit owner acknowledgment. Applicable and definitively
-scored counts remain separate; original execution and scoring are unchanged.
-The [v1.5.0 release record](tmp/v1.5.0-release-and-stable-promotion/REPORT.md)
-binds the default `model-baseline/3` adoption to the verified portable release.
-Explicit `/2` remains supported; historical campaigns are not migrated.
-The [v1.6.0 release record](tmp/v1.6.0-release-and-stable-promotion/REPORT.md)
-binds the verified Stable pin and `model-baseline/4` default. Explicit `/2`
-and `/3` and existing campaign pins remain supported. Historical Advanced
-continuity does not count as new `/4` Advanced execution.
-The [v1.7.0 public release](tmp/v1.7.0-public-source-release/REPORT.md) and
-[Stable promotion](tmp/v1.7.0-stable-promotion/REPORT.md) retain the earlier
-v1.6.0 rollback. Ordinary Core still defaults
-to `model-baseline/4`; qualified text deployments can explicitly select
-`model-baseline-text/1`. Historical methodology pins and campaign
-publication holds remain unchanged.
-The [v1.7.5 release closeout](tmp/partial-baseline-prose-acceptance/REPORT.md) pins Stable
-to `888d680550b1f29e2aa16e0a2d92347ecb40cfc6`. [v1.7.4](tmp/v1.7.4-release-closeout/REPORT.md)
-at `03b7d11ebb5fa5732aafc901d4238bf0f4d34ce9` is the immediate rollback.
-Partial-baseline acceptance supports authentic scoped prose or approval of
-retained reviewed context using the existing structured scientific receipt.
-The exact package passed 635/635 checks and formal offline qualification;
-original measurements, scoring and holds remain unchanged.
-Qualified paired native metering and authenticated runtime properties are
-opt-in. Maintenance qualification preserves original scientific attribution
-and checks compatibility on the new package.
-Advanced Tool Use checks each exact native request against the qualified slot
-and unchanged completion reserve before dispatch. Mixed-version verification
-still uses explicitly selected historical implementations and the original
-working directory for relative seals. The Batch 14 Qwen3-8B gate reproduces
-offline, but its Advanced section remains `NOT_RUN`. The
-[Local LLM Testing handback](tmp/v1.7.4-release-closeout/TESTING-HANDBACK.md)
-is prepared for owner review. No campaign hold or execution authorization changed.
+**Operational Stable:** [`v1.7.5`](https://github.com/WumboLabs/welp/releases/tag/v1.7.5) (`888d680550b1f29e2aa16e0a2d92347ecb40cfc6`, `worktrees/stable`).
+**Canonical workspace:** `/home/cheez/Projects/ai/welp` (`worktrees/development` for engineering development).
+
+- **Normative scientific specification:** [`SPEC.md`](SPEC.md)
+- **Operating authorization & safety:** [`AGENTS.md`](AGENTS.md)
+- **Historical release records (`v1.0.0`–`v1.7.5`):** [`docs/release-history.md`](docs/release-history.md)
+- **Release validation & publication guides:** [`docs/release-validation.md`](docs/release-validation.md), [`docs/publication.md`](docs/publication.md), [`docs/core-provenance.md`](docs/core-provenance.md)
+
+## Practical Operator Guide
+
+### CLI commands (`python3 -B -m welp_next <command>`)
+
+- `plan` / `run` / `status` / `resume` / `report` — execute, inspect, and finalize evaluation sections (`--section`, `--part`, `--profile`, `--campaign`, `--scored`).
+- `validate` — verify finalized section manifests, replay outcomes, and release readiness.
+- `profile freeze <spec.json> [-o <out.json>] [--probe-endpoint]` — emit a complete, schema-valid frozen deployment profile from a concise operator spec (or a base profile/admission receipt + overrides), auto-computing local evidence SHA-256 digests and optionally discovering unpinned runtime fields from `/models` and `echo_path`.
+- `heli-review` — local independent human playtesting review surface (`status`, `prepare`, `play`, `import`, `reconcile`).
+
+### Active methodologies
+
+- **Core Baseline ordinary default:** `model-baseline/4` (`PROSPECTIVE_CORE_FIXTURE_SHA256`).
+- **Prospective Core Baseline:** `model-baseline/5` (`PROSPECTIVE_CORE_V5_FIXTURE_SHA256`, explicitly selectable; `/4` remains the ordinary default).
+- **Text-only Core Baseline:** `model-baseline-text/1` (60 tasks, removes `tool-recovery-01`).
+- **Historical baselines:** `/2` and `/3` remain selectable and replayable without mutation.
+- **Independent sandbox oracle:** coding probes use `welp-sandbox-isolated-oracle/1` (candidate runs only in a `bwrap` RPC worker; the trusted host controller owns expected tests, assertions, and final verdict). Historical `v2`, `v1`, and legacy records remain replayable.
+
+### Development & release testing
+
+```bash
+# Fast development tier (pure unit/scorer/policy/replay tests, parallel)
+python3 -B -m tests fast
+
+# Slower integration tier (bwrap, browser, HTTP, CLI tests, parallel)
+python3 -B -m tests integration
+
+# Complete suite in parallel (or standard sequential unittest discovery)
+python3 -B -m tests all
+python3 -B -m unittest discover -s tests
+```
 
 See the [current section catalog and claim boundaries](SPEC.md#41-section-catalog)
 and [outcome definitions](SPEC.md#51-work-unit-record-four-facets-one-derived-outcome).

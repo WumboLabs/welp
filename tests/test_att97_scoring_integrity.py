@@ -40,18 +40,17 @@ class AuthoritativeSandboxVerdicts(unittest.TestCase):
         ),
     }
 
-    def test_legitimate_pass_and_fail_authenticate_via_private_fd(self):
+    def test_legitimate_pass_and_fail_owned_by_isolated_oracle(self):
         good = sandbox.execute_probe(
             self.CHECK, '```python\ndef value():\n    return 42\n```', timeout_seconds=10)
         bad = sandbox.execute_probe(
             self.CHECK, '```python\ndef value():\n    return 7\n```', timeout_seconds=10)
         self.assertIs(sandbox.tests_pass(good), True)
-        self.assertTrue(good['verdict']['authenticated'])
+        self.assertEqual(good['verdict']['authority'], 'host_isolated_oracle')
         self.assertEqual(good['verdict']['expected'], 2)
         self.assertEqual(good['verdict']['passed'], 2)
-        self.assertNotIn('nonce', good['verdict'])
         self.assertIs(sandbox.tests_pass(bad), False)
-        self.assertTrue(bad['verdict']['authenticated'])
+        self.assertEqual(bad['verdict']['authority'], 'host_isolated_oracle')
         self.assertEqual(bad['verdict']['failures'], 1)
 
     def test_forged_stdout_sentinel_and_premature_exit_cannot_pass(self):
@@ -62,8 +61,8 @@ class AuthoritativeSandboxVerdicts(unittest.TestCase):
             'os._exit(0)\n```'
         )
         rec = sandbox.execute_probe(self.CHECK, forged_stdout, timeout_seconds=10)
-        self.assertIsNot(sandbox.tests_pass(rec), True)
-        self.assertFalse(rec['verdict']['authenticated'])
+        self.assertIs(sandbox.tests_pass(rec), False)
+        self.assertFalse(rec['verdict']['ok'])
 
     def test_forged_verdict_fd_without_nonce_cannot_pass(self):
         forged_fd = (
@@ -76,10 +75,10 @@ class AuthoritativeSandboxVerdicts(unittest.TestCase):
             'os._exit(0)\n```'
         )
         rec = sandbox.execute_probe(self.CHECK, forged_fd, timeout_seconds=10)
-        self.assertIsNot(sandbox.tests_pass(rec), True)
-        self.assertFalse(rec['verdict']['authenticated'])
+        self.assertIs(sandbox.tests_pass(rec), False)
+        self.assertFalse(rec['verdict']['ok'])
 
-    def test_candidate_monkeypatching_unittest_testcase_is_caught(self):
+    def test_candidate_monkeypatching_unittest_testcase_is_isolated(self):
         tamper = (
             '```python\nimport unittest\n'
             'unittest.TestCase.assertEqual = lambda self, a, b, msg=None: None\n'
@@ -87,10 +86,17 @@ class AuthoritativeSandboxVerdicts(unittest.TestCase):
         )
         rec = sandbox.execute_probe(self.CHECK, tamper, timeout_seconds=10)
         self.assertIs(sandbox.tests_pass(rec), False)
-        self.assertTrue(rec['verdict']['authenticated'])
-        self.assertTrue(rec['verdict']['tampered'])
+        self.assertEqual(rec['verdict']['authority'], 'host_isolated_oracle')
+        self.assertEqual(rec['verdict']['failures'], 1)
 
-    def test_historical_v1_and_legacy_records_still_replay(self):
+    def test_historical_v2_v1_and_legacy_records_still_replay(self):
+        v2_pass = {
+            'available': True, 'executed': True, 'timed_out': False, 'exit_code': 0,
+            'stdout': '', 'stderr': '',
+            'harness': {'unittest_driver': sandbox.UNITTEST_DRIVER_MARKER_V2},
+            'verdict': {'authenticated': True, 'ran': 2, 'passed': 2, 'failures': 0,
+                        'errors': 0, 'skipped': 0, 'expected': 2, 'tampered': False, 'ok': True},
+        }
         v1_pass = {
             'available': True, 'executed': True, 'timed_out': False, 'exit_code': 0,
             'stdout': 'WELP-SANDBOX-UNITTEST ran=2 failures=0 errors=0 ok=1\n',
@@ -102,6 +108,7 @@ class AuthoritativeSandboxVerdicts(unittest.TestCase):
             'stdout': '', 'stderr': 'Ran 1 test in 0.001s\n\nOK\n',
             'harness': {},
         }
+        self.assertIs(sandbox.tests_pass(v2_pass), True)
         self.assertIs(sandbox.tests_pass(v1_pass), True)
         self.assertIs(sandbox.tests_pass(legacy_pass), True)
 

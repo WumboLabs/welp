@@ -88,6 +88,18 @@ def parser():
                                  help='SOFTWARE_TEST launch check without a display')
     heli_review_cli.add_argument('--json', action='store_true',
                                  help='compact machine-readable JSON')
+    profile_cli = commands.add_parser(
+        'profile',
+        description='Concise operator deployment profile authoring (freeze)')
+    profile_sub = profile_cli.add_subparsers(dest='profile_action', required=True)
+    freeze_cli = profile_sub.add_parser(
+        'freeze',
+        description='Emit a complete, schema-valid frozen deployment profile from a concise operator spec')
+    freeze_cli.add_argument('spec', type=Path, help='concise operator spec JSON')
+    freeze_cli.add_argument('-o', '--output', type=Path, default=None,
+                            help='write frozen profile JSON to this path (default: print to stdout)')
+    freeze_cli.add_argument('--probe-endpoint', action='store_true',
+                            help='optionally query /models and echo_path on the declared endpoint to fill unpinned runtime fields')
     return cli
 
 
@@ -106,6 +118,11 @@ def main(argv=None):
             value = heli_review.cli(args)
             print(json.dumps(value, ensure_ascii=False, sort_keys=True,
                              indent=None if args.json else 2))
+            return 0
+        if args.command == 'profile':
+            from . import profile_author
+            value = profile_author.cli(args)
+            print(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2))
             return 0
         if args.command == 'validate':
             from . import release_validation

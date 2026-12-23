@@ -39,9 +39,10 @@ def load_profile(path, *, core_baseline=False, section="baseline"):
     validate_profile(profile, core_baseline=core_baseline)
     if section != "baseline" and policy.is_text_core(profile):
         raise CheckError(f"methodology.scope: {policy.METHODOLOGY_TEXT} is Baseline only")
-    if (section != "baseline" and profile["framework"]["methodology"] == policy.METHODOLOGY_M4
+    if (section != "baseline" and policy.is_prospective_core(profile)
             and not (core_baseline and section in policy.ADVANCED_GATE_SECTIONS.values())):
-        raise CheckError(f"methodology.scope: {policy.METHODOLOGY_M4} requires a Core execution route")
+        method = profile["framework"]["methodology"]
+        raise CheckError(f"methodology.scope: {method} requires a Core execution route")
     return profile
 
 
@@ -201,7 +202,7 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
                 return policy.require_core_baseline_activation(profile, **kwargs)
             return policy.require_core_advanced_activation(profile, advanced_section, gate_sha256, **kwargs)
         activation = check_grant()
-        if profile["framework"]["methodology"] == policy.METHODOLOGY_M4 or live_text:
+        if policy.is_prospective_core(profile) or live_text:
             from . import runner
             runner.verify_prospective_grant(activation, runner.dispatch_provenance(profile), profile=profile)
             if live_text:
@@ -311,7 +312,7 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
                                                 contrast_response=metadata(policy.meter_prompt_path(profile), contrast))
                 if not policy.protocol_defects(profile, echo):
                     echo["text_reserve"] = _text_reserve_evidence(profile, declaration, metadata)
-        elif profile["runtime"]["engine"]["name"] == "llama.cpp":
+        elif policy.is_native_llama_cpp(profile):
             probe = {"messages": [{"role": "user", "content": "WELP preflight template rendering only."}],
                      **profile["reasoning"]["controls"]}
             rendered = metadata("/apply-template", probe)

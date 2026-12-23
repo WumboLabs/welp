@@ -64,6 +64,7 @@ import resource
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -90,100 +91,283 @@ BOUNDARY_MARKER = "welp-sandbox-boundary-v1"
 #: control channel only after its own child deadline fires. A candidate
 #: exiting 124/137 on its own therefore cannot forge a timeout attribution.
 TIMEOUT_MARKER = "welp-sandbox-timeout-v1"
-#: Frozen trusted unittest driver written read-only into /work for coding
-#: sandbox checks; it emits its completion sentinel only after the stdlib
-#: runner finished.
+#: Authoritative test-verdict driver markers.
+#: New coding sandbox runs use the process-isolated host oracle
+#: (welp-sandbox-isolated-oracle/1): untrusted candidate code executes only in
+#: a separate bwrap worker with no unittest runner or verdict channel, while
+#: the trusted host controller owns expected tests, assertions, completion
+#: accounting, and the final verdict. Historical v2/v1/legacy markers remain
+#: readable for deterministic replay.
 UNITTEST_DRIVER_MARKER_V1 = "welp-sandbox-unittest-driver/1"
-UNITTEST_DRIVER_MARKER = "welp-sandbox-unittest-driver/2"
-_SANDBOX_VERDICT = "/dev/.welp-capture-verdict"
-_VERDICT_FD_TOKEN = "<host-verdict-fd>"
-_SANDBOX_NONCE = "/tmp/.welp-verdict-nonce"
-_NONCE_FD_TOKEN = "<host-nonce-fd>"
-_UNITTEST_DRIVER_PATH = "/work/__welp_unittest_driver__.py"
-_UNITTEST_DRIVER = (
-    "import ast, fnmatch, json, os, sys, unittest\n"
+UNITTEST_DRIVER_MARKER_V2 = "welp-sandbox-unittest-driver/2"
+UNITTEST_DRIVER_MARKER = "welp-sandbox-isolated-oracle/1"
+_CANDIDATE_WORKER_PATH = "/work/__welp_candidate_worker__.py"
+_RPC_OUT_FD_TOKEN = "<host-rpc-out-fd>"
+_MAX_RPC_LINE_BYTES = 1024 * 1024
+
+_WIRE_CODEC = (
+    "import math as _math\n"
+    "def _w_encode(_v):\n"
+    "    if _v is None or isinstance(_v, (bool, int, str)):\n"
+    "        return _v\n"
+    "    if isinstance(_v, float):\n"
+    "        if _math.isfinite(_v):\n"
+    "            return _v\n"
+    "        return {'__welp_type__': 'float', 'repr': repr(_v)}\n"
+    "    if isinstance(_v, list):\n"
+    "        return [_w_encode(_x) for _x in _v]\n"
+    "    if isinstance(_v, tuple):\n"
+    "        return {'__welp_type__': 'tuple', 'items': [_w_encode(_x) for _x in _v]}\n"
+    "    if isinstance(_v, set):\n"
+    "        return {'__welp_type__': 'set', 'items': [_w_encode(_x) for _x in sorted(_v, key=repr)]}\n"
+    "    if isinstance(_v, bytes):\n"
+    "        return {'__welp_type__': 'bytes', 'hex': _v.hex()}\n"
+    "    if isinstance(_v, dict):\n"
+    "        if all(isinstance(_k, str) for _k in _v) and '__welp_type__' not in _v:\n"
+    "            return {_k: _w_encode(_val) for _k, _val in _v.items()}\n"
+    "        return {'__welp_type__': 'dict', 'items': [[_w_encode(_k), _w_encode(_val)] for _k, _val in _v.items()]}\n"
+    "    raise TypeError(f'non-serializable value of type {type(_v).__name__}')\n"
+    "def _w_decode(_v):\n"
+    "    if isinstance(_v, list):\n"
+    "        return [_w_decode(_x) for _x in _v]\n"
+    "    if isinstance(_v, dict):\n"
+    "        _t = _v.get('__welp_type__')\n"
+    "        if _t == 'tuple':\n"
+    "            return tuple(_w_decode(_x) for _x in _v['items'])\n"
+    "        if _t == 'set':\n"
+    "            return {_w_decode(_x) for _x in _v['items']}\n"
+    "        if _t == 'bytes':\n"
+    "            return bytes.fromhex(_v['hex'])\n"
+    "        if _t == 'float':\n"
+    "            return float(_v['repr'])\n"
+    "        if _t == 'dict':\n"
+    "            return {_w_decode(_k): _w_decode(_val) for _k, _val in _v['items']}\n"
+    "        return {_k: _w_decode(_val) for _k, _val in _v.items()}\n"
+    "    return _v\n"
+)
+
+_CANDIDATE_WORKER = (
+    "import importlib, json, os, sys\n"
+    + _WIRE_CODEC +
+    "def _run_worker():\n"
+    "    _rfd = int(os.environ.pop('WELP_RPC_OUT_FD'))\n"
+    "    _out = os.fdopen(_rfd, 'w', encoding='utf-8')\n"
+    "    _in = sys.stdin\n"
+    "    _mod_name = sys.argv[1]\n"
+    "    _top = sys.argv[2]\n"
+    "    _search = '/work' if _top in ('', '.', '-') else os.path.join('/work', _top)\n"
+    "    sys.path.insert(0, _search)\n"
+    "    def _send(_obj):\n"
+    "        _out.write(json.dumps(_obj, separators=(',', ':')) + '\\n')\n"
+    "        _out.flush()\n"
+    "    try:\n"
+    "        _mod = importlib.import_module(_mod_name)\n"
+    "    except Exception as _exc:\n"
+    "        _send({'id': 0, 'ok': False, 'exc_type': type(_exc).__name__, 'exc_msg': str(_exc)})\n"
+    "        return\n"
+    "    _send({'id': 0, 'ok': True})\n"
+    "    for _line in _in:\n"
+    "        if not _line.strip():\n"
+    "            continue\n"
+    "        _req = json.loads(_line)\n"
+    "        _op = _req.get('op')\n"
+    "        _rid = _req.get('id')\n"
+    "        if _op == 'shutdown':\n"
+    "            break\n"
+    "        try:\n"
+    "            if _op == 'getattr':\n"
+    "                _name = _req['name']\n"
+    "                if not hasattr(_mod, _name):\n"
+    "                    _send({'id': _rid, 'ok': False, 'exc_type': 'AttributeError',\n"
+    "                           'exc_msg': f'module {_mod_name!r} has no attribute {_name!r}'})\n"
+    "                else:\n"
+    "                    _val = getattr(_mod, _name)\n"
+    "                    if callable(_val):\n"
+    "                        _send({'id': _rid, 'ok': True, 'kind': 'callable'})\n"
+    "                    else:\n"
+    "                        _send({'id': _rid, 'ok': True, 'kind': 'value', 'value': _w_encode(_val)})\n"
+    "            elif _op == 'call':\n"
+    "                _fn = getattr(_mod, _req['name'])\n"
+    "                _args = [_w_decode(_x) for _x in _req.get('args', [])]\n"
+    "                _kwargs = {_k: _w_decode(_v) for _k, _v in _req.get('kwargs', {}).items()}\n"
+    "                _res = _fn(*_args, **_kwargs)\n"
+    "                _send({'id': _rid, 'ok': True, 'result': _w_encode(_res),\n"
+    "                       'post_args': _w_encode(_args), 'post_kwargs': _w_encode(_kwargs)})\n"
+    "            else:\n"
+    "                _send({'id': _rid, 'ok': False, 'exc_type': 'ValueError', 'exc_msg': f'unknown op {_op!r}'})\n"
+    "        except Exception as _exc:\n"
+    "            _send({'id': _rid, 'ok': False, 'exc_type': type(_exc).__name__, 'exc_msg': str(_exc)})\n"
+    "_run_worker()\n"
+)
+
+_TRUSTED_CONTROLLER = (
+    "import ast, builtins, fnmatch, json, os, sys, types, unittest\n"
+    + _WIRE_CODEC +
+    "_MAX_LINE = " + str(_MAX_RPC_LINE_BYTES) + "\n"
+    "def _count_ast_tests(_paths):\n"
+    "    _total = 0\n"
+    "    for _p in _paths:\n"
+    "        try:\n"
+    "            with open(_p, 'r', encoding='utf-8') as _fh:\n"
+    "                _tree = ast.parse(_fh.read(), filename=_p)\n"
+    "        except Exception:\n"
+    "            continue\n"
+    "        for _node in _tree.body:\n"
+    "            if isinstance(_node, ast.ClassDef):\n"
+    "                for _item in _node.body:\n"
+    "                    if isinstance(_item, (ast.FunctionDef, ast.AsyncFunctionDef)) and _item.name.startswith('test'):\n"
+    "                        _total += 1\n"
+    "    return _total\n"
+    "def _sync_mutable(_orig, _post):\n"
+    "    if isinstance(_orig, dict) and isinstance(_post, dict):\n"
+    "        if _orig != _post:\n"
+    "            _orig.clear()\n"
+    "            _orig.update(_post)\n"
+    "    elif isinstance(_orig, list) and isinstance(_post, list):\n"
+    "        if _orig != _post:\n"
+    "            _orig[:] = _post\n"
+    "def _raise_remote(_exc_type, _exc_msg):\n"
+    "    _cls = getattr(builtins, _exc_type, None)\n"
+    "    if isinstance(_cls, type) and issubclass(_cls, BaseException):\n"
+    "        raise _cls(_exc_msg)\n"
+    "    raise RuntimeError(f'{_exc_type}: {_exc_msg}')\n"
     "def _main():\n"
-    "    with open('/tmp/.welp-verdict-nonce', 'r', encoding='ascii') as _nf:\n"
-    "        _nonce = _nf.read().strip()\n"
-    "    os.unlink('/tmp/.welp-verdict-nonce')\n"
-    "    _vfd = os.open('/dev/.welp-capture-verdict', os.O_WRONLY | os.O_TRUNC)\n"
-    "    _os_write, _os_close, _dumps = os.write, os.close, json.dumps\n"
-    "    _orig_tc = dict(unittest.TestCase.__dict__)\n"
-    "    _orig_tr = dict(unittest.TestResult.__dict__)\n"
-    "    _mode = sys.argv[1]\n"
-    "    def _count_ast_tests(paths):\n"
-    "        total = 0\n"
-    "        for _p in paths:\n"
-    "            if not os.path.isfile(_p):\n"
-    "                continue\n"
-    "            _tree = ast.parse(open(_p, 'r', encoding='utf-8').read(), filename=_p)\n"
-    "            for _node in _tree.body:\n"
-    "                if isinstance(_node, ast.ClassDef):\n"
-    "                    total += sum(\n"
-    "                        1 for _item in _node.body\n"
-    "                        if isinstance(_item, (ast.FunctionDef, ast.AsyncFunctionDef))\n"
-    "                        and _item.name.startswith('test')\n"
-    "                    )\n"
-    "        return total\n"
+    "    _req_fd = int(sys.argv[1])\n"
+    "    _resp_fd = int(sys.argv[2])\n"
+    "    _trusted_dir = sys.argv[3]\n"
+    "    _target_mod = sys.argv[4]\n"
+    "    _mode = sys.argv[5]\n"
+    "    _args = sys.argv[6:]\n"
+    "    _req_f = os.fdopen(_req_fd, 'w', encoding='utf-8')\n"
+    "    _resp_f = os.fdopen(_resp_fd, 'rb')\n"
+    "    def _recv(_expected_id):\n"
+    "        _raw = _resp_f.readline(_MAX_LINE + 1)\n"
+    "        if not _raw:\n"
+    "            raise RuntimeError('candidate worker closed connection without response')\n"
+    "        if len(_raw) > _MAX_LINE or not _raw.endswith(b'\\n'):\n"
+    "            raise RuntimeError('candidate worker response exceeded protocol limit')\n"
+    "        try:\n"
+    "            _msg = json.loads(_raw.decode('utf-8'))\n"
+    "        except Exception as _exc:\n"
+    "            raise RuntimeError(f'candidate worker emitted invalid protocol JSON: {_exc}')\n"
+    "        if not isinstance(_msg, dict) or _msg.get('id') != _expected_id:\n"
+    "            raise RuntimeError('candidate worker protocol sequence mismatch')\n"
+    "        return _msg\n"
+    "    _seq = [0]\n"
+    "    def _rpc(_payload):\n"
+    "        _seq[0] += 1\n"
+    "        _rid = _seq[0]\n"
+    "        _payload['id'] = _rid\n"
+    "        try:\n"
+    "            _req_f.write(json.dumps(_payload, separators=(',', ':')) + '\\n')\n"
+    "            _req_f.flush()\n"
+    "        except BrokenPipeError:\n"
+    "            raise RuntimeError('candidate worker terminated unexpectedly')\n"
+    "        return _recv(_rid)\n"
     "    if _mode == 'module':\n"
-    "        _expected = _count_ast_tests([os.path.join('/work', sys.argv[2] + '.py')])\n"
+    "        _test_files = [os.path.join(_trusted_dir, _args[0] + '.py')]\n"
+    "        _search_root = _trusted_dir\n"
     "    else:\n"
-    "        _start = sys.argv[2]\n"
-    "        _pattern = sys.argv[4] if len(sys.argv) > 4 else 'test*.py'\n"
+    "        _start_rel, _top_rel, _pattern = _args[0], _args[1], _args[2]\n"
+    "        _start = os.path.join(_trusted_dir, _start_rel) if _start_rel not in ('', '.') else _trusted_dir\n"
+    "        _top = None if _top_rel == '-' else os.path.join(_trusted_dir, _top_rel)\n"
+    "        _search_root = _top or _trusted_dir\n"
     "        _test_files = []\n"
-    "        for _root, _, _names in os.walk(os.path.join('/work', _start)):\n"
-    "            for _name in sorted(_names):\n"
-    "                if fnmatch.fnmatch(_name, _pattern):\n"
-    "                    _test_files.append(os.path.join(_root, _name))\n"
-    "        _expected = _count_ast_tests(_test_files)\n"
+    "        for _root, _, _names in os.walk(_start):\n"
+    "            for _n in sorted(_names):\n"
+    "                if fnmatch.fnmatch(_n, _pattern) and _n.endswith('.py'):\n"
+    "                    _test_files.append(os.path.join(_root, _n))\n"
+    "    _expected = _count_ast_tests(_test_files)\n"
+    "    try:\n"
+    "        _ready = _recv(0)\n"
+    "    except Exception as _exc:\n"
+    "        print(json.dumps({'authority': 'host_isolated_oracle', 'expected': _expected,\n"
+    "                          'ran': 0, 'passed': 0, 'failures': 0, 'errors': max(1, _expected),\n"
+    "                          'skipped': 0, 'ok': False, 'worker_error': str(_exc)}))\n"
+    "        return\n"
+    "    if not _ready.get('ok'):\n"
+    "        print(json.dumps({'authority': 'host_isolated_oracle', 'expected': _expected,\n"
+    "                          'ran': 0, 'passed': 0, 'failures': 0, 'errors': max(1, _expected),\n"
+    "                          'skipped': 0, 'ok': False,\n"
+    "                          'worker_error': f\"{_ready.get('exc_type')}: {_ready.get('exc_msg')}\"}))\n"
+    "        return\n"
+    "    class _ProxyCallable:\n"
+    "        def __init__(self, _name):\n"
+    "            self._name = _name\n"
+    "            self.__name__ = _name\n"
+    "        def __call__(self, *args, **kwargs):\n"
+    "            _resp = _rpc({'op': 'call', 'name': self._name,\n"
+    "                          'args': _w_encode(list(args)),\n"
+    "                          'kwargs': _w_encode(dict(kwargs))})\n"
+    "            if not _resp.get('ok'):\n"
+    "                _raise_remote(_resp.get('exc_type', 'RuntimeError'), _resp.get('exc_msg', ''))\n"
+    "            _post_args = _w_decode(_resp.get('post_args', []))\n"
+    "            for _a, _pa in zip(args, _post_args):\n"
+    "                _sync_mutable(_a, _pa)\n"
+    "            _post_kw = _w_decode(_resp.get('post_kwargs', {}))\n"
+    "            for _k, _v in kwargs.items():\n"
+    "                if _k in _post_kw:\n"
+    "                    _sync_mutable(_v, _post_kw[_k])\n"
+    "            return _w_decode(_resp.get('result'))\n"
+    "    class _CandidateProxyModule(types.ModuleType):\n"
+    "        def __getattr__(self, _name):\n"
+    "            if _name.startswith('__') and _name.endswith('__'):\n"
+    "                raise AttributeError(_name)\n"
+    "            _resp = _rpc({'op': 'getattr', 'name': _name})\n"
+    "            if not _resp.get('ok'):\n"
+    "                _raise_remote(_resp.get('exc_type', 'AttributeError'), _resp.get('exc_msg', ''))\n"
+    "            if _resp.get('kind') == 'callable':\n"
+    "                return _ProxyCallable(_name)\n"
+    "            return _w_decode(_resp.get('value'))\n"
+    "    sys.path.insert(0, _search_root)\n"
+    "    _parts = _target_mod.split('.')\n"
+    "    for _i in range(1, len(_parts)):\n"
+    "        _pkg_name = '.'.join(_parts[:_i])\n"
+    "        if _pkg_name not in sys.modules:\n"
+    "            _pkg = types.ModuleType(_pkg_name)\n"
+    "            _pkg_dir = os.path.join(_search_root, *_parts[:_i])\n"
+    "            _pkg.__path__ = [_pkg_dir] if os.path.isdir(_pkg_dir) else []\n"
+    "            sys.modules[_pkg_name] = _pkg\n"
+    "    _proxy = _CandidateProxyModule(_target_mod)\n"
+    "    sys.modules[_target_mod] = _proxy\n"
+    "    if len(_parts) > 1:\n"
+    "        setattr(sys.modules['.'.join(_parts[:-1])], _parts[-1], _proxy)\n"
     "    _passed, _failed, _errored, _skipped = [], [], [], []\n"
-    "    _base_tr = unittest.TestResult\n"
-    "    class _PrivateResult(_base_tr):\n"
+    "    class _TrustedResult(unittest.TestResult):\n"
     "        def addSuccess(self, test):\n"
+    "            super().addSuccess(test)\n"
     "            _passed.append(test.id())\n"
-    "            _orig_tr['addSuccess'](self, test)\n"
     "        def addFailure(self, test, err):\n"
+    "            super().addFailure(test, err)\n"
     "            _failed.append(test.id())\n"
-    "            _orig_tr['addFailure'](self, test, err)\n"
     "        def addError(self, test, err):\n"
+    "            super().addError(test, err)\n"
     "            _errored.append(test.id())\n"
-    "            _orig_tr['addError'](self, test, err)\n"
     "        def addSkip(self, test, reason):\n"
+    "            super().addSkip(test, reason)\n"
     "            _skipped.append(test.id())\n"
-    "            _orig_tr['addSkip'](self, test, reason)\n"
-    "        def addUnexpectedSuccess(self, test):\n"
-    "            _failed.append(test.id())\n"
-    "            _orig_tr['addUnexpectedSuccess'](self, test)\n"
     "        def addExpectedFailure(self, test, err):\n"
-    "            _passed.append(test.id())\n"
-    "            _orig_tr['addExpectedFailure'](self, test, err)\n"
-    "    _runner_cls = unittest.TextTestRunner\n"
-    "    _loader_cls = unittest.TestLoader\n"
-    "    sys.path.insert(0, '.')\n"
+    "            super().addExpectedFailure(test, err)\n"
+    "            _failed.append(test.id())\n"
+    "        def addUnexpectedSuccess(self, test):\n"
+    "            super().addUnexpectedSuccess(test)\n"
+    "            _failed.append(test.id())\n"
     "    if _mode == 'module':\n"
-    "        _suite = _loader_cls().loadTestsFromName(sys.argv[2])\n"
+    "        _suite = unittest.TestLoader().loadTestsFromName(_args[0])\n"
     "    else:\n"
-    "        _top = None if sys.argv[3] in ('', '-') else sys.argv[3]\n"
-    "        _suite = _loader_cls().discover(_start, pattern=_pattern, top_level_dir=_top)\n"
-    "    _runner_cls(verbosity=2, stream=sys.stderr, resultclass=_PrivateResult).run(_suite)\n"
-    "    _tampered = (\n"
-    "        any(unittest.TestCase.__dict__.get(k) is not v for k, v in _orig_tc.items())\n"
-    "        or any(unittest.TestResult.__dict__.get(k) is not v for k, v in _orig_tr.items())\n"
-    "    )\n"
+    "        _suite = unittest.TestLoader().discover(_start, pattern=_pattern, top_level_dir=_top)\n"
+    "    unittest.TextTestRunner(verbosity=2, stream=sys.stderr, resultclass=_TrustedResult).run(_suite)\n"
+    "    try:\n"
+    "        _req_f.write(json.dumps({'id': -1, 'op': 'shutdown'}) + '\\n')\n"
+    "        _req_f.flush()\n"
+    "    except OSError:\n"
+    "        pass\n"
     "    _ran = len(_passed) + len(_failed) + len(_errored) + len(_skipped)\n"
-    "    _ok = bool(\n"
-    "        (not _tampered) and _ran >= max(1, _expected)\n"
-    "        and len(_passed) == _ran and not _failed and not _errored and not _skipped\n"
-    "    )\n"
-    "    _payload = _dumps({\n"
-    "        'nonce': _nonce, 'ran': _ran, 'passed': len(_passed),\n"
-    "        'failures': len(_failed), 'errors': len(_errored),\n"
-    "        'skipped': len(_skipped), 'expected': _expected,\n"
-    "        'tampered': _tampered, 'ok': _ok,\n"
-    "    }).encode('utf-8')\n"
-    "    _os_write(_vfd, _payload)\n"
-    "    _os_close(_vfd)\n"
-    "    sys.exit(0 if _ok else 1)\n"
+    "    _ok = bool(_ran >= max(1, _expected) and len(_passed) == _ran\n"
+    "               and not _failed and not _errored and not _skipped)\n"
+    "    print(json.dumps({'authority': 'host_isolated_oracle', 'expected': _expected,\n"
+    "                      'ran': _ran, 'passed': len(_passed), 'failures': len(_failed),\n"
+    "                      'errors': len(_errored), 'skipped': len(_skipped), 'ok': _ok}))\n"
     "_main()\n"
 )
 
@@ -242,8 +426,10 @@ _LAUNCHER = (
     "os.set_inheritable(_c, False)\n"
     "os.dup2(_fe, 2)\n"
     "os.write(_c, " + repr((BOUNDARY_MARKER + "\n").encode()) + ")\n"
+    "_rfd_env = os.environ.get('WELP_RPC_OUT_FD')\n"
+    "_pass_fds = (int(_rfd_env),) if _rfd_env and _rfd_env.isdigit() else ()\n"
     "try:\n"
-    "    _p = subprocess.Popen(_a, executable=_e, start_new_session=True)\n"
+    "    _p = subprocess.Popen(_a, executable=_e, start_new_session=True, pass_fds=_pass_fds)\n"
     "except OSError:\n"
     "    os._exit(126)\n"
     "try:\n"
@@ -330,13 +516,9 @@ def _set_rlimits(timeout_seconds: float) -> None:
 
 
 def _bwrap_argv(workdir: Path, inner_argv: list[str],
-                timeout_seconds: float, *, with_verdict: bool = False) -> list[str]:
+                timeout_seconds: float, *, with_rpc: bool = False) -> list[str]:
     seconds = int(math.ceil(timeout_seconds))
-    verdict_binds = (
-        ["--bind-fd", _VERDICT_FD_TOKEN, _SANDBOX_VERDICT,
-         "--file", _NONCE_FD_TOKEN, _SANDBOX_NONCE]
-        if with_verdict else []
-    )
+    rpc_env = (["--setenv", "WELP_RPC_OUT_FD", _RPC_OUT_FD_TOKEN] if with_rpc else [])
     return [
         "bwrap",
         "--unshare-all",          # pid, net, ipc, user, uts — no network, no host processes
@@ -356,7 +538,6 @@ def _bwrap_argv(workdir: Path, inner_argv: list[str],
         # directory, so no sandbox path aliases a host file and the captured
         # stream cannot be replaced by a symlink.
         "--bind-fd", _STDERR_FD_TOKEN, _SANDBOX_STDERR,
-        *verdict_binds,
         "--chdir", "/work",
         "--ro-bind", str(workdir), "/work",   # candidate/tests: read-only, untouchable
         "--setenv", "PATH", "/usr/bin:/bin",
@@ -365,6 +546,7 @@ def _bwrap_argv(workdir: Path, inner_argv: list[str],
         "--setenv", "PYTHONHASHSEED", "0",          # deterministic run to run
         "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
         "--setenv", "PYTHONUNBUFFERED", "1",
+        *rpc_env,
         "--",
         "python3", "-I", "-c", _LAUNCHER,
         str(seconds), str(int(_TIMEOUT_KILL_GRACE_SECONDS)),
@@ -406,7 +588,7 @@ def _read_capped(fd: int, limit: int = _MAX_CAPTURE_BYTES, *, rewind=True) -> tu
 
 
 def _run_files(files: dict[str, str], inner_argv: list[str],
-               timeout_seconds: float, *, with_verdict: bool = False) -> dict:
+               timeout_seconds: float) -> dict:
     ok, reason = bwrap_usable()
     if not ok:
         return _record(False, reason=reason)
@@ -417,60 +599,29 @@ def _run_files(files: dict[str, str], inner_argv: list[str],
             f"timeout_seconds must be in (0, {MAX_TIMEOUT_SECONDS}], got {timeout_seconds!r}")
     WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
     workdir = Path(tempfile.mkdtemp(prefix="run-", dir=WORKSPACE_ROOT))
-    # Private host-side capture scratch; it is never mounted as a directory,
-    # so the candidate has no path to it inside the sandbox.
     capdir = Path(tempfile.mkdtemp(prefix="run-cap-", dir=WORKSPACE_ROOT))
     host_timeout = timeout_seconds + _TIMEOUT_KILL_GRACE_SECONDS + _HOST_STARTUP_GRACE_SECONDS
-    fd_out = fd_err = fd_verdict = ctl_r = ctl_w = nonce_r = nonce_w = None
-    expected_nonce = None
+    fd_out = fd_err = ctl_r = ctl_w = None
     try:
         for name, text in files.items():
             target = workdir / _safe_relpath(name)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8")
-        # Host-opened capture descriptors: regular files created before
-        # launch, passed to the sandbox as stdout/stderr and read back from
-        # the SAME descriptors with a hard byte cap — the host never reopens
-        # a capture name after launch, so no candidate-controlled path is
-        # ever resolved on the host filesystem.
         fd_out = os.open(capdir / "stdout",
                          os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
         fd_err = os.open(capdir / "stderr",
                          os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-        pass_fds = [fd_err]
-        if with_verdict:
-            fd_verdict = os.open(capdir / "verdict",
-                                 os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-            expected_nonce = secrets.token_hex(16)
-            nonce_r, nonce_w = os.pipe()
-            os.write(nonce_w, expected_nonce.encode("ascii"))
-            os.close(nonce_w)
-            nonce_w = None
-            pass_fds.extend((fd_verdict, nonce_r))
-        # Boundary control channel: carries bwrap/timeout diagnostics plus
-        # the launcher's verified-launch marker. The sandbox stderr points
-        # here until the launcher redirects it to the captured stderr inode,
-        # so the candidate never holds a descriptor to this pipe.
         ctl_r, ctl_w = os.pipe()
-        pass_fds.append(ctl_w)
-        argv = _bwrap_argv(workdir, inner_argv, timeout_seconds, with_verdict=with_verdict)
-        replacements = {_STDERR_FD_TOKEN: str(fd_err)}
-        if with_verdict:
-            replacements[_VERDICT_FD_TOKEN] = str(fd_verdict)
-            replacements[_NONCE_FD_TOKEN] = str(nonce_r)
-        spawn_argv = [replacements.get(p, p) for p in argv]
+        argv = _bwrap_argv(workdir, inner_argv, timeout_seconds)
+        spawn_argv = [str(fd_err) if p == _STDERR_FD_TOKEN else p for p in argv]
         try:
             proc = subprocess.run(
                 spawn_argv, stdin=subprocess.DEVNULL,
-                stdout=fd_out, stderr=ctl_w, pass_fds=tuple(pass_fds),
+                stdout=fd_out, stderr=ctl_w, pass_fds=(fd_err, ctl_w),
                 timeout=host_timeout,
                 preexec_fn=lambda: _set_rlimits(timeout_seconds),
                 start_new_session=True)
         except subprocess.TimeoutExpired:
-            # The boundary itself hung (bwrap startup, not the model's run —
-            # the inner `timeout` would already have fired). subprocess.run
-            # killed the bwrap child; the sandbox pid namespace dies with it.
-            # Integration condition, never model evidence.
             return _record(False, reason="bwrap boundary did not terminate within the "
                                          "host-side startup ceiling (integration)")
         os.close(ctl_w)
@@ -479,47 +630,175 @@ def _run_files(files: dict[str, str], inner_argv: list[str],
         stdout, stdout_trunc = _read_capped(fd_out)
         stderr, stderr_trunc = _read_capped(fd_err)
         if BOUNDARY_MARKER not in control:
-            # The launcher never reported a verified launch: bwrap/namespace
-            # denial, mount failure, missing runtime or missing frozen
-            # executable — an integration condition, never model evidence
-            # (the candidate cannot write this channel, so it cannot fake a
-            # missing interpreter into model data either).
             diagnostic = stderr.strip() or control.strip()
             return _record(
                 False, reason="sandbox boundary failed to launch (integration): "
                               f"exit {proc.returncode}: "
                               + diagnostic.strip()[:400])
         timed_out = TIMEOUT_MARKER in control
-        out = _record(True, executed=True,
-                      argv=canonical_argv(argv, workdir),
-                      exit_code=proc.returncode, stdout=stdout, stderr=stderr,
-                      timed_out=timed_out,
-                      output_truncated={"stdout": stdout_trunc, "stderr": stderr_trunc})
-        if with_verdict:
-            verdict_raw, verdict_trunc = _read_capped(fd_verdict, 65536)
-            verdict = {"authenticated": False, "present": bool(verdict_raw.strip())}
-            if verdict_raw.strip() and not verdict_trunc:
-                try:
-                    parsed = json.loads(verdict_raw)
-                except ValueError:
-                    parsed = None
-                if (isinstance(parsed, dict)
-                        and isinstance(parsed.get("nonce"), str)
-                        and secrets.compare_digest(parsed["nonce"], expected_nonce)):
-                    verdict = {k: v for k, v in parsed.items() if k != "nonce"}
-                    verdict["authenticated"] = True
-            out["verdict"] = verdict
-        return out
+        return _record(True, executed=True,
+                       argv=canonical_argv(argv, workdir),
+                       exit_code=proc.returncode, stdout=stdout, stderr=stderr,
+                       timed_out=timed_out,
+                       output_truncated={"stdout": stdout_trunc, "stderr": stderr_trunc})
     except OSError as exc:
         return _record(False, reason=f"sandbox boundary execution failed: {exc}")
     finally:
-        for fd in (ctl_r, ctl_w, fd_out, fd_err, fd_verdict, nonce_r, nonce_w):
+        for fd in (ctl_r, ctl_w, fd_out, fd_err):
             if fd is not None:
                 try:
                     os.close(fd)
                 except OSError:
                     pass
         shutil.rmtree(workdir, ignore_errors=True)
+        shutil.rmtree(capdir, ignore_errors=True)
+
+
+def _target_module_name(relpath: str, top: str) -> str:
+    """Derive Python import module name for a candidate file relative to top."""
+    path = Path(relpath)
+    if top not in ("", ".", "-"):
+        try:
+            path = path.relative_to(Path(top))
+        except ValueError:
+            pass
+    parts = list(path.with_suffix("").parts)
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts)
+
+
+def _run_isolated_oracle(
+    candidate_files: dict[str, str],
+    trusted_files: dict[str, str],
+    target_module: str,
+    top_dir: str,
+    controller_mode: str,
+    controller_args: list[str],
+    timeout_seconds: float,
+) -> dict:
+    """Execute untrusted candidate code inside bwrap while running frozen
+    unittest assertions in a separate trusted host controller process."""
+    ok, reason = bwrap_usable()
+    if not ok:
+        return _record(False, reason=reason)
+    if (not isinstance(timeout_seconds, (int, float))
+            or isinstance(timeout_seconds, bool)
+            or not 0 < timeout_seconds <= MAX_TIMEOUT_SECONDS):
+        raise ValueError(
+            f"timeout_seconds must be in (0, {MAX_TIMEOUT_SECONDS}], got {timeout_seconds!r}")
+    WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
+    workdir = Path(tempfile.mkdtemp(prefix="run-", dir=WORKSPACE_ROOT))
+    trusted_dir = Path(tempfile.mkdtemp(prefix="run-trusted-", dir=WORKSPACE_ROOT))
+    capdir = Path(tempfile.mkdtemp(prefix="run-cap-", dir=WORKSPACE_ROOT))
+    host_timeout = timeout_seconds + _TIMEOUT_KILL_GRACE_SECONDS + _HOST_STARTUP_GRACE_SECONDS
+    fd_out = fd_err = ctl_r = ctl_w = req_r = req_w = resp_r = resp_w = None
+    proc = None
+    try:
+        for name, text in candidate_files.items():
+            target = workdir / _safe_relpath(name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        for name, text in trusted_files.items():
+            target = trusted_dir / _safe_relpath(name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        fd_out = os.open(capdir / "stdout",
+                         os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        fd_err = os.open(capdir / "stderr",
+                         os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        ctl_r, ctl_w = os.pipe()
+        req_r, req_w = os.pipe()
+        resp_r, resp_w = os.pipe()
+        inner_argv = ["python3", "-I", "-B", _CANDIDATE_WORKER_PATH, target_module, top_dir]
+        argv = _bwrap_argv(workdir, inner_argv, timeout_seconds, with_rpc=True)
+        replacements = {_STDERR_FD_TOKEN: str(fd_err), _RPC_OUT_FD_TOKEN: str(resp_w)}
+        spawn_argv = [replacements.get(p, p) for p in argv]
+        proc = subprocess.Popen(
+            spawn_argv, stdin=req_r, stdout=fd_out, stderr=ctl_w,
+            pass_fds=(fd_err, ctl_w, resp_w),
+            preexec_fn=lambda: _set_rlimits(timeout_seconds),
+            start_new_session=True)
+        os.close(req_r)
+        req_r = None
+        os.close(resp_w)
+        resp_w = None
+        os.close(ctl_w)
+        ctl_w = None
+        ctrl_argv = [
+            sys.executable, "-I", "-B", "-c", _TRUSTED_CONTROLLER,
+            str(req_w), str(resp_r), str(trusted_dir), target_module,
+            controller_mode, *controller_args,
+        ]
+        try:
+            ctrl = subprocess.run(
+                ctrl_argv, stdin=subprocess.DEVNULL,
+                capture_output=True, text=True,
+                pass_fds=(req_w, resp_r), timeout=host_timeout)
+        except subprocess.TimeoutExpired:
+            ctrl = None
+        os.close(req_w)
+        req_w = None
+        os.close(resp_r)
+        resp_r = None
+        try:
+            rc = proc.wait(timeout=host_timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, 9)
+            except OSError:
+                pass
+            proc.wait()
+            return _record(False, reason="bwrap boundary did not terminate within the "
+                                         "host-side startup ceiling (integration)")
+        control, _ = _read_capped(ctl_r, _MAX_CONTROL_BYTES, rewind=False)
+        stdout, stdout_trunc = _read_capped(fd_out)
+        stderr, stderr_trunc = _read_capped(fd_err)
+        if BOUNDARY_MARKER not in control:
+            diagnostic = stderr.strip() or control.strip()
+            return _record(
+                False, reason="sandbox boundary failed to launch (integration): "
+                              f"exit {rc}: " + diagnostic.strip()[:400])
+        timed_out = TIMEOUT_MARKER in control
+        verdict = None
+        if ctrl is not None and ctrl.returncode == 0 and ctrl.stdout.strip():
+            try:
+                parsed = json.loads(ctrl.stdout)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, dict) and parsed.get("authority") == "host_isolated_oracle":
+                verdict = parsed
+        oracle_ok = bool(verdict and verdict.get("ok") is True and not timed_out)
+        oracle_rc = 0 if oracle_ok else (rc if rc != 0 else 1)
+        out = _record(True, executed=True,
+                      argv=canonical_argv(argv, workdir),
+                      exit_code=oracle_rc, stdout=stdout, stderr=stderr,
+                      timed_out=timed_out,
+                      output_truncated={"stdout": stdout_trunc, "stderr": stderr_trunc})
+        out["verdict"] = verdict or {"authority": "host_isolated_oracle", "ok": False, "present": False}
+        if ctrl is not None and ctrl.stderr:
+            out["oracle_stderr"] = ctrl.stderr[:_MAX_CAPTURE_BYTES]
+        return out
+    except OSError as exc:
+        return _record(False, reason=f"sandbox boundary execution failed: {exc}")
+    finally:
+        if proc is not None and proc.poll() is None:
+            try:
+                os.killpg(proc.pid, 9)
+            except OSError:
+                pass
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                pass
+        for fd in (ctl_r, ctl_w, fd_out, fd_err, req_r, req_w, resp_r, resp_w):
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        shutil.rmtree(workdir, ignore_errors=True)
+        shutil.rmtree(trusted_dir, ignore_errors=True)
         shutil.rmtree(capdir, ignore_errors=True)
 
 
@@ -571,23 +850,42 @@ def execute_probe(check: dict, submission_text: str, *, timeout_seconds: float) 
     if check["kind"] == "python_unittest":
         entry = _safe_relpath(check.get("entry", "solution.py"))
         module = check.get("module", "test_submission")
+        target_mod = _target_module_name(entry, ".")
+        candidate_files = {entry: code, "__welp_candidate_worker__.py": _CANDIDATE_WORKER}
+        trusted_files = {f"{module}.py": check["tests"]}
+        command = ["python3", "-I", "-B", _CANDIDATE_WORKER_PATH, target_mod, "."]
         files = {entry: code, f"{module}.py": check["tests"],
-                 "__welp_unittest_driver__.py": _UNITTEST_DRIVER}
-        command = ["python3", "-I", "-B", _UNITTEST_DRIVER_PATH, "module", module]
+                 "__welp_candidate_worker__.py": _CANDIDATE_WORKER}
         driver_used = True
+        record = _run_isolated_oracle(
+            candidate_files, trusted_files, target_mod, ".",
+            "module", [module], timeout_seconds)
     else:
         repository = dict(check["repository"])
         target = _safe_relpath(check["target"])
-        repository[target] = code
         tail = _discover_driver_args(check["command"])
         if tail is not None:
-            repository["__welp_unittest_driver__.py"] = _UNITTEST_DRIVER
-            command = ["python3", "-I", "-B", _UNITTEST_DRIVER_PATH, "discover", *tail]
+            top_dir = "." if tail[1] == "-" else tail[1]
+            target_mod = _target_module_name(target, top_dir)
+            trusted_files = {k: v for k, v in repository.items() if k != target}
+            candidate_files = {target: code, "__welp_candidate_worker__.py": _CANDIDATE_WORKER}
+            # Include package __init__.py markers so dotted candidate imports resolve.
+            for k, v in repository.items():
+                if k != target and Path(k).name == "__init__.py":
+                    candidate_files[k] = v
+            command = ["python3", "-I", "-B", _CANDIDATE_WORKER_PATH, target_mod, top_dir]
+            files = dict(repository)
+            files[target] = code
+            files["__welp_candidate_worker__.py"] = _CANDIDATE_WORKER
             driver_used = True
+            record = _run_isolated_oracle(
+                candidate_files, trusted_files, target_mod, top_dir,
+                "discover", tail, timeout_seconds)
         else:
+            repository[target] = code
             command = list(check["command"])
-        files = repository
-    record = _run_files(files, command, timeout_seconds, with_verdict=driver_used)
+            files = repository
+            record = _run_files(files, command, timeout_seconds)
     record["extracted"] = extraction
     # Exact harness identities: candidate code, every frozen file, command.
     import hashlib
@@ -668,6 +966,8 @@ def tests_pass(record: dict) -> bool | None:
     harness = record.get("harness")
     driver = harness.get("unittest_driver") if isinstance(harness, dict) else None
     if driver == UNITTEST_DRIVER_MARKER:
+        return _isolated_oracle_verdict(record)
+    if driver == UNITTEST_DRIVER_MARKER_V2:
         return _authenticated_unittest_verdict(record, exit_ok)
     if driver == UNITTEST_DRIVER_MARKER_V1:
         return _trusted_unittest_verdict(record, exit_ok)
@@ -678,6 +978,32 @@ def tests_pass(record: dict) -> bool | None:
         # a harness/execution defect, not model evidence.
         return None
     return bool(exit_ok and ok_line)
+
+
+def _isolated_oracle_verdict(record: dict) -> bool | None:
+    """Authoritative verdict owned by the process-isolated trusted host controller.
+
+    Candidate stdout, stderr, and exit code never establish a passing verdict.
+    Requires a complete controller-owned verdict with all expected frozen tests
+    executed and passed.
+    """
+    verdict = record.get("verdict")
+    if not isinstance(verdict, dict) or verdict.get("authority") != "host_isolated_oracle":
+        return None
+    if verdict.get("present") is False:
+        return None
+    ran = verdict.get("ran")
+    passed = verdict.get("passed")
+    expected = verdict.get("expected")
+    if (type(ran) is not int or type(passed) is not int or type(expected) is not int
+            or type(verdict.get("failures")) is not int
+            or type(verdict.get("errors")) is not int
+            or type(verdict.get("skipped")) is not int):
+        return None
+    return bool(
+        verdict.get("ok") is True and ran >= max(1, expected) and passed == ran
+        and verdict["failures"] == 0 and verdict["errors"] == 0 and verdict["skipped"] == 0
+    )
 
 
 def _authenticated_unittest_verdict(record: dict, exit_ok: bool) -> bool | None:

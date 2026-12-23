@@ -229,7 +229,8 @@ def _require_reused_v4_baseline(source, config):
         raise policy.CheckError('publication.source: reused /4 Baseline has a nonpublication hold')
     _, units = store.inventory(store.section_path(source))
     model = store.read_json(store.section_path(source) / 'model-summary.json')
-    section = {'methodology': policy.METHODOLOGY_M4, 'coverage': model['coverage'],
+    section = {'methodology': (config['profile'].get('framework') or {}).get('methodology', policy.METHODOLOGY_M4),
+               'coverage': model['coverage'],
                'coverage_requirement': policy.coverage_requirement(config['profile']),
                'profile_id': config['profile']['profile_id'],
                'profile_revision': config['profile_revision'],
@@ -285,7 +286,7 @@ def export_campaign(campaign, *, acceptance=None, review_source=None, review_con
                     'Existing campaign visibility retained; export does not authorize publication.'):
                 raise policy.CheckError('publication.disposition: explicit Text Core nonpublication hold')
             verified_text_core = True
-        prospective = profile['framework']['methodology'] == policy.METHODOLOGY_M4
+        prospective = policy.is_prospective_core(profile)
         if policy.is_versioned_core(profile):
             ordinary = policy.ordinary_core_run(config)
             if ordinary and section.name in policy.ADVANCED_GATE_SECTIONS.values():
@@ -295,7 +296,7 @@ def export_campaign(campaign, *, acceptance=None, review_source=None, review_con
                 source = config['gate']['baseline']['campaign_root']
                 source_config = store.read_json(store.section_path(source) / 'run.json')
                 ordinary = policy.ordinary_core_run(source_config)
-                if (ordinary and source_config['profile']['framework']['methodology'] == policy.METHODOLOGY_M4
+                if (ordinary and policy.is_prospective_core(source_config['profile'])
                         and Path(source).resolve() != campaign.resolve()
                         and (disposition != 'NOT_FOR_PUBLICATION' or acceptance is not None)):
                     _require_reused_v4_baseline(source, source_config)

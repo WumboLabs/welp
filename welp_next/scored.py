@@ -378,19 +378,7 @@ def resume(campaign, section, profile=None):
 
 
 def _validate_attempt(config, fixtures, name, row):
-    from . import agentic
-    path = Path(row['path'])
-    conditions = store.read_json(path / 'conditions.json')
-    profile = policy.recorded_profile(config, conditions)
-    policy.validate_echo(profile, conditions['preflight']['echo'])
-    m3.validate_wire(path, profile, fixtures[name],
-        config['agentic_config']['limits'][name], config['agentic_config']['adapter'])
-    replayed = agentic.replay(path, fixtures[name],
-        config['agentic_config']['limits'][name], config['agentic_config']['adapter'])
-    replayed.pop('replay', None)
-    for key, value in replayed.items():
-        if row.get(key) != value:
-            raise policy.CheckError(f'validation.scored.{name}.{key}: replay mismatch')
+    return m3.validate_attempt(config, fixtures, name, row, label='scored')
 
 
 def report_section(campaign, section):

@@ -75,8 +75,7 @@ def _core_witness_source(campaign, section, config, fixture):
     framework = profile['framework']
     method = framework['methodology']
     revision = method.rsplit('/', 1)[1]
-    pinned = (policy.PROSPECTIVE_CORE_FIXTURE_SHA256 if method == policy.METHODOLOGY_M4
-              else policy.CORE_BASELINE_FIXTURE_SHA256)
+    pinned = policy.core_fixture_sha256(method)
     if (not policy.is_core_real_baseline(profile)
             or framework['version'] != policy.FRAMEWORK_M2
             or config.get('methodology') != method
@@ -111,9 +110,9 @@ def baseline_evidence(campaign, profile=None):
     fixture = store.read_json(section / 'fixture.json')
     core = policy.is_core_qualification(recorded) or policy.is_core_real_baseline(recorded)
     source = _core_witness_source(campaign, section, config, fixture) if core else {}
-    if recorded['framework']['methodology'] == policy.METHODOLOGY_M4 and policy.ordinary_core_run(config):
+    if policy.is_prospective_core(recorded) and policy.ordinary_core_run(config):
         source['ordinary_execution'] = True
-    if not core and recorded['framework']['methodology'] == policy.METHODOLOGY_M4:
+    if not core and policy.is_prospective_core(recorded):
         source = {'campaign_id': recorded['campaign_id'], 'campaign_root': recorded['campaign_root'],
                   'framework': recorded['framework']['version'], 'fixture_id': fixture['fixture_id'],
                   'fixture_version': fixture['version']}
@@ -161,7 +160,7 @@ def _decision_record(evidence, inputs):
     value = {'methodology': advancement.WITNESS_VERSION, 'baseline': evidence,
              'inputs': inputs,
              'decisions': advancement.bound_decisions(evidence, **inputs)}
-    if (evidence['methodology'] == policy.METHODOLOGY_M4
+    if (policy.is_prospective_core_method(evidence['methodology'])
             and evidence['evidence_kind'] == 'REAL_MODEL'
             and not evidence.get('ordinary_execution')):
         value['decisions']['scientific_admission'] = 'QUALIFICATION_ONLY; no Advanced execution or release credit'
@@ -444,7 +443,7 @@ def validate_wire(path, profile, fixture, limits, adapter):
         raise policy.CheckError('validation.agentic.http: original response aggregate mismatch')
 
 
-def _validate_attempt(config, fixtures, name, row):
+def validate_attempt(config, fixtures, name, row, *, label='agentic'):
     from . import agentic
     path = Path(row['path'])
     conditions = store.read_json(path / 'conditions.json')
@@ -457,7 +456,10 @@ def _validate_attempt(config, fixtures, name, row):
     replayed.pop('replay', None)
     for key, value in replayed.items():
         if row.get(key) != value:
-            raise policy.CheckError(f'validation.agentic.{name}.{key}: replay mismatch')
+            raise policy.CheckError(f'validation.{label}.{name}.{key}: replay mismatch')
+
+
+_validate_attempt = validate_attempt
 
 
 def report_section(campaign, section):

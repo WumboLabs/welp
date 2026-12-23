@@ -86,12 +86,3 @@ def evaluate_check(spec: dict, content: str) -> bool:
     raise ValueError(f"unknown check method {method!r}")
 
 
-def score_quality_task(task: dict, content: str) -> dict:
-    """Deterministic semantic layer for one quality-screen task.
-
-    The caller supplies only the produced answer content; completion and
-    budget facets are derived upstream. Returns the frozen check result with
-    the recorded PASS/FAIL semantic.
-    """
-    check_pass = evaluate_check(task["check"], content)
-    return {"semantic": "PASS" if check_pass else "FAIL", "check_pass": check_pass}

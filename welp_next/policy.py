@@ -62,10 +62,12 @@ METHODOLOGY_M3 = "model-baseline/3"
 METHODOLOGY_M4 = "model-baseline/4"
 METHODOLOGY_M5 = "model-baseline/5"
 METHODOLOGY_TEXT = "model-baseline-text/1"
+PROSPECTIVE_CORE_METHODS = (METHODOLOGY_M4, METHODOLOGY_M5)
 VERSIONED_CORE_METHODS = (METHODOLOGY_M3, METHODOLOGY_M4, METHODOLOGY_M5)
 FULL_BASELINE_METHODS = (METHODOLOGY_M2, *VERSIONED_CORE_METHODS, METHODOLOGY_TEXT)
 CORE_BASELINE_FIXTURE_SHA256 = "97c88fdd2bafff2f0fec31a149ca1649c8048f925f2eff0fb916bab06e32b69b"
 PROSPECTIVE_CORE_FIXTURE_SHA256 = "e1cfa829be0c8affbb299b0f19777fa34235a9c8e701d6f9b35475d8890d7c9b"
+PROSPECTIVE_CORE_V5_FIXTURE_SHA256 = "954438d1ca600b1133ac49e2755f71f46bf696dd6113d5ff0306d115bde8294e"
 TEXT_CORE_FIXTURE_SHA256 = "fb72d41d437857cff7f8c07d274623e8f8434094a1649ea7e4f252ecee5d6b6b"
 TEXT_EXECUTION_CONTRACT = "text-core/1"
 _TEXT_DISPATCH_LIMITS = {
@@ -239,6 +241,29 @@ def is_versioned_core(profile: dict) -> bool:
     return profile.get("framework", {}).get("methodology") in VERSIONED_CORE_METHODS
 
 
+def is_prospective_core_method(methodology: str) -> bool:
+    return methodology in PROSPECTIVE_CORE_METHODS
+
+
+def is_prospective_core(profile: dict) -> bool:
+    return is_prospective_core_method((profile.get("framework") or {}).get("methodology", ""))
+
+
+def core_fixture_sha256(methodology: str) -> str:
+    if methodology == METHODOLOGY_M5:
+        return PROSPECTIVE_CORE_V5_FIXTURE_SHA256
+    if methodology == METHODOLOGY_M4:
+        return PROSPECTIVE_CORE_FIXTURE_SHA256
+    if methodology == METHODOLOGY_TEXT:
+        return TEXT_CORE_FIXTURE_SHA256
+    return CORE_BASELINE_FIXTURE_SHA256
+
+
+def is_native_llama_cpp(profile: dict) -> bool:
+    """True when the profile explicitly declares the native llama.cpp engine."""
+    return ((profile.get("runtime") or {}).get("engine") or {}).get("name") == "llama.cpp"
+
+
 def is_text_core(profile: dict) -> bool:
     return profile.get("framework", {}).get("methodology") == METHODOLOGY_TEXT
 
@@ -381,7 +406,7 @@ def task_applicability(profile: dict, task: dict) -> tuple[bool, str]:
                     not capabilities.get("qualification_source")):
                 return False, "UNSUPPORTED: no qualified native tool interface declared"
         elif requirement == "context_meter":
-            native = (profile["runtime"]["engine"]["name"] == "llama.cpp"
+            native = (is_native_llama_cpp(profile)
                       and profile["runtime"]["serve"]["echo_path"] == "/props")
             synthetic_meter = (profile.get("evidence_kind") == "SOFTWARE_TEST"
                                and capabilities.get("context_meter") is True)
@@ -1204,6 +1229,7 @@ def validate_profile(profile: dict, *, core_baseline=False) -> None:
         (FRAMEWORK, METHODOLOGY), (FRAMEWORK_M2, METHODOLOGY_M2),
         (FRAMEWORK_M2, METHODOLOGY_M3),
         (FRAMEWORK_M2, METHODOLOGY_M4),
+        (FRAMEWORK_M2, METHODOLOGY_M5),
         (FRAMEWORK_M2, METHODOLOGY_TEXT),
         (FRAMEWORK_M2, METHODOLOGY_DIAGNOSTIC), (FRAMEWORK_M2, METHODOLOGY_CALIBRATION),
         (FRAMEWORK_M2, METHODOLOGY_NATIVE_FIT_QUALIFICATION),
@@ -1491,7 +1517,7 @@ def recorded_profile(config: dict, conditions: dict) -> dict:
         ordinary = ordinary_core_run(config)
         if is_live_text(profile) and receipt.get("sha256") != config["core_baseline_activation"]["sha256"]:
             raise CheckError("evidence.authorization: changed Text qualification grant")
-        if profile["framework"]["methodology"] == METHODOLOGY_M4:
+        if is_prospective_core(profile):
             current = receipt.get("grant") or {}
             if ordinary:
                 original = config["execution_provenance"]["campaign_record"]["core_authorization"]
@@ -1658,7 +1684,7 @@ def protocol_defects(profile: dict, echo: object) -> list[str]:
     """Scientific endpoint checks only; never claim independent GPU attestation."""
     if not isinstance(echo, dict) or echo.get("admission_version") != ADMISSION_VERSION:
         return ["serve.protocol.observation"]
-    native = profile["runtime"]["engine"]["name"] == "llama.cpp"
+    native = is_native_llama_cpp(profile)
     if context_meter_declaration(profile) is not None:
         # Declared generic qualified meter: this route applies to ANY engine
         # (llama.cpp included when the operator declares a meter) and checks
@@ -1945,7 +1971,7 @@ def echo_defects(profile: dict, echo: object) -> list[str]:
     Empty list == valid echo."""
     if isinstance(echo, dict) and echo.get("admission_version") == ADMISSION_VERSION:
         return protocol_defects(profile, echo)
-    if (profile["runtime"]["engine"]["name"] == "llama.cpp" and
+    if (is_native_llama_cpp(profile) and
             profile["runtime"]["serve"]["echo_path"] == "/props"):
         return _native_llama_defects(profile, echo)
     expected = expected_echo(profile)
@@ -2514,13 +2540,13 @@ def _core_grant_valid(profile, grant, observed_at, *, section="baseline", gate_s
     if not is_core_real_baseline(profile) or is_live_text(profile) or not isinstance(grant, dict):
         return False
     methodology = profile["framework"]["methodology"]
-    prospective = methodology == METHODOLOGY_M4
+    prospective = is_prospective_core_method(methodology)
     if prospective and section != "baseline":
         return False
     expected = {
         "activation": CORE_BASELINE_ACTIVATION, "campaign": profile.get("campaign_id"),
         "framework": FRAMEWORK_M2, "methodology": methodology,
-        "fixture_sha256": (PROSPECTIVE_CORE_FIXTURE_SHA256 if prospective else CORE_BASELINE_FIXTURE_SHA256),
+        "fixture_sha256": core_fixture_sha256(methodology),
         "profile_id": profile.get("profile_id"),
         "profile_revision": digest(profile), "sections": ["baseline"],
     }
@@ -2563,9 +2589,10 @@ def _ordinary_core_valid(profile, record, observed_at, section, gate_sha256):
     try:
         scopes = record["core_authorization"]
         live_text = is_live_text(profile)
-        if live_text or profile["framework"]["methodology"] == METHODOLOGY_M4:
+        if live_text or is_prospective_core(profile):
             implementation = scopes["implementation"]
-            fixture_sha = TEXT_CORE_FIXTURE_SHA256 if live_text else PROSPECTIVE_CORE_FIXTURE_SHA256
+            fixture_sha = (TEXT_CORE_FIXTURE_SHA256 if live_text
+                           else core_fixture_sha256(profile["framework"]["methodology"]))
             if (scopes["fixture_sha256"] != fixture_sha
                     or not isinstance(implementation, dict) or set(implementation) != {"source", "fixtures"}
                     or any(not isinstance(h, str) or not _HEX64.fullmatch(h)

@@ -140,7 +140,7 @@ def _core_advancement_gate(profile, section, source, reference, *, replay_root=N
         _fail('coding.baseline', 'Text Core cannot authorize Advanced')
     if not policy.is_core_real_baseline(profile):
         _fail('coding.baseline', 'Core Advanced requires canonical REAL_MODEL evidence')
-    prospective = profile['framework']['methodology'] == policy.METHODOLOGY_M4
+    prospective = policy.is_prospective_core(profile)
     policy.validate_profile(profile, core_baseline=True)
     baseline = store.section_path(source)
     if prospective and not (baseline / 'manifest.json').is_file():
@@ -198,7 +198,7 @@ def _bind_planned_gate(gate, methodology, fixture_sha256):
 
 
 def _require_live_advanced_method(profile, gate):
-    if (profile['framework']['methodology'] == policy.METHODOLOGY_M4
+    if (policy.is_prospective_core(profile)
             and gate.get('offline_only') is not False):
         _fail('methodology.scope', 'model-baseline/4 qualification source is offline planning only')
 
@@ -207,7 +207,7 @@ def _verify_saved_gate(config, gate, *, historical_replay=False):
     _require_live_advanced_method(config['profile'], gate)
     if policy.is_versioned_core(config['profile']) and config.get('gate') != gate:
         _fail('coding.advancement', 'recorded Core Advanced gate mismatch')
-    if config['profile']['framework']['methodology'] == policy.METHODOLOGY_M4 and (
+    if policy.is_prospective_core(config['profile']) and (
             not policy.ordinary_core_run(config)
             or config['profile_revision'] != gate['profile_revision']
             or config['section'] != gate['section']
@@ -226,7 +226,7 @@ def verify_ordinary_advanced(config, *, historical_replay=False):
     if not policy.valid_core_baseline_receipt(config['profile'], receipt,
                                               section=config['section'], gate_sha256=gate):
         _fail('validation.authorization', 'invalid recorded ordinary Advanced authorization')
-    if config['profile']['framework']['methodology'] == policy.METHODOLOGY_M4:
+    if policy.is_prospective_core(config['profile']):
         runner.verify_prospective_grant(receipt, capture)
     if not historical_replay:
         runner.verify_core_inventory(capture['observed_inventory'], runner.observed_inventory())
@@ -241,7 +241,7 @@ def _require_advanced_execution(profile, section, gate):
 
 def _advanced_provenance(profile, activation):
     capture = runner.dispatch_provenance(profile)
-    if profile['framework']['methodology'] == policy.METHODOLOGY_M4:
+    if policy.is_prospective_core(profile):
         runner.verify_prospective_grant(activation, capture)
     return capture
 
@@ -270,7 +270,7 @@ def _advancement_gate(profile, section='coding', *, replay_root=None):
         _fail('coding.baseline', 'Text Core cannot authorize Advanced')
     if policy.is_native_fit_qualification(profile):
         _fail('coding.baseline', 'technical native-fit qualification cannot authorize Advanced')
-    if (profile['framework']['methodology'] == policy.METHODOLOGY_M4
+    if (policy.is_prospective_core(profile)
             and not policy.is_core_real_baseline(profile)):
         _fail('coding.baseline', 'model-baseline/4 requires canonical REAL_MODEL evidence for Advanced planning')
     campaign = Path(profile['campaign_root'])

@@ -1,61 +1,18 @@
-# WELP — Successor Design Specification
+# WELP — Design and Scientific Specification
 
-**Current public source release and operational Stable: WELP v1.7.5.** This specification
-describes the canonical workspace (`/home/cheez/Projects/ai/welp/`), not a
-working tree identified wholesale by the public release commit. Canonical Git
-metadata lives at `/home/cheez/Projects/ai/welp/.git` with linked worktrees
-`worktrees/stable` (pinned Stable) and `worktrees/development` (Development);
-the workspace root holds living documentation, `launch/`, profiles and `tmp/`
-evidence rather than a separate executable source copy.
+**Authority:** This document is the single normative design and scientific
+specification for WELP. Practical operator usage lives in [`README.md`](README.md);
+historical release records (`v1.0.0`–`v1.7.5`) live in
+[`docs/release-history.md`](docs/release-history.md); operating authorization and
+safety live in [`AGENTS.md`](AGENTS.md).
 
-The owner's 2026-11-11 release assignment accepts scientific and operational
-completion, including Advanced Coding, Advanced Reasoning and Full Agentic M3.
-The accepted reconciliation at `tmp/v1-manifest-reconciliation-2026-11-11/REPORT.md`
-records passing applicable release validation. Source tag `v1.0.0` and live
-website publication are verified in `tmp/v1-public-release-2026-11-11/REPORT.md`.
-No new inference or production-service activation is authorized by publication.
-Historical M1/M2/M3 assignments and 32K safety stops below retain their original
-scope and evidence. They are not project-global offline-only restrictions.
-Operating permission is governed by `AGENTS.md`; current scientific section
-contracts, including §4.6 activation and §11 release gates, remain authoritative.
-
-The HUMAN_ACCEPTED v1.1.0 source corrections add §3.4 portability and prospective
-HelicopterBench /3 (§4.11.1), not new historical model scores. Source release
-execution is recorded in `tmp/v1.1-canonical-migration-release-2026-11-11/REPORT.md`.
-Campaign storage remains `/home/cheez/Projects/ai/local-llm/research/model-evaluations/`.
-`WELP_WORKSPACE_ROOT` selects a deployment's evidence umbrella; its default is
-the canonical source's sibling `local-llm/`, never the source directory itself.
-Published source: [`WumboLabs/welp` release `v1.7.5`](https://github.com/WumboLabs/welp/releases/tag/v1.7.5),
-commit `888d680550b1f29e2aa16e0a2d92347ecb40cfc6`, public manifest SHA-256
-`83c0f75fab2f8c5ac388ae1631d9477d28f00645511e72c3be5b9b172eaa0fe3`.
-See the [release closeout](tmp/partial-baseline-prose-acceptance/REPORT.md).
-New ordinary Core campaigns default to `model-baseline/4`; explicit `/2` and
-`/3` and original campaign methodology and replay pins remain supported.
-The [v1.6.0 release record](tmp/v1.6.0-release-and-stable-promotion/REPORT.md)
-distinguishes historical Advanced continuity from new authentic execution.
-The [v1.4.0 release record](tmp/v1.4.0-release-ministral-publication-2026-12-07/REPORT.md)
-binds the documented-limitations publication policy to v1.4.0. A source
-release is distinct from a scientific methodology pin, a fixture or oracle
-revision, an evidence or publication schema, a deployment-profile revision, or
-a dated acceptance decision. Use each measurement's own recorded identities.
-
-Historical source releases remain at their original commits: `v1.3.1` is the
-terminal-geometry verification maintenance release (see the
-[v1.3.1 record](tmp/v1.3.1-release-inkling-publication-2026-12-06/REPORT.md));
-`v1.3.0` is `2eac8bac7b9ea23ed43ebb85e4ebb9d14a325014` (see the
-[v1.3.0 record](tmp/public-source-release-2026-12-04/REPORT.md)); `v1.2.0` is
-`0657985e2a41c8c3fcb3d8d5c218b68a7b5b66fb` (see the
-[v1.2.0 record](tmp/public-source-release-2026-11-28/REPORT.md)).
-`v1.1.1` remains at `036ae13f7f1c45afd2434265c782386be11d862f`; it corrected
-section-scoped acceptance/publication, not scientific scoring. The `v1.0.0`
-and `v1.1.0` tags also remain unchanged.
-The original v1.0 and subsequent release records describe their own acceptance,
-not a retest or reinterpretation of results under the current source release.
-
-This is the one authoritative, implementation-ready specification for the
-WELP successor. It consolidates the operator's established redesign
-decisions into one coherent design. It does not describe the legacy
-framework except where a reuse or retirement decision requires it.
+**Workspace & defaults:** Canonical Git metadata lives at
+`/home/cheez/Projects/ai/welp/.git` with linked worktrees `worktrees/stable`
+(pinned Operational Stable `v1.7.5`, `888d680550b1f29e2aa16e0a2d92347ecb40cfc6`)
+and `worktrees/development`. Campaign storage defaults to sibling `local-llm/`
+(selectable via `WELP_WORKSPACE_ROOT`). Ordinary Core campaigns default to
+`model-baseline/4`; `model-baseline/5` is explicitly selectable; historical `/2`
+and `/3` pins and replay remain unchanged.
 
 **Design authority:** the operator's established redesign decisions (relayed
 in the founding assignment, 2026-10-21) + evidence from
@@ -3082,12 +3039,22 @@ and integrity corrections while preserving `/2`–`/4` historical replay pins:
   evaluates completion claims per sentence and recognizes explicit
   partial-completion qualifiers; checker versions 1–3 and retained evidence
   keep their original interpretation.
-- **Authoritative sandbox test verdict (`welp-sandbox-unittest-driver/2`).**
-  The frozen unittest driver emits its nonce-authenticated JSON verdict only on
-  a host-opened private descriptor after runner completion; the host checks an
-  AST-derived expected test inventory and integrity of `unittest.TestCase` and
-  `TestResult` rather than candidate-controlled stdout/stderr. Historical
-  v1/legacy records remain replayable.
+- **Process-isolated authoritative sandbox oracle (`welp-sandbox-isolated-oracle/1`).**
+  Untrusted candidate code executes exclusively inside a `bwrap` worker process
+  with no `unittest` runner, no frozen test files mounted, and no verdict
+  channel; it serves attribute/call RPC requests over a dedicated host-owned
+  pipe. A separate trusted host controller process owns the frozen test suite,
+  AST-derived expected test inventory, assertions, completion accounting, and
+  final verdict (`authority: "host_isolated_oracle"`). Candidate stdout, stderr,
+  and exit code never establish a passing verdict. Historical
+  `welp-sandbox-unittest-driver/2`, `welp-sandbox-unittest-driver/1`, and legacy
+  records remain replayable.
+- **Full `model-baseline/5` pipeline integration (`PROSPECTIVE_CORE_V5_FIXTURE_SHA256`).**
+  Planning, preflight, execution, scoring, advancement, reporting, replay,
+  release validation, and publication recognize `model-baseline/5` alongside
+  `model-baseline/4` via `policy.core_fixture_sha256` and
+  `policy.is_prospective_core`, while keeping `model-baseline/4` as the ordinary
+  default.
 - **Historical adapter replay.** Historical profile paths remain byte-identical;
   `WELP_HISTORICAL_ADAPTER_ROOT` (or the preserved workspace archive) may
   supply the exact SHA-256-matching retired adapter file. No profile or sealed
