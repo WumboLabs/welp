@@ -1,11 +1,11 @@
 # WELP — Modular Model Evaluation
 
-**Current Public Source Release & Operational Stable:** [`v1.9.0`](https://github.com/WumboLabs/welp/releases/tag/v1.9.0) (`worktrees/stable`; immediate rollback: [`v1.8.0`](https://github.com/WumboLabs/welp/releases/tag/v1.8.0) at `d35a1660c26bc32eb1be52c311cfe1699cadfd92`).
+**Current Public Source Release & Operational Stable:** [`v1.9.1`](https://github.com/WumboLabs/welp/releases/tag/v1.9.1) (`worktrees/stable`; immediate rollback: [`v1.9.0`](https://github.com/WumboLabs/welp/releases/tag/v1.9.0) at `53849b5ec2f040476ea7f5bc3236074964538f38`).
 **Canonical workspace:** `/home/cheez/Projects/ai/welp` (`worktrees/development` for engineering development).
 
 - **Normative scientific specification:** [`SPEC.md`](SPEC.md)
 - **Operating authorization & safety:** [`AGENTS.md`](AGENTS.md)
-- **Historical release records (`v1.0.0`–`v1.7.5`):** [`docs/release-history.md`](docs/release-history.md)
+- **Historical release records (`v1.0.0`–`v1.9.0`):** [`docs/release-history.md`](docs/release-history.md)
 - **Release validation & publication guides:** [`docs/release-validation.md`](docs/release-validation.md), [`docs/publication.md`](docs/publication.md), [`docs/core-provenance.md`](docs/core-provenance.md)
 
 ## Practical Operator Guide

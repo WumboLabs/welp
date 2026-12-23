@@ -1,6 +1,6 @@
 {
   "schema": "welp-public-source-manifest/1",
-  "release": "WELP v1.9.0",
+  "release": "WELP v1.9.1",
   "legacy_reference_commit": "228dfe6cd0785470d7e4f778f0e3f08ca413bbc7",
   "license": "Apache-2.0",
   "files": [
@@ -32,13 +32,13 @@
       "path": "README.md",
       "bytes": 91094,
       "mode": 420,
-      "sha256": "bdb3792ab765c5a6bcb522359d1906f57a3c30e4fb5e10e06aeff99e33b16478"
+      "sha256": "62df6288eb1042c5b98916d09f7bfa3ef3669881d9cba26915566dbbcdd8a7e2"
     },
     {
       "path": "SPEC.md",
       "bytes": 212595,
       "mode": 420,
-      "sha256": "767ed3e9d72f21174b4719820cea1714e26d620b3f5c6ccc324dacd9c8ee61a5"
+      "sha256": "460557922de409dfdacfc1dc61c207e64a0cd8d40fc516c48e83f0a2d9fec2cd"
     },
     {
       "path": "docs/core-provenance.md",
@@ -48,15 +48,15 @@
     },
     {
       "path": "docs/publication.md",
-      "bytes": 26186,
+      "bytes": 26237,
       "mode": 420,
-      "sha256": "036e5ff10fb403a880ae6f8ec736c8898ee6c43a505b0711e75b7e1b661480d4"
+      "sha256": "81a2d3c3e64f172fa5ae457e6217f2d732482af4c2396c60f3fbcbe0c4f108c9"
     },
     {
       "path": "docs/release-history.md",
-      "bytes": 3463,
+      "bytes": 3916,
       "mode": 420,
-      "sha256": "cb986a91ab3156d6e1d3eaf5a4d54a764166c078e8b88bb73de570494b4eaae4"
+      "sha256": "34713727bdc937f126704c6e67b4f88a193ea0333c1cabe7c4348e0328a14e01"
     },
     {
       "path": "docs/release-validation.md",
@@ -791,6 +791,12 @@
       "sha256": "e23694cd5e4f217835946808b8cf568ffdde5dfdd83d5dba129af3adbd4af49f"
     },
     {
+      "path": "tests/test_att102_historical_replay.py",
+      "bytes": 7837,
+      "mode": 420,
+      "sha256": "a4c8917e191afbb5c06876073da8af6dfa1370409126e095bf9da497099a7a5d"
+    },
+    {
       "path": "tests/test_att96_stabilization.py",
       "bytes": 12757,
       "mode": 420,
@@ -1242,9 +1248,9 @@
     },
     {
       "path": "welp_next/release_validation.py",
-      "bytes": 41954,
+      "bytes": 43930,
       "mode": 420,
-      "sha256": "561bd3a8a7281c300268eca56b55415aa10229ae52e0bd5d66a4de173d6bcf8e"
+      "sha256": "88bcc0bee30b4a36d67a361afc502e574e8eebf6735e70ecca9981642b78a4bb"
     },
     {
       "path": "welp_next/remote.py",

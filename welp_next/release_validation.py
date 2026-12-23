@@ -358,6 +358,47 @@ def _validate_section(campaign_root, section, *, baseline_replay_root, historica
     return result
 
 
+def _historical_replay_verification(result):
+    """Derive section verification class from a pinned historical verifier result.
+
+    Older accepted verifiers (v1.7.4/v1.7.5) predate the additive
+    ``verification`` output field. Their independent replay contract is still
+    explicit in bound observations: manifest VERIFIED, verified True, empty
+    replay_failures, and complete replay coverage over the recorded inventory
+    (``units_replayed`` plus any verified terminal non-run geometry). Missing
+    observations are manifest-only; malformed or partial coverage is
+    incomplete; explicit failures remain failed.
+    """
+    if not isinstance(result, dict):
+        return 'replay_incomplete'
+    if 'verification' in result:
+        return result['verification']
+    if result.get('verified') is not True:
+        return 'replay_failed'
+    if result.get('manifest') != 'VERIFIED':
+        return 'manifest_only'
+    replay_keys = ('replay_failures', 'units_replayed', 'inventory_identities')
+    if not any(key in result for key in replay_keys):
+        return 'manifest_only'
+    failures = result.get('replay_failures')
+    if not isinstance(failures, list):
+        return 'replay_incomplete'
+    if failures:
+        return 'replay_failed'
+    replayed = result.get('units_replayed')
+    inventory = result.get('inventory_identities')
+    technical = result.get('technical_not_run_verified', [])
+    if type(replayed) is not int or type(inventory) is not int:
+        return 'replay_incomplete'
+    if not isinstance(technical, list) or any(not isinstance(uid, str) for uid in technical):
+        return 'replay_incomplete'
+    if len(set(technical)) != len(technical):
+        return 'replay_incomplete'
+    if inventory < 1 or replayed < 0 or replayed + len(technical) != inventory:
+        return 'replay_incomplete'
+    return 'replay'
+
+
 def validate_campaign_section(campaign_root, section):
     """Campaign replay may select a different frozen build for each Core section."""
     target = Path(campaign_root) / 'sections' / section
@@ -372,9 +413,11 @@ def validate_campaign_section(campaign_root, section):
     if key in os.environ:
         from . import coding
         result = coding._pinned_replay(campaign_root, config, os.environ[key], section=section)
+        if isinstance(result, dict):
+            result['verification'] = _historical_replay_verification(result)
     else:
         result = validate_section(campaign_root, section)
-    if result['verified']:
+    if result.get('verified'):
         inventory = config['execution_provenance']['observed_inventory']
         result['implementation_sha256'] = {k: inventory[k]['snapshot_sha256']
                                            for k in ('source', 'fixtures')}

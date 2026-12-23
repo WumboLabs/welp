@@ -2,13 +2,13 @@
 
 **Authority:** This document is the single normative design and scientific
 specification for WELP. Practical operator usage lives in [`README.md`](README.md);
-historical release records (`v1.0.0`–`v1.7.5`) live in
+historical release records (`v1.0.0`–`v1.9.0`) live in
 [`docs/release-history.md`](docs/release-history.md); operating authorization and
 safety live in [`AGENTS.md`](AGENTS.md).
 
 **Workspace & defaults:** Canonical Git metadata lives at
 `/home/cheez/Projects/ai/welp/.git` with linked worktrees `worktrees/stable`
-(pinned Operational Stable `v1.9.0`; previous Stable rollback `v1.8.0` at `d35a1660c26bc32eb1be52c311cfe1699cadfd92`)
+(pinned Operational Stable `v1.9.1`; previous Stable rollback `v1.9.0` at `53849b5ec2f040476ea7f5bc3236074964538f38`)
 and `worktrees/development`. Campaign storage defaults to sibling `local-llm/`
 (selectable via `WELP_WORKSPACE_ROOT`). Ordinary Core campaigns default to
 `model-baseline/5` (adopted in `v1.9.0` following diverse RTX 5070 + R9700

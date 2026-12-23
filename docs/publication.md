@@ -334,8 +334,9 @@ For this path only, add `partial_coverage` with these exact keys:
 | `unavailable_because` | The same workload IDs, each mapped to the owner's nonempty, evidence-backed explanation. An observed deadline does not establish its root cause. |
 | `supported_conclusions`, `unsupported_conclusions` | Nonempty public-safe prose identifying the conclusions accepted and what the record does not establish. |
 
-**Owner-authorized maintenance correction, December 22:** the prose route is
-implemented in operational Stable v1.7.5 and Development. The historical
+**Owner-authorized maintenance correction, December 22:** the prose route was
+introduced in operational Stable v1.7.5 and remains supported in operational
+Stable v1.9.1 and Development. The historical
 v1.7.4 release retains its original input-format restriction.
 
 The owner may authorize this exact scope in ordinary prose or in structured
