@@ -1,7 +1,9 @@
 # WELP — Modular Model Evaluation
 
+Development, test preparation, and documentation were AI-assisted. Published evaluation claims are tied to retained evidence and documented review. Paths containing `$HOME` are relative to the operator's home directory.
+
 **Current Public Source Release & Operational Stable:** [`v1.9.2`](https://github.com/WumboLabs/welp/releases/tag/v1.9.2) (`worktrees/stable`; immediate rollback: [`v1.9.1`](https://github.com/WumboLabs/welp/releases/tag/v1.9.1) at `cb332c0bf221fccff507a55ae1ae4f54aecb02f2`).
-**Canonical workspace:** `/home/cheez/Projects/ai/welp` (`worktrees/development` for engineering development).
+**Canonical workspace:** `$HOME/Projects/ai/welp` (`worktrees/development` for engineering development).
 
 - **Normative scientific specification:** [`SPEC.md`](SPEC.md)
 - **Operating authorization & safety:** [`AGENTS.md`](AGENTS.md)
@@ -242,9 +244,9 @@ nonzero for invalid evidence; /1 remains historical and is never rescored.
 
 Python 3.11+ and the standard library; no installation or daemon:
 
-Canonical development directory: `/home/cheez/Projects/ai/welp`.
+Canonical development directory: `$HOME/Projects/ai/welp`.
 Campaign evidence remains under
-`/home/cheez/Projects/ai/local-llm/research/model-evaluations/`; the source move
+`$HOME/Projects/ai/local-llm/research/model-evaluations/`; the source move
 does not move or rewrite scientific records. Offline admission defaults to the
 sibling `local-llm/` umbrella. Set `WELP_WORKSPACE_ROOT=/absolute/umbrella`
 before invoking Python for another deployment; REAL_MODEL campaigns still route
@@ -326,8 +328,8 @@ Ordinary eligible `/4` and `/3` publication have the existing review and
 exact manifest gates. Qualification cohorts and the separate `/4`
 robustness study remain private.
 
-Source selection lives in the canonical workspace `/home/cheez/Projects/ai/welp`:
-the repository metadata is `/home/cheez/Projects/ai/welp/.git`, with linked
+Source selection lives in the canonical workspace `$HOME/Projects/ai/welp`:
+the repository metadata is `$HOME/Projects/ai/welp/.git`, with linked
 worktrees `worktrees/stable` (pinned operational Stable, detached and locked at
 `888d680550b1f29e2aa16e0a2d92347ecb40cfc6`) and `worktrees/development` (the
 local Development branch). The workspace root holds the living README/SPEC/docs
@@ -336,7 +338,7 @@ not a separate executable source copy. Run framework commands from the selected
 worktree:
 
 ```sh
-cd /home/cheez/Projects/ai/welp/worktrees/development
+cd "$HOME/Projects/ai/welp/worktrees/development"
 ```
 
 Or use the lane selector from the workspace root (`./launch/welp development ...`
@@ -515,7 +517,7 @@ rules are unchanged; the permission remains user-scoped rather than key/source-b
 ### WumboServer active-model deployment (2026-11-09)
 
 WumboLabs deployment policy, **not a WELP engine requirement**: active inference
-models live under `/home/cheez/models-active/` on both WumboJetsII and WumboServer.
+models live under `$HOME/models-active/` on both WumboJetsII and WumboServer.
 Server's tier is Intel 660p NVMe, ext4 `/dev/nvme0n1p2` mounted at `/`;
 JetsII's is Samsung 9100 PRO. Workspace Policy §B.2 permits only this exact
 home-root storage exception on both hosts. Protected Server originals remain
@@ -525,7 +527,7 @@ workflow in [the local agent instructions](AGENTS.md#work-boundaries). This is a
 storage record, not a scientific requirement or a change to the deployment profile.
 
 Gemma's verified active GGUF:
-`/home/cheez/models-active/gemma-4-12b/gemma-4-12b-it-UD-Q4_K_XL.gguf`.
+`$HOME/models-active/gemma-4-12b/gemma-4-12b-it-UD-Q4_K_XL.gguf`.
 For prospective execution use the matching
 [deployment profile](tmp/wumboserver-models-active-alignment-2026-11-09/deployment-profile.json),
 [serving request](tmp/wumboserver-models-active-alignment-2026-11-09/serving-request.json)

@@ -7,7 +7,7 @@ historical release records (`v1.0.0`–`v1.9.1`) live in
 safety live in [`AGENTS.md`](AGENTS.md).
 
 **Workspace & defaults:** Canonical Git metadata lives at
-`/home/cheez/Projects/ai/welp/.git` with linked worktrees `worktrees/stable`
+`$HOME/Projects/ai/welp/.git` with linked worktrees `worktrees/stable`
 (pinned Operational Stable `v1.9.2`; previous Stable rollback `v1.9.1` at `cb332c0bf221fccff507a55ae1ae4f54aecb02f2`)
 and `worktrees/development`. Campaign storage defaults to sibling `local-llm/`
 (selectable via `WELP_WORKSPACE_ROOT`). Ordinary Core campaigns default to
@@ -1593,7 +1593,7 @@ calibration, this spec does not invent values; see §12.
 
 Campaigns remain under the established evidence tree, independent of framework
 source placement:
-`/home/cheez/Projects/ai/local-llm/research/model-evaluations/<model-key>/campaign-groups/<campaign-id>/`.
+`$HOME/Projects/ai/local-llm/research/model-evaluations/<model-key>/campaign-groups/<campaign-id>/`.
 Campaign identity records the successor framework + methodology pin
 (distinguishing successor records from historical staged layouts, which
 remain verbatim).
@@ -3163,7 +3163,7 @@ is a development practice, not a separate evaluation or optimization program.
 
 ---
 
-*Canonical source is `/home/cheez/Projects/ai/welp`. Legacy source is retired;
+*Canonical source is `$HOME/Projects/ai/welp`. Legacy source is retired;
 unique historical science and tooling provenance remain retained per
 `LEGACY-RETIREMENT.md`. Historical paths and methodology pins are provenance,
 not dependencies or authority for new successor execution.*

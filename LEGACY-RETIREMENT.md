@@ -1,7 +1,7 @@
 # WELP legacy retirement
 
 Owner-approved canonical cutover: 2026-11-11. Canonical source is
-`/home/cheez/Projects/ai/welp`; former `local-llm/welp-next` and legacy
+`$HOME/Projects/ai/welp`; former `local-llm/welp-next` and legacy
 `local-llm/welp` are retired. Execution evidence and final disposition:
 `tmp/v1.1-canonical-migration-release-2026-11-11/REPORT.md`.
 
@@ -27,7 +27,7 @@ The existing public repository preserves its normal history, `v1.0.0` and
 ## Scientific boundaries
 
 Formal model campaigns remain at
-`/home/cheez/Projects/ai/local-llm/research/model-evaluations/`; no campaign is
+`$HOME/Projects/ai/local-llm/research/model-evaluations/`; no campaign is
 moved or rescored. Original WELP development milestone evidence travels with
 the whole successor workspace without byte changes. Extracted fixtures retain
 recorded provenance and exact historical methodology pins.
