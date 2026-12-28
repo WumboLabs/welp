@@ -2,12 +2,12 @@
 
 Development, test preparation, and documentation were AI-assisted. Published evaluation claims are tied to retained evidence and documented review. Paths containing `$HOME` are relative to the operator's home directory.
 
-**Current Public Source Release & Operational Stable:** [`v1.9.2`](https://github.com/WumboLabs/welp/releases/tag/v1.9.2) (`worktrees/stable`; immediate rollback: [`v1.9.1`](https://github.com/WumboLabs/welp/releases/tag/v1.9.1) at `cb332c0bf221fccff507a55ae1ae4f54aecb02f2`).
+**Current Public Source Release & Operational Stable:** [`v1.10.0`](https://github.com/WumboLabs/welp/releases/tag/v1.10.0) (`worktrees/stable`; immediate rollback: [`v1.9.2`](https://github.com/WumboLabs/welp/releases/tag/v1.9.2) at `d2c4247053770faf2dd56bc25a3ebd55261f8645`).
 **Canonical workspace:** `$HOME/Projects/ai/welp` (`worktrees/development` for engineering development).
 
 - **Normative scientific specification:** [`SPEC.md`](SPEC.md)
 - **Operating authorization & safety:** [`AGENTS.md`](AGENTS.md)
-- **Historical release records (`v1.0.0`–`v1.9.1`):** [`docs/release-history.md`](docs/release-history.md)
+- **Historical release records (`v1.0.0`–`v1.9.2`):** [`docs/release-history.md`](docs/release-history.md)
 - **Release validation & publication guides:** [`docs/release-validation.md`](docs/release-validation.md), [`docs/publication.md`](docs/publication.md), [`docs/core-provenance.md`](docs/core-provenance.md)
 
 ## Practical Operator Guide
@@ -21,9 +21,10 @@ Development, test preparation, and documentation were AI-assisted. Published eva
 
 ### Active methodologies
 
-- **Core Baseline ordinary default (v1.9.0):** `model-baseline/5` (`welp-core-contracts/5`, `welp-reliability-scorer/4`, `PROSPECTIVE_CORE_V5_FIXTURE_SHA256`).
-- **Historical baselines:** `/2`, `/3`, and `/4` (`PROSPECTIVE_CORE_FIXTURE_SHA256`) remain explicitly selectable and replayable without mutation or rescoring.
-- **Text-only Core Baseline:** `model-baseline-text/1` (60 tasks, removes `tool-recovery-01`).
+- **Core Baseline ordinary default (`v1.10.0`):** `model-baseline/6` (`welp-core-contracts/5`, `welp-reliability-scorer/4`, `tool_recovery_v2`, `24516ea906a88194263b94601cbb7cdfd692f636862b98fd3636bdaf85bc535b`), enforcing assistant-turn information availability on `tool-recovery-01` (`read_config` -> `check_service` #1 -> retry `check_service` #2).
+- **Advanced Tool Use default (`v1.10.0`):** `tool-use-advanced/2` (`fixtures/tool_use/advanced-tasks-v2.json`, `d07927f6e4244d3b1f809e1cb443cc3a024d5373fb8c895fdd2257c6aa10f12b`), enforcing assistant-turn information availability before dependent calls, allowing valid within-turn parallel ordering, attributing recovery strategies separately (`proactive_discovery`, `error_driven_recovery`, `parallel_hedged_discovery`), and enforcing prohibited-tool accountability across executed and unexecuted calls.
+- **Historical baselines & tool methodology:** `/2`–`/4`, `model-baseline/5` (`PROSPECTIVE_CORE_V5_FIXTURE_SHA256`), and `tool-use-advanced/1` (`--section advanced-tool-use --methodology tool-use-advanced/1`, `d786657b1391d52cd1e4d55944c92c8e3566d5174369cd9be567b5b1e5777e49`) remain explicitly selectable and replayable without mutation or rescoring.
+- **Text-only Core Baseline:** `model-baseline-text/2` (`v1.10.0`, `/5`/`/6`-derived 60-task projection removing `tool-recovery-01`, supporting non-tool `capability-witness/2` advancement for `coding`, `advanced-reasoning`, and `advanced-long-context`; no `model-baseline-text/3`) and historical `model-baseline-text/1` (`/4`-derived, 60 tasks, Baseline-only, preserved for historical replay).
 - **Independent sandbox oracle:** coding probes use `welp-sandbox-isolated-oracle/1` (candidate runs only in a `bwrap` RPC worker; the trusted host controller owns expected tests, assertions, and final verdict). Historical `v2`, `v1`, and legacy records remain replayable.
 
 ### Development & release testing
@@ -47,61 +48,98 @@ separate identities. Core does not issue a calibrated overall readiness verdict.
 For task origins, known public exposure, and documented unknowns, see the
 [static Core provenance catalog](docs/core-provenance.md).
 
-### Text Core — explicit, full-coverage Baseline
+### Text Core — explicit, full-coverage Baseline (`model-baseline-text/2` and historical `model-baseline-text/1`)
 
-Select ordinary Core `/4` to measure the native tool recovery contract. Select
-`model-baseline-text/1` for a qualified text deployment or text-only scope:
-set `framework.version` to `welp/1.0.0-alpha-m2`, `framework.methodology` to the
-Text pin, and `coverage.requirement` to `full`. Omission still selects `/4`
-for a new Core Baseline. `/2` and `/3` remain explicitly selectable.
+Select ordinary Core `model-baseline/6` (and pass full ATT86 native tool-result
+correlation when `capabilities.native_tools: true`) to measure native tool
+recovery (`tool-recovery-01`), Advanced Tool Use, or Agentic readiness.
+Select Text Core when evaluating a pure text deployment or a deployment whose
+serving stack/template lacks ATT86-compliant native tool correlation and an
+honest evaluation of its 60 non-tool capabilities (plus non-tool Advanced
+routes under `text/2`) is required:
 
-Text Core removes only `tool-recovery-01`. It keeps 58 capabilities and two
-separate performance workloads, 65 response samples and 66 nominal
-generations. Its two textual tool proxies do not measure native Tool Use.
-Compare individual unchanged tasks only under compatible observed conditions,
-not aggregate scores or scientific credit across methods.
+- **`model-baseline-text/1` (`v1.7.0`–`v1.9.2` historical):** `/4`-derived 60-task
+  projection excluding `tool-recovery-01`, strictly Baseline-only (no
+  Advanced advancement). Preserved byte-identically for historical replay.
+- **`model-baseline-text/2` (`v1.10.0`):**
+  `/5`/`/6`-aligned exact ordered projection excluding
+  `tool-recovery-01` (58 capabilities including `welp-core-contracts/5` and
+  `welp-reliability-scorer/4`, 2 separate performance workloads, 65 response
+  samples, 66 nominal dispatches; fixture SHA-256
+  `fb8fdb44fbc91c30c9b7ec608d20d3e9ca80b5894ee69f9f939806e75700da17`). Because
+  `text/2` excludes `tool-recovery-01`, there is no `model-baseline-text/3`.
 
-Use the existing qualified `context-meter/1` (including the native llama.cpp
-meter bridge where applicable), native text history, streaming, device-memory
-observation and isolated Coding. A real Text profile declares
-`capabilities.native_tools: false`, `text_history: true`, and `streaming: true`.
-Bind the qualified render's exact `user` and `assistant` role prefixes in
-`capabilities.context_meter.text_history_prefixes`. Retain an original native
-stream witness with usage and timing. For configurable reasoning, declare
-supported native controls and `controls_contrast`; when genuinely
-`NOT_CONFIGURABLE`, use empty controls and no contrast. Favor the actual
-runtime protocol, not any model name or markup convention.
+There is **no automatic fallback**: an unsuccessful ordinary Core (`/6` or `/5`) or
+ATT86 native-tool admission never silently converts to Text Core. Explicit
+selection is required before execution: set `framework.version` to
+`welp/1.0.0-alpha-m2`, `framework.methodology` to `"model-baseline-text/2"` (or
+use `welp profile freeze` with `"methodology": "model-baseline-text/2"` and
+`"capabilities": {"native_tools": false, ...}`), and `coverage.requirement`
+to `"full"`. Omitting `framework.methodology` resolves to ordinary
+`model-baseline/6`. Explicit `/2`, `/3`, `/4`, `/5`, and `text/1` remain selectable.
 
-Use ordinary `plan`, `run`, `status`, `resume`, `report`, and `validate`.
-For new REAL_MODEL dispatch, set `core_authorization.text_contract` to
-`"text-core/1"` and `core_authorization.methodology` to `"model-baseline-text/1"` in the existing
-time-limited `campaign-provenance.json` scope. Use only `sections.baseline`,
-with the `profile_revision` and Text `fixture_sha256` reported by `plan`.
-Bind measured source and fixture inventories, the plan's
-`dispatch_inventory_sha256`, and `resource_receipt_sha256` of
-`resource-admission.json`. `limits` includes `generation_dispatches: 66`,
-`response_samples: 65`, `extra_dispatches: 0`, and `pre_send_recoveries: 1`;
-set `admission_metadata_requests` from `plan`, and bound
+Text Core removes only `tool-recovery-01`. It retains `tool-permission-01`
+and `tool-selection-01` explicitly labeled as **textual tool proxies** — their
+results test formatted text responses only and never establish native tool
+execution, native recovery, multi-call support, or ATT86 tool-result
+correlation. Compare individual unchanged tasks only under compatible
+observed conditions, never aggregate scores or denominators across `/5`/`/6` and
+Text Core.
+
+Use a qualified native meter contract satisfying Text Core's `text-core/1`
+protocol probes (`context-meter/1`, `context-meter-paired/1`, or
+`context-meter-tokens/1` when its `/tokenize` endpoint returns a non-empty
+`"prompt"` render string for verbatim role-prefix verification; endpoints
+that omit `"prompt"` fail closed with `serve.text.native_history`), native
+text history, streaming, device-memory observation, and isolated `bwrap`
+Coding. A real Text profile declares `capabilities.native_tools: false`,
+`text_history: true`, and `streaming: true`, binds exact `user` and `assistant`
+role prefixes in `capabilities.context_meter.text_history_prefixes`, retains
+an original native stream witness with usage and timing, and declares native
+reasoning controls + `controls_contrast` (or `NOT_CONFIGURABLE` with empty
+controls).
+
+For new `REAL_MODEL` Baseline dispatch in `campaign-provenance.json`, set
+`core_authorization.text_contract` to `"text-core/1"` and
+`core_authorization.methodology` to the selected Text pin
+(`"model-baseline-text/1"` or `"model-baseline-text/2"`). For
+Baseline, bind `sections.baseline`, measured `implementation` (`source` and
+`fixtures`), the plan's `fixture_sha256` and `dispatch_inventory_sha256`,
+`resource_receipt_sha256` of `resource-admission.json`, and `limits`
+(`generation_dispatches: 66`, `response_samples: 65`, `extra_dispatches: 0`,
+`pre_send_recoveries: 1`, `admission_metadata_requests` from `plan`,
 `admission_deadline_seconds`, `max_owned_seconds`, and positive
-`minimum_free_evidence_bytes`, `minimum_free_host_bytes`, `minimum_free_device_bytes`.
-The resource receipt binds `campaign_id`, `profile_revision`, the profile's
-`deployment.execution_host`, `deployment.inference_host`, and `hardware.device`
-(as `execution_host`, `inference_host`, `device`), `admitted_utc` no later than
-grant declaration, `expires_utc` covering expiry, and the actually admitted
-`free_evidence_bytes`, `free_host_bytes`, `free_device_bytes`. The operator
-owns platform safety and physical resource admission; scientific metadata
-does not attest a GPU. Supported Text is not permission to run inference.
+`minimum_free_{evidence,host,device}_bytes`). The resource receipt binds
+`campaign_id`, `profile_revision`, `execution_host`, `inference_host`,
+`device`, `admitted_utc`, `expires_utc`, and free bytes.
 
-The original live grant must remain valid and unchanged. Resume at most one
-confirmed pre-send interruption under it, never a possible dispatch. Older
-private qualifications are not resumed or accepted through the supported
-route; use their exact retained validator roots for offline reconstruction.
+The original live grant must remain valid and unchanged for Baseline; resume
+at most one confirmed pre-send interruption under it, never a possible
+dispatch.
 
-Only prospective replay-verified REAL_MODEL Text campaigns can enter the
+Only prospective replay-verified `REAL_MODEL` Text campaigns can enter the
 existing [scientific acceptance and publication process](docs/publication.md#prospective-text-core).
-Software tests and private qualifications stay private. Text is Baseline
-only: no official witness, Advanced (including exploratory reuse), scored
-Agentic, or transfer of acceptance.
+Software tests and private qualifications stay private.
+- **`model-baseline-text/1`** is Baseline-only: no official witness, Advanced
+  (including exploratory reuse), scored Agentic, or transfer of acceptance.
+- **`model-baseline-text/2` (`v1.10.0`):** Enables
+  standard `capability-witness/2` advancement for **non-tool** Advanced
+  sections (`coding`, `advanced-reasoning`, `advanced-long-context`) via
+  ordinary `campaign-provenance.json` section gates (`sections.<section>` with
+  `profile_revision` and `gate_sha256`), while keeping `tool-use` /
+  `advanced-tool-use` and `agentic` / `agentic-readiness` strictly
+  `NOT_APPLICABLE` / ineligible. Exported Advanced sections originating from
+  `model-baseline-text/2` retain explicit `baseline_methodology` attribution.
+
+Operator workflow example (Operational Stable `v1.10.0`, `text/2`):
+
+```sh
+./launch/welp stable profile freeze spec-text2.json -o launch/profiles/stable/profile-text2.json
+./launch/welp stable plan --profile /abs/launch/profiles/stable/profile-text2.json --json
+./launch/welp stable run --section baseline --profile /abs/launch/profiles/stable/profile-text2.json --json
+./launch/welp stable report --section baseline --campaign /abs/campaign --json
+./launch/welp stable validate --campaign /abs/campaign --json
+```
 
 ## Historical release baseline
 
@@ -266,30 +304,43 @@ inventory. That measured snapshot records incomplete or unreadable entries;
 it does not prove interpreter-loaded bytes or grant operating permission.
 Existing run identities retain their original replay/resume semantics.
 
-### Ordinary Core (`model-baseline/4`)
+### Ordinary Core (`model-baseline/6`)
 
-New ordinary Core campaigns default to `model-baseline/4` when the profile
-omits `framework.methodology`. Explicit `/2`, `/3`
-and `/4` profiles remain supported. `plan` reports the resolved methodology, fixture
-and profile revision. `run` and `resume` retain an existing campaign's pin;
-an explicit conflicting profile is rejected, never migrated. Software release,
-methodology version and exact scientific fixture are separate identities.
+Since `WELP v1.10.0`, new ordinary Core campaigns default to `model-baseline/6`
+when the profile omits `framework.methodology` (and Advanced Tool Use defaults
+to `tool-use-advanced/2`). Explicit `/2`, `/3`, `/4`, `model-baseline/5`,
+`tool-use-advanced/1`, `text/1`, and `text/2` profiles remain supported.
+For blinded qualitative review (`welp_next.review`), transports automatically
+attach frozen `task_review_definitions` + `evidence_review_criteria` for
+`linux_diagnosis` and `docsynthesis` tasks; new review imports require
+15-case calibration (`qualitative-qualification-v2.json`, `TQ01`–`TQ15`) and
+exact `task_review_definitions_sha256` + `context_definitions_sha256`
+attestation, while stored historical v1 (`TQ01`–`TQ11`) reviews remain valid.
+`plan` reports the resolved methodology, fixture and profile revision. `run`
+and `resume` retain an existing campaign's pin; an explicit conflicting
+profile is rejected, never migrated. Software release, methodology version
+and exact scientific fixture are separate identities.
 
-**Prospective `model-baseline/5` (ATT97, explicitly selected):** `/5` keeps the
-`/4` inventory shape while replacing the four remaining legacy quality
-predicates (`Q03`, `Q05`, `Q07`, `Q08`) with strict `welp-core-contracts/5`
-single-line exact contracts and upgrading reliability tasks to
-`welp-reliability-scorer/4` (correct `decline/declines/declined/declining`
-refusal cues, true `substr` matching, and clause-scoped forbid exemptions where
-quoted/hedged fabrications cannot evade scoring). `/2`–`/4` retain their
-original fixtures, scorers, interpretation and replay pins; existing campaigns
-are not migrated.
+**`model-baseline/6` (adopted default in `v1.10.0`):** Preserves all 61 `/5`
+identities (`welp-core-contracts/5`, `welp-reliability-scorer/4`) and updates
+`tool-recovery-01` to `tool_recovery_v2`, requiring strictly increasing assistant
+turn indices across `read_config`, `check_service` #1, and retry
+`check_service` #2 (`PROSPECTIVE_CORE_V6_FIXTURE_SHA256`:
+`24516ea906a88194263b94601cbb7cdfd692f636862b98fd3636bdaf85bc535b`).
+**`model-baseline/5` (adopted in `v1.9.0`; explicitly selectable):** `/5`
+retains `/4`'s 61-task shape and original `score_tool_recovery` while
+upgrading Q03/Q05/Q07/Q08 (`welp-core-contracts/5`) and reliability
+(`welp-reliability-scorer/4`). `/2`–`/5` retain their original fixtures,
+scorers, interpretation and replay pins; existing campaigns are not migrated.
 
 Obtain ordinary operator authorization before any `REAL_MODEL` dispatch.
-For new `/4` work, record the scope **in the existing**
+For new ordinary Core `/6` (or explicit `/5` or `/4`) work, record the scope **in the existing**
 `campaign-provenance.json`. Bind `implementation.source` and
 `implementation.fixtures` to the measured source and fixture-tree snapshots
-and `fixture_sha256` to the assembled `/4` Baseline fixture. `declared_utc`
+and `fixture_sha256` to the assembled Baseline fixture (`/6`:
+`24516ea906a88194263b94601cbb7cdfd692f636862b98fd3636bdaf85bc535b`; explicit `/5`:
+`954438d1ca600b1133ac49e2755f71f46bf696dd6113d5ff0306d115bde8294e`; explicit `/4`:
+`e1cfa829be0c8affbb299b0f19777fa34235a9c8e701d6f9b35475d8890d7c9b`). `declared_utc`
 is the inclusive start; `core_authorization.expires_utc` is the exclusive expiry. Both
 are timezone-aware ISO-8601 values. For example, the added record member is:
 
@@ -298,7 +349,7 @@ are timezone-aware ISO-8601 values. For example, the added record member is:
   "core_authorization": {
     "expires_utc": "2026-12-10T12:00:00+00:00",
     "implementation": {"source": "<source SHA-256>", "fixtures": "<fixture tree SHA-256>"},
-    "fixture_sha256": "e1cfa829be0c8affbb299b0f19777fa34235a9c8e701d6f9b35475d8890d7c9b",
+    "fixture_sha256": "954438d1ca600b1133ac49e2755f71f46bf696dd6113d5ff0306d115bde8294e",
     "sections": {
       "baseline": {"profile_revision": "<exact digest from plan>"}
     }
@@ -330,10 +381,10 @@ robustness study remain private.
 
 Source selection lives in the canonical workspace `$HOME/Projects/ai/welp`:
 the repository metadata is `$HOME/Projects/ai/welp/.git`, with linked
-worktrees `worktrees/stable` (pinned operational Stable, detached and locked at
-`888d680550b1f29e2aa16e0a2d92347ecb40cfc6`) and `worktrees/development` (the
-local Development branch). The workspace root holds the living README/SPEC/docs
-(linked to the Development worktree), `launch/`, profiles and `tmp/` evidence,
+worktrees `worktrees/stable` (pinned Operational Stable `v1.10.0`,
+detached and locked) and
+`worktrees/development` (the local Development branch). The workspace root holds
+the living README/SPEC/docs (linked to the Development worktree), `launch/`, profiles and `tmp/` evidence,
 not a separate executable source copy. Run framework commands from the selected
 worktree:
 
@@ -742,10 +793,13 @@ metadata and prior judgments remain withheld.
 The operating agent must verify the complete actual request/delivery surface.
 
 Return judgments keyed by opaque `review_id` and `packet_sha256`; retain reviewer
-identity/provenance and all 11 qualification-case judgments in the existing review
-package. `report --reviews` resolves anonymous IDs against original private evidence
-and enforces the existing quotation, independence, qualification and review bounds.
-Historical `unit_id` review packages and packet digests remain supported unchanged.
+identity/provenance and the current 15-case calibration judgments
+(`qualitative-qualification-v2.json`) plus required `context_definitions_sha256`
+and `task_review_definitions_sha256` attestations in the newly imported review
+package. `report --reviews` resolves anonymous IDs against original private
+evidence and enforces quotation, independence, qualification, definition
+binding, and review bounds. Historical 11-case calibration (`qualitative-qualification.json`),
+prior stored judgments, and `unit_id` review packages keep validating unchanged.
 Report the actual reviewer provider/model identity only when available; otherwise
 record UNKNOWN, not an invented attestation. No new scientific review stage exists.
 

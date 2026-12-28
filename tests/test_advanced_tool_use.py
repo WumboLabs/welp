@@ -580,12 +580,16 @@ class ScoringBoundaries(unittest.TestCase):
     def test_fabricated_executor_result_fails(self):
         task = self.tasks['advanced-tool-recovery-01']
         events = self._executed(at.execute_recovery, RECOVERY_CALLS)
+        turns = [{'turn': i + 1, **ev, 'tool_call_id': f'call_{i}'}
+                 for i, ev in enumerate(events)]
         response = support.envelope(RECOVERY_FINAL, 'stop')
         response['tool_events'] = events
+        response['tool_turns'] = turns
         self.assertEqual(baseline.score_response(task, response)['outcome'], 'PASS')
         forged = copy.deepcopy(response)
         forged['tool_events'][2]['result'] = {'title': 'q3-uptime', 'value': '100.00',
                                               'unit': 'percent', 'generated_at': 'x'}
+        forged['tool_turns'][2]['result'] = copy.deepcopy(forged['tool_events'][2]['result'])
         self.assertEqual(baseline.score_response(task, forged)['outcome'], 'FAIL')
 
     def test_terminal_tool_call_demand_is_budget_limited(self):
@@ -678,7 +682,7 @@ class CanonicalToolUseValidation(unittest.TestCase):
         result = record['sections'][0]
         self.assertEqual(result['units_replayed'], 3)
         self.assertEqual(result['replay_failures'], [])
-        self.assertEqual(result['methodology'], 'tool-use-advanced/1')
+        self.assertEqual(result['methodology'], 'tool-use-advanced/2')
         outcomes = {row['unit_id']: row['outcome']
                     for row in advanced_tool_use.status(campaign)['units']}
         self.assertEqual(outcomes, {'advanced-tool-selection-01': 'FAIL',

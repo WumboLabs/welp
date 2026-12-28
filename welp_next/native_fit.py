@@ -15,7 +15,7 @@ from . import context, policy
 
 VERSION = 'advanced-tool-native-fit/1'
 _SECTION = 'advanced-tool-use'
-_METHOD = 'tool-use-advanced/1'
+_METHODS = frozenset(('tool-use-advanced/1', 'tool-use-advanced/2'))
 TECHNICAL_SECTION = 'native-fit-qualification'
 _HEX = re.compile(r'^[0-9a-f]{64}$')
 _TRANSPORT = (OSError, TimeoutError, urllib.error.URLError, http.client.HTTPException,
@@ -33,7 +33,14 @@ def _bindings(profile, body, admission, config, path, step):
         _fail('invalid exchange')
     technical = policy.is_native_fit_qualification(profile)
     section = TECHNICAL_SECTION if technical else _SECTION
-    methodology = policy.METHODOLOGY_NATIVE_FIT_QUALIFICATION if technical else _METHOD
+    if technical:
+        methodology = policy.METHODOLOGY_NATIVE_FIT_QUALIFICATION
+        if config.get('methodology') != methodology:
+            _fail('invalid section, gate or fixture identity')
+    else:
+        methodology = config.get('methodology')
+        if methodology not in _METHODS:
+            _fail('invalid section, gate or fixture identity')
     binding_key = 'authority_sha256' if technical else 'gate_sha256'
     authority = config.get('authority') if technical else config.get('gate')
     path = Path(path)
@@ -41,7 +48,7 @@ def _bindings(profile, body, admission, config, path, step):
             or path.parents[2].name != section or not path.name.isdigit()
             or int(path.name) < 1 or path.parent.name not in config.get('unit_ids', [])):
         _fail('invalid unit or attempt path')
-    if (config.get('section') != section or config.get('methodology') != methodology
+    if (config.get('section') != section
             or config.get('native_fit') != VERSION
             or not isinstance(authority, dict)
             or not isinstance(config.get('fixture_sha256'), str)

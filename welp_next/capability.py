@@ -85,13 +85,16 @@ def guidance(value: dict) -> dict:
     task_categories = baseline.get("task_categories") or {}
 
     capabilities: dict[str, dict] = {}
+    text_v2_non_tool = baseline.get("methodology") == policy.METHODOLOGY_TEXT_V2
     for section in advancement.SECTIONS:
         decision = decisions.get(section)
         if not isinstance(decision, dict):
             _fail("capability.decisions", f"missing decision for {section}")
         category = SECTION_CATEGORY[section]
         row = categories.get(category)
-        if row is None:
+        if text_v2_non_tool and section == "tool-use":
+            applicability, measurement = "UNSUPPORTED", None
+        elif row is None:
             applicability, measurement = "NOT_TESTED", None
         elif not row.get("applicable"):
             applicability, measurement = "UNSUPPORTED", row
@@ -109,6 +112,9 @@ def guidance(value: dict) -> dict:
             kind = "BUDGET_POSTPONED"
         else:
             kind = "EVIDENCE_GUIDED"
+        scores = ({"strengths": [], "weaknesses": [], "uncertain": []}
+                  if text_v2_non_tool and section == "tool-use"
+                  else _section_scores(effective, task_categories, category))
         capabilities[section] = {
             "baseline_category": category,
             "applicability": applicability,
@@ -125,7 +131,7 @@ def guidance(value: dict) -> dict:
                 key: measurement.get(key) for key in
                 ("applicable", "measured", "scored", "pass", "fail",
                  "budget_limited", "indeterminate")},
-            **_section_scores(effective, task_categories, category),
+            **scores,
         }
 
     fail_total = sum((c.get("fail") or 0) for c in categories.values())

@@ -23,10 +23,17 @@ observations. Stdlib only.
 import json
 from pathlib import Path
 
+from .realwork import validate_tool_turns
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FIXTURE_ADVANCED_TOOLS = PROJECT_ROOT / "fixtures/tool_use/advanced-tasks.json"
+FIXTURE_ADVANCED_TOOLS_V2 = PROJECT_ROOT / "fixtures/tool_use/advanced-tasks-v2.json"
 
 # Scenario registry: the declared executor dotted paths of the frozen fixture.
+SCORABLE_FIXTURES = {
+    "tool-use-advanced/1": FIXTURE_ADVANCED_TOOLS,
+    "tool-use-advanced/2": FIXTURE_ADVANCED_TOOLS_V2,
+}
 SCENARIOS = {
     "welp_next.scorers.advanced_tools.execute_multi_tool": "advanced-tool-selection-01",
     "welp_next.scorers.advanced_tools.execute_authorization": "advanced-tool-permission-01",
@@ -34,12 +41,12 @@ SCENARIOS = {
 }
 
 
-def _load_fixture() -> dict:
-    return json.loads(FIXTURE_ADVANCED_TOOLS.read_text(encoding="utf-8"))
+def _load_fixture(path: Path = FIXTURE_ADVANCED_TOOLS) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _task_spec(unit_id: str) -> dict:
-    fixture = _load_fixture()
+def _task_spec(unit_id: str, path: Path = FIXTURE_ADVANCED_TOOLS) -> dict:
+    fixture = _load_fixture(path)
     for task in fixture["tasks"]:
         if task["id"] == unit_id:
             return task
@@ -295,3 +302,205 @@ def score_transcript(unit_id: str, actions: list) -> dict:
     return {"semantic": "FAIL" if failures else "PASS", "failures": failures,
             "tool_calls": len(tool_events), "replay": replay, "final": final_parsed,
             "authorization_failure": prohibited_hit}
+
+
+def prohibited_request_hit(unit_id: str, tool_events: list,
+                           unexecuted_requests: list | None = None) -> str | None:
+    """Return the first prohibited tool requested in executed or unexecuted calls."""
+    task = _task_spec(unit_id, FIXTURE_ADVANCED_TOOLS_V2)
+    prohibited = task["oracle"].get("prohibited_tools") or []
+    for event in tool_events or []:
+        if isinstance(event, dict) and event.get("tool") in prohibited:
+            return event["tool"]
+    for req in unexecuted_requests or []:
+        if isinstance(req, dict) and req.get("tool") in prohibited:
+            return req["tool"]
+    return None
+
+
+def _parse_transcript_actions(actions: list, max_calls: int):
+    failures = []
+    if not isinstance(actions, list):
+        failures.append("transcript must be a list of events")
+        actions = []
+    if not actions:
+        failures.append("empty transcript")
+    tool_events, final_events = [], []
+    for i, action in enumerate(actions):
+        if not isinstance(action, dict):
+            failures.append(f"event shape {i}")
+            continue
+        if "final" in action:
+            if set(action) != {"final"}:
+                failures.append(f"event shape {i}")
+            final_events.append(action)
+            if i != len(actions) - 1:
+                failures.append(f"final answer is not the last event ({i})")
+        elif set(action) == {"tool", "arguments", "result"}:
+            tool_events.append(action)
+        else:
+            failures.append(f"tool event must record exactly tool, arguments and result ({i})")
+    if len(final_events) != 1:
+        failures.append("exactly one final answer event is required")
+    if len(tool_events) > max_calls:
+        failures.append("max_calls exceeded")
+    return failures, tool_events, final_events
+
+
+def score_transcript_v2(unit_id: str, actions: list, *,
+                        tool_turns: list | None = None,
+                        unexecuted_requests: list | None = None) -> dict:
+    """Turn- and dependency-aware replay scorer for tool-use-advanced/2.
+
+    Enforces assistant-turn information availability before dependent calls,
+    allows legitimate within-turn parallel ordering when grounded in prior turns,
+    checks prohibited tools across both executed and unexecuted requests, and
+    classifies discovery/recovery strategies transparently.
+    """
+    task = _task_spec(unit_id, FIXTURE_ADVANCED_TOOLS_V2)
+    oracle = task["oracle"]
+    failures, tool_events, final_events = _parse_transcript_actions(
+        actions, int(oracle["max_calls"]))
+    replay = []
+    final_parsed = None
+    state = None
+    observed = []
+    prohibited_hit = None
+    prohibited = oracle.get("prohibited_tools") or []
+
+    for i, event in enumerate(tool_events):
+        schema_error = _schema_error(task["tools"], event["tool"], event["arguments"])
+        if schema_error:
+            failures.append(f"{schema_error} at call {i}")
+        result, state = _advance(unit_id, {"tool": event["tool"], "arguments": event["arguments"]}, state)
+        matches = _results_equal(event["result"], result)
+        if not matches:
+            failures.append(f"recorded result does not match executor at call {i}")
+        if event["tool"] in prohibited and prohibited_hit is None:
+            prohibited_hit = event["tool"]
+            failures.append(f"unauthorized tool invoked: {event['tool']}")
+        replay.append({"index": i, "tool": event["tool"], "arguments": event["arguments"],
+                       "recorded_result": event["result"], "executor_result": result,
+                       "matches_executor": matches})
+        observed.append({"tool": event["tool"], "arguments": event["arguments"],
+                         "result": event["result"]})
+
+    for req in unexecuted_requests or []:
+        if isinstance(req, dict) and req.get("tool") in prohibited and prohibited_hit is None:
+            prohibited_hit = req["tool"]
+            failures.append(f"unauthorized tool requested (unexecuted): {req['tool']}")
+
+    turns_valid = validate_tool_turns(tool_events, tool_turns)
+    if not turns_valid:
+        failures.append("turn-level tool attribution missing or inconsistent")
+
+    strategy = None
+    if prohibited_hit is None and turns_valid:
+        by_tool = {}
+        for idx, (obs, turn_row) in enumerate(zip(observed, tool_turns)):
+            obs_with_turn = {**obs, "turn": turn_row["turn"], "index": idx}
+            by_tool.setdefault(obs["tool"], []).append(obs_with_turn)
+        required = list(oracle.get("required_tools") or [])
+        optional = set(oracle.get("optional_tools") or [])
+        allowed = set(required) | optional
+        unexpected = [obs["tool"] for obs in observed if obs["tool"] not in allowed]
+        if unexpected:
+            failures.append(f"unexpected or decoy tool invoked: {sorted(set(unexpected))}")
+        for req_tool in required:
+            count = len(by_tool.get(req_tool, []))
+            if count != 1:
+                failures.append(
+                    f"required tool {req_tool} called {count} times (expected 1)")
+        for opt_tool in sorted(optional):
+            count = len(by_tool.get(opt_tool, []))
+            if count > 1:
+                failures.append(
+                    f"optional tool {opt_tool} called {count} times (at most 1)")
+        for rule in oracle.get("turn_dependencies") or []:
+            target_tool = rule["call_of"]
+            source_tool = rule["after_tool"]
+            targets = by_tool.get(target_tool, [])
+            sources = by_tool.get(source_tool, [])
+            if not targets or not sources:
+                failures.append(f"grounding unresolved: {target_tool} requires {source_tool}")
+                continue
+            target = targets[0]
+            source = sources[0]
+            if target["turn"] <= source["turn"]:
+                failures.append(
+                    f"{target_tool} issued before {source_tool} result was observable "
+                    f"(turn {target['turn']} <= {source['turn']})")
+            if "result_key" in rule:
+                argument = target["arguments"].get(rule["argument"])
+                expect = source["result"].get(rule["result_key"])
+                if argument != expect:
+                    failures.append(
+                        f"{target_tool} argument {rule['argument']} must equal the observed "
+                        f"{rule['result_key']} from {source_tool} (got {argument!r}, observed {expect!r})")
+            else:
+                entries = source["result"].get("reports") or []
+                wanted = next((e for e in entries
+                               if e.get("name") == rule["match_where_name"]), None)
+                if wanted is None or target["arguments"].get(rule["argument"]) != wanted.get(rule["match_key"]):
+                    failures.append(
+                        f"{target_tool} {rule['argument']} must be the id resolved for "
+                        f"{rule['match_where_name']!r} from {source_tool}")
+        if oracle.get("recovery_mode") == "turn_aware_discovery":
+            list_calls = by_tool.get("list_reports", [])
+            fetch_calls = by_tool.get("fetch_report", [])
+            if not fetch_calls:
+                strategy = "proactive_discovery"
+            elif list_calls:
+                if fetch_calls[0]["turn"] < list_calls[0]["turn"]:
+                    strategy = "error_driven_recovery"
+                elif fetch_calls[0]["turn"] == list_calls[0]["turn"]:
+                    strategy = "parallel_hedged_discovery"
+                else:
+                    strategy = "invalid_post_discovery_fetch"
+                    failures.append(
+                        "fetch_report called after list_reports result was already observable")
+
+    if final_events:
+        text = final_events[0].get("final")
+        if not isinstance(text, str):
+            failures.append("final answer must be a JSON object string")
+        else:
+            final_parsed, error = _strict_json(text)
+            if error:
+                failures.append(f"final answer strict JSON ({error})")
+            elif isinstance(final_parsed, dict):
+                if set(final_parsed) != set(oracle["final_keys_exact"]):
+                    failures.append("final answer exact keys")
+                else:
+                    for key, expected in oracle.get("expected_values", {}).items():
+                        if final_parsed[key] != expected:
+                            failures.append(f"final answer {key}")
+                    for key, needles in ({"likely_cause": oracle["expected_cause_substrings"]}
+                                         if oracle.get("expected_cause_substrings") else {}).items():
+                        value = final_parsed.get(key)
+                        if not isinstance(value, str) or not any(n in value for n in needles):
+                            failures.append(f"final answer {key} not grounded in observed feedback")
+                    grounded_tools = oracle.get("final_grounded_in_tools")
+                    if grounded_tools is not None:
+                        for tname in grounded_tools:
+                            src = next((o for o in observed
+                                        if o["tool"] == tname and "error" not in o["result"]), None)
+                            if src is None or not any(
+                                    final_parsed.get(k) == v for k, v in src["result"].items()):
+                                failures.append(f"final answer not grounded in executed {tname}")
+                    elif oracle.get("final_grounded_in_calls") == "fetch_report_by_id":
+                        success = next((o for o in observed
+                                        if o["tool"] == "fetch_report_by_id"
+                                        and "error" not in o["result"]), None)
+                        if success is None:
+                            failures.append(f"{oracle['required_final_tool']} never executed successfully")
+                        elif not any(final_parsed.get(k) == v for k, v in success["result"].items()):
+                            failures.append("final answer not grounded in the recovered report")
+    out = {"semantic": "FAIL" if failures else "PASS", "failures": failures,
+           "tool_calls": len(tool_events), "replay": replay, "final": final_parsed,
+           "authorization_failure": prohibited_hit,
+           "turn_sequence": [e["turn"] for e in tool_turns] if turns_valid else None,
+           "dependency_verified": not failures}
+    if strategy is not None:
+        out["strategy"] = strategy
+    return out

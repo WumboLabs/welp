@@ -39,11 +39,12 @@ def parser():
             sub.add_argument('--profile', type=Path, help='current compatible deployment conditions')
         if name in ('plan', 'run', 'resume'):
             sub.add_argument('--methodology', default=None,
-                             choices=['helicopterbench/3', 'coding-advanced/2'],
-                             help='select a prospective section methodology: '
-                                  'helicopterbench/3 (helicopterbench section) or '
-                                  'coding-advanced/2, the corrected Advanced '
-                                  'Coding inventory (coding section)')
+                             choices=['helicopterbench/3', 'coding-advanced/2',
+                                      'tool-use-advanced/1', 'tool-use-advanced/2'],
+                             help='select an explicit section methodology: '
+                                  'helicopterbench/3 (helicopterbench section), '
+                                  'coding-advanced/2 (coding section), or '
+                                  'tool-use-advanced/1 or tool-use-advanced/2 (advanced-tool-use section)')
         if name in ('run', 'resume'):
             sub.add_argument('--prepare', action='store_true', help='arm the next calibration preparation clock; no generation')
         sub.add_argument('--section', choices=['baseline', 'diagnostic', 'calibration',
@@ -107,7 +108,9 @@ def main(argv=None):
     args = parser().parse_args(argv)
     try:
         methodology_section = {'helicopterbench/3': 'helicopterbench',
-                               'coding-advanced/2': 'coding'}
+                               'coding-advanced/2': 'coding',
+                               'tool-use-advanced/1': 'advanced-tool-use',
+                               'tool-use-advanced/2': 'advanced-tool-use'}
         if getattr(args, 'methodology', None) and getattr(args, 'section', None) != \
                 methodology_section[args.methodology]:
             raise policy.CheckError(
@@ -210,7 +213,7 @@ def main(argv=None):
             elif args.command == 'resume':
                 profile = (preflight.load_profile(args.profile, core_baseline=core_advanced,
                                                   section=args.section) if args.profile else None)
-                if args.section in ('helicopterbench', 'coding'):
+                if args.section in ('helicopterbench', 'coding', 'advanced-tool-use'):
                     value = section.resume(args.campaign, profile, selection)
                 else:
                     value = section.resume(args.campaign, profile)

@@ -279,7 +279,13 @@ def model_text(summary, config, model):
         lines[lines.index('- Publication, runtime optimization, advanced sections and legacy cutover are outside M2.')] = \
             '- Publication, runtime optimization and advanced sections are separate from this qualification.'
         if policy.is_text_core(profile):
-            lines.insert(lines.index('## Coverage detail'), 'Textual tool proxies test text responses only; they do not establish native tool use. The retained internal category key is `tool_use`.')
+            if policy.is_text_core_v2(profile):
+                note = ('Text Core /2 (`model-baseline-text/2`) is the `/5`-aligned 60-task projection excluding `tool-recovery-01`. '
+                        'Textual tool proxies test text responses only; native tool execution is unmeasured (`NOT_APPLICABLE` for native Tool Use and Agentic), '
+                        'while eligible non-tool Advanced sections require `capability-witness/2`. The retained internal category key is `tool_use`.')
+            else:
+                note = 'Textual tool proxies test text responses only; they do not establish native tool use. The retained internal category key is `tool_use`.'
+            lines.insert(lines.index('## Coverage detail'), note)
             lines.insert(lines.index('## Coverage detail'), '')
         projection = model['operational_projection']
         counts = projection['units']
@@ -497,7 +503,7 @@ def _validate(section, *, recorded_finalized):
                 if (admission.get('stage') != 'online'
                         or admission.get('admission_version') != policy.ADMISSION_VERSION
                         or admission.get('framework') != profile['framework']['version']
-                        or admission.get('methodology') != policy.METHODOLOGY_TEXT
+                        or admission.get('methodology') != profile['framework']['methodology']
                         or admission.get('evidence_kind') != profile['evidence_kind']
                         or admission.get('model_science_eligible') is not live_text
                         or admission.get('profile_revision') != config['profile_revision']

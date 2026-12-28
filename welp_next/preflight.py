@@ -38,7 +38,11 @@ def load_profile(path, *, core_baseline=False, section="baseline"):
         profile = core_profile(profile, section)
     validate_profile(profile, core_baseline=core_baseline)
     if section != "baseline" and policy.is_text_core(profile):
-        raise CheckError(f"methodology.scope: {policy.METHODOLOGY_TEXT} is Baseline only")
+        if not (policy.is_text_core_v2(profile) and core_baseline
+                and section in policy.TEXT_V2_ADVANCED_GATE_SECTIONS.values()):
+            method = profile["framework"]["methodology"]
+            detail = f"{method} is Baseline only" if method == policy.METHODOLOGY_TEXT else f"{method} does not support section {section}"
+            raise CheckError(f"methodology.scope: {detail}")
     if (section != "baseline" and policy.is_prospective_core(profile)
             and not (core_baseline and section in policy.ADVANCED_GATE_SECTIONS.values())):
         method = profile["framework"]["methodology"]
@@ -53,7 +57,7 @@ def core_profile(profile, section="baseline"):
     framework = profile.get("framework", {})
     if not isinstance(framework, dict) or "methodology" in framework:
         return profile
-    version, method = policy.FRAMEWORK_M2, policy.METHODOLOGY_M5
+    version, method = policy.FRAMEWORK_M2, policy.METHODOLOGY_M6
     root = profile.get("campaign_root")
     if isinstance(root, str) and Path(root).is_absolute():
         target = Path(root) / "sections" / section
@@ -182,6 +186,7 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
     if policy.is_native_fit_qualification(profile) and before_metadata is None:
         raise CheckError("native_fit_qualification: bounded metadata authority required")
     live_text = policy.is_live_text(profile)
+    live_text_baseline = live_text and advanced_section is None
     if policy.is_text_core(profile):
         from . import sandbox
         try:
@@ -204,8 +209,9 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
         activation = check_grant()
         if policy.is_prospective_core(profile) or live_text:
             from . import runner
-            runner.verify_prospective_grant(activation, runner.dispatch_provenance(profile), profile=profile)
-            if live_text:
+            runner.verify_prospective_grant(activation, runner.dispatch_provenance(profile),
+                                            profile=profile, section=advanced_section or "baseline")
+            if live_text_baseline:
                 from . import store
                 section = store.section_path(profile["campaign_root"])
                 config = store.read_json(section / "run.json")
@@ -223,17 +229,17 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
     base = profile["runtime"]["serve"]["endpoint"].rstrip("/")
     observed = {}
     metadata_count = 0
-    limits = activation["grant"]["core_authorization"]["limits"] if live_text else None
+    limits = activation["grant"]["core_authorization"]["limits"] if live_text_baseline else None
     metadata_deadline = None
-    if live_text:
+    if live_text_baseline:
         expires = datetime.fromisoformat(activation["grant"]["core_authorization"]["expires_utc"])
         window = (expires - datetime.now(timezone.utc)).total_seconds()
         metadata_deadline = time.monotonic() + min(window, limits["admission_deadline_seconds"])
     def metadata(path, payload=None, *, raw_body=None, origin_relative=False):
         nonlocal metadata_count
-        if live_text and metadata_count >= limits["admission_metadata_requests"]:
+        if live_text_baseline and metadata_count >= limits["admission_metadata_requests"]:
             raise CheckError("text_core.admission: metadata allowance exhausted")
-        if live_text and time.monotonic() + GET_TIMEOUT_SECONDS > metadata_deadline:
+        if live_text_baseline and time.monotonic() + GET_TIMEOUT_SECONDS > metadata_deadline:
             raise CheckError("text_core.admission: metadata deadline exhausted")
         if policy.is_text_core(profile) and payload is not None:
             policy.require_text_request(payload)
@@ -313,7 +319,7 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
                     contrast = {**history, **controls_contrast}
                     echo["text_history"].update(contrast_request=contrast,
                                                 contrast_response=meter_post(policy.meter_prompt_path(profile), contrast))
-                if not policy.protocol_defects(profile, echo):
+                if not policy.protocol_defects(profile, echo) and live_text_baseline:
                     echo["text_reserve"] = _text_reserve_evidence(profile, declaration, meter_post)
         elif policy.is_native_llama_cpp(profile):
             probe = {"messages": [{"role": "user", "content": "WELP preflight template rendering only."}],
@@ -337,12 +343,12 @@ def online(profile, *, core_baseline=False, advanced_section=None, gate_sha256=N
         evidence["echo"] = echo
         defects = policy.protocol_defects(profile, echo)
         evidence["checks"].append(_check("serve.protocol", "FAIL" if defects else "PASS", {"defects": defects}))
-        if live_text and not defects:
+        if live_text_baseline and not defects:
             validate_text_reserve(profile, echo)
     except _HttpFailure as exc:
         evidence["checks"].append(_check(exc.name, "FAIL", exc.detail))
     evidence["admission"] = {"endpoint": base, "observations": observed, "timestamp": _now()}
-    if live_text:
+    if live_text_baseline:
         evidence["admission"]["metadata_requests"] = metadata_count
         if metadata_count != limits["admission_metadata_requests"]:
             evidence["checks"].append(_check("text_core.metadata_count", "FAIL", metadata_count))

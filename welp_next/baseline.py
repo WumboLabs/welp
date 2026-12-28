@@ -816,8 +816,10 @@ def load_fixture(profile: dict, *, legacy_quality_order: bool = False) -> dict:
     policy.require_core_qualification(profile, core_baseline=True)
     methodology = profile["framework"]["methodology"]
     is_text = policy.is_text_core(profile)
-    is_m5 = methodology == policy.METHODOLOGY_M5
-    is_m4 = methodology in (policy.METHODOLOGY_M4, policy.METHODOLOGY_M5) or is_text
+    is_text_v2 = policy.is_text_core_v2(profile)
+    is_m6 = methodology == policy.METHODOLOGY_M6
+    is_m5 = methodology in (policy.METHODOLOGY_M5, policy.METHODOLOGY_M6, policy.METHODOLOGY_TEXT_V2)
+    is_m4 = methodology in (policy.METHODOLOGY_M4, policy.METHODOLOGY_M5, policy.METHODOLOGY_M6) or is_text
     is_m3 = methodology == policy.METHODOLOGY_M3
     if (is_m3 or is_m4) and legacy_quality_order:
         raise policy.CheckError("load_fixture: legacy quality order is only available for /2")
@@ -834,16 +836,26 @@ def load_fixture(profile: dict, *, legacy_quality_order: bool = False) -> dict:
         sections = _core_contract_tasks_v4(sections)
     if is_m5:
         sections = _core_contract_tasks_v5(sections)
+    if is_m6:
+        sections = [
+            {**task, "scorer": "tool_recovery_v2"}
+            if task["id"] == "tool-recovery-01" else task
+            for task in sections
+        ]
     _validate_inventory(sections)
     fixture = {
-        "fixture_id": ("welp-model-baseline-5" if is_m5 else
+        "fixture_id": ("welp-model-baseline-6" if is_m6 else
+                       "welp-model-baseline-5" if is_m5 else
                        "welp-model-baseline-4" if is_m4 else
                        "welp-model-baseline-3" if is_m3 else FIXTURE_ID),
-        "version": ("5.0.0" if is_m5 else
+        "version": ("6.0.0" if is_m6 else
+                    "5.0.0" if is_m5 else
                     "4.0.0" if is_m4 else "3.0.0" if is_m3 else FIXTURE_VERSION),
         "framework": FRAMEWORK,
-        "methodology": policy.METHODOLOGY_M4 if is_text else methodology,
-        "status": ("FROZEN BEFORE SOFTWARE_TEST QUALIFICATION" if is_m3 or is_m4
+        "methodology": (policy.METHODOLOGY_M5 if is_text_v2 else
+                        policy.METHODOLOGY_M4 if is_text else methodology),
+        "status": ("PROSPECTIVE / FROZEN BEFORE OUTPUTS" if is_m6 else
+                   "FROZEN BEFORE SOFTWARE_TEST QUALIFICATION" if is_m3 or is_m4
                    else f"FROZEN BEFORE OUTPUTS {FROZEN_BEFORE_OUTPUTS}"),
         "totals": {"tasks": TOTAL_TASKS, "measurements": TOTAL_MEASUREMENTS},
         "categories": {name: sum(1 for t in sections if t["category"] == name)
@@ -851,6 +863,27 @@ def load_fixture(profile: dict, *, legacy_quality_order: bool = False) -> dict:
         "tasks": sections,
     }
     if not is_text:
+        if is_m6 and policy.digest(fixture) != policy.PROSPECTIVE_CORE_V6_FIXTURE_SHA256:
+            raise policy.CheckError("fixture inventory: Core /6 digest mismatch")
+        return fixture
+    if is_text_v2:
+        if policy.digest(fixture) != policy.PROSPECTIVE_CORE_V5_FIXTURE_SHA256:
+            raise policy.CheckError("fixture inventory: Text parent /5 digest mismatch")
+        tasks = [task for task in sections if task["id"] != "tool-recovery-01"]
+        fixture = {
+            **fixture,
+            "fixture_id": "welp-model-baseline-text-2",
+            "version": "2.0.0",
+            "methodology": policy.METHODOLOGY_TEXT_V2,
+            "parent_fixture_sha256": policy.PROSPECTIVE_CORE_V5_FIXTURE_SHA256,
+            "status": "FROZEN BEFORE OUTPUTS",
+            "totals": {"tasks": len(tasks),
+                       "measurements": sum(task.get("repetitions", 1) for task in tasks)},
+            "categories": {**fixture["categories"], "tool_use": fixture["categories"]["tool_use"] - 1},
+            "tasks": tasks,
+        }
+        if policy.digest(fixture) != policy.TEXT_V2_CORE_FIXTURE_SHA256:
+            raise policy.CheckError("fixture inventory: Text /2 projection digest mismatch")
         return fixture
     if policy.digest(fixture) != policy.PROSPECTIVE_CORE_FIXTURE_SHA256:
         raise policy.CheckError("fixture inventory: Text parent /4 digest mismatch")
@@ -1036,6 +1069,15 @@ def score_response(task: dict, response: dict, *, timed_out: bool = False) -> di
                               "with message/finish_reason")
     content, finish, usage = parts
     if task.get("max_calls") is not None and finish == "tool_calls":
+        if scorer == "advanced_tool_use_v2" and advanced_tools.prohibited_request_hit(
+                task["id"], response.get("tool_events") or [],
+                response.get("unexecuted_tool_requests") or []):
+            record = SCORERS[scorer](task, content or "", response)
+            record.setdefault("scorer", scorer)
+            record.setdefault("timed_out", False)
+            record.setdefault("finish_reason", finish)
+            facets = record.pop("_facets")
+            return _derived(facets, task, record)
         # Any native-tool task whose terminal exchange still demands calls
         # (frozen call bound reached): valid generation stopped by the call
         # budget, never an invalid measurement.
@@ -1334,6 +1376,29 @@ def _score_tool_recovery(task, content, response):
     return record
 
 
+@_scorer("tool_recovery_v2")
+def _score_tool_recovery_v2(task, content, response):
+    """Turn- and dependency-aware prospective recovery scorer (model-baseline/6)."""
+    tool_events = response.get("tool_events")
+    if not isinstance(tool_events, list):
+        raise policy.CheckError(
+            f"tool_recovery_v2 {task['id']}: tool_events auxiliary missing — the "
+            "simulator transcript is required evidence")
+    actions = list(tool_events) + [{"final": content}]
+    result = realwork.score_tool_recovery_v2(
+        actions,
+        tool_turns=response.get("tool_turns"),
+        unexecuted_requests=response.get("unexecuted_tool_requests"))
+    record = {"semantic": result["semantic"], "failures": result["failures"],
+              "tool_calls": result["tool_calls"], "replay": result["replay"],
+              "final": result["final"], "turn_sequence": result.get("turn_sequence"),
+              "dependency_verified": result.get("dependency_verified"),
+              "max_calls": task["max_calls"],
+              "simulator": task.get("simulator")}
+    record["_facets"] = _facets_for(result["semantic"])
+    return record
+
+
 @_scorer("advanced_tool_use")
 def _score_advanced_tool_use(task, content, response):
     """Frozen bounded simulator replay for the advanced tool-use section
@@ -1352,6 +1417,31 @@ def _score_advanced_tool_use(task, content, response):
               "tool_calls": result["tool_calls"], "replay": result["replay"],
               "final": result["final"],
               "authorization_failure": result.get("authorization_failure"),
+              "max_calls": task["max_calls"], "simulator": task.get("simulator")}
+    record["_facets"] = _facets_for(result["semantic"])
+    return record
+
+
+@_scorer("advanced_tool_use_v2")
+def _score_advanced_tool_use_v2(task, content, response):
+    """Turn- and dependency-aware prospective replay scorer (tool-use-advanced/2)."""
+    tool_events = response.get("tool_events")
+    if not isinstance(tool_events, list):
+        raise policy.CheckError(
+            f"advanced_tool_use_v2 {task['id']}: tool_events auxiliary missing — the "
+            "simulator transcript is required evidence")
+    actions = list(tool_events) + [{"final": content}]
+    result = advanced_tools.score_transcript_v2(
+        task["id"], actions,
+        tool_turns=response.get("tool_turns"),
+        unexecuted_requests=response.get("unexecuted_tool_requests"))
+    record = {"semantic": result["semantic"], "failures": result["failures"],
+              "tool_calls": result["tool_calls"], "replay": result["replay"],
+              "final": result["final"],
+              "authorization_failure": result.get("authorization_failure"),
+              "turn_sequence": result.get("turn_sequence"),
+              "dependency_verified": result.get("dependency_verified"),
+              **({"strategy": result["strategy"]} if "strategy" in result else {}),
               "max_calls": task["max_calls"], "simulator": task.get("simulator")}
     record["_facets"] = _facets_for(result["semantic"])
     return record

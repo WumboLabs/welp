@@ -96,7 +96,7 @@ class CoreOptIn(unittest.TestCase):
                     self.work, bare, name='selected-profile.json'))
                 self.assertEqual(code, 0, candidate)
                 self.assertEqual(candidate['framework']['methodology'],
-                                 selected or policy.METHODOLOGY_M5)
+                                 selected or policy.METHODOLOGY_M6)
                 self.assertEqual(len(candidate['inventory_ids']), 61)
             code, blocked = cli('run', '--section', 'baseline', '--profile', profile_path)
             self.assertEqual(code, 2)

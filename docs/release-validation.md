@@ -136,7 +136,7 @@ compatibility controls use external evidence and are not shipped.
 
 ## v1.6.0 source release scope
 
-Ordinary Core defaults to `model-baseline/4`; `/2`, `/3` and historical
+Ordinary Core progressed from `model-baseline/4` through `model-baseline/5` (`v1.9.0`–`v1.9.2`) to `model-baseline/6` (`v1.10.0`); `/2`, `/3`, `/4`, `/5`, and historical
 pins remain available. Nine revised response contracts and their bounded
 interpretation are in SPEC §11.2. Ordinary authorization, scientific
 acceptance, native admission, and publication permission remain separate.
@@ -150,12 +150,20 @@ manifest and are not included in the package.
 
 ## v1.7.0 source release scope
 
-The explicit `model-baseline-text/1` Baseline retains 58 capabilities and two
-separate performance workloads. Its textual tool proxies are not native tool
-execution. Ordinary Core remains `/4`; historical methods and results retain
-their original pins. Text cannot provide canonical release scientific credit
-or Advanced or Agentic advancement. Prospective Text acceptance and publication
-are separately governed; private qualifications are not canonical evidence.
+The explicit `model-baseline-text/1` (`/4`-derived) and `v1.10.0`
+`model-baseline-text/2` (`/5`/`/6`-derived) Baselines each retain
+58 capabilities and two separate performance workloads. Their textual tool
+proxies are not native tool execution. Ordinary Core defaults to
+`model-baseline/6` (`v1.10.0`) and Advanced Tool Use defaults to
+`tool-use-advanced/2`, while explicit `model-baseline/5`, `tool-use-advanced/1`,
+and historical methods/results retain their original pins. Text cannot provide canonical
+release scientific credit, `advanced-tool-use`, or Agentic advancement
+(historical `text/1` stays Baseline-only; `text/2` permits
+non-tool `capability-witness/2` advancement for `coding`, `advanced-reasoning`,
+and `advanced-long-context`). For new review imports, `qualitative-qualification-v2.json`
+(15 cases) and `task_review_definitions_sha256` attestation are required, while
+stored historical v1 reviews keep validating. Text acceptance and publication are
+separately governed; private qualifications are not canonical evidence.
 
 An exact newly extracted candidate requires its own complete CPU regression,
 including the external historical controls, and a separately evaluated formal
@@ -501,11 +509,43 @@ before each generation intent. Planning does not guarantee that future tool
 histories will fit. The section remains `NOT_RUN`; website synchronization,
 testing handback and any live execution require separate approval.
 
-## v1.7.5 operational release
+## v1.9.2 operational release (Current Operational Stable)
 
-The [v1.7.5 release](https://github.com/WumboLabs/welp/releases/tag/v1.7.5)
-passed 635/635 exact-package software checks and formal offline qualification.
-Stable is pinned to `888d680550b1f29e2aa16e0a2d92347ecb40cfc6`; v1.7.4 is the immediate rollback.
+Maintenance release adding generic capability-selected `context-meter-tokens/1`
+single-route token-ID metering and hashed `deployment_identity` verification;
+preserves llama.cpp `/props`, `context-meter/1`, Strata `context-meter-paired/1`,
+Core `/5` ordinary default, and historical replay. Stable is pinned to
+`v1.9.2` (`d2c4247053770faf2dd56bc25a3ebd55261f8645`); `v1.9.1` is the immediate
+rollback. See [`tmp/maya-compatibility-release/REPORT.md`](../../../tmp/maya-compatibility-release/REPORT.md).
+
+## v1.9.1 operational release
+
+Maintenance release classifying pinned historical verifier replay evidence from
+explicit bound observations so accepted v1.7.4/v1.7.5 historical replay roots
+remain publication-compatible without relaxing replay requirements. See
+[`tmp/historical-publication-compatibility/REPORT.md`](../../../tmp/historical-publication-compatibility/REPORT.md).
+
+## v1.9.0 operational release
+
+Adopts `model-baseline/5` (`welp-core-contracts/5`, `welp-reliability-scorer/4`)
+as the ordinary Core default following diverse authentic RTX 5070 + R9700
+qualification and fixes collector `PYTHONPATH` for attempt-bound memory
+observation (674/674 software checks). See
+[`tmp/core-v5-adoption-release/REPORT.md`](../../../tmp/core-v5-adoption-release/REPORT.md).
+
+## v1.8.0 operational release
+
+Repository consolidation, ATT96 integrity stabilization, ATT97 scientific
+scoring & reviewer blinding, process-isolated sandbox oracle
+(`welp-sandbox-isolated-oracle/1`), `welp profile freeze`, and full
+prospective `model-baseline/5` integration (662/662 software checks). See
+[`tmp/v1.8.0-release-closeout/REPORT.md`](../../../tmp/v1.8.0-release-closeout/REPORT.md).
+
+## v1.7.5 historical operational release
+
+The historical [v1.7.5 release](https://github.com/WumboLabs/welp/releases/tag/v1.7.5)
+passed 635/635 exact-package software checks and formal offline qualification
+(historical commit `888d680550b1f29e2aa16e0a2d92347ecb40cfc6`).
 Authenticated scoped prose and linked reviewed context are supported by the
 existing acceptance receipt; no change to evidence, scientific methodology
 or existing accepted results. See the [release report](../../../tmp/partial-baseline-prose-acceptance/REPORT.md).

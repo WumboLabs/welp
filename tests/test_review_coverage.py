@@ -33,8 +33,8 @@ class ReviewTest(unittest.TestCase):
         store.finalize_attempt(self.path, self.score)
 
     def package(self, disposition='PASS', reviewer_id='independent-software-fixture'):
-        corpus = store.read_json(review.QUALIFICATION)
-        qualification = {'fixture_sha256': policy.file_sha(review.QUALIFICATION),
+        corpus = store.read_json(review.QUALIFICATION_V2)
+        qualification = {'fixture_sha256': policy.file_sha(review.QUALIFICATION_V2),
             'answers': [{'case_id': c['id'], 'disposition': c['expected_disposition'],
                          'rationale': c['deciding_rule']['quote'],
                          'evidence': [c['visible_answer']] if c['visible_answer'] else []}
@@ -172,11 +172,11 @@ class ReviewerPreparationTest(unittest.TestCase):
         return section
 
     def reviewer(self):
-        corpus = store.read_json(review.QUALIFICATION)
+        corpus = store.read_json(review.QUALIFICATION_V2)
         return {'id': 'independent-software-fixture',
                 'independent_of_execution': True, 'model_identity_blinded': True,
                 'provenance': 'SOFTWARE_TEST review-boundary fixture, not a live evaluator',
-                'qualification': {'fixture_sha256': policy.file_sha(review.QUALIFICATION),
+                'qualification': {'fixture_sha256': policy.file_sha(review.QUALIFICATION_V2),
                     'answers': [{'case_id': c['id'], 'disposition': c['expected_disposition'],
                                  'rationale': c['deciding_rule']['quote'],
                                  'evidence': [c['visible_answer']] if c['visible_answer'] else []}
@@ -458,9 +458,10 @@ class ReviewDefinitionsTest(unittest.TestCase):
         store.finalize_attempt(path, score)
         return section
 
-    def package(self, packet_sha256, review_id, definitions_sha256=None):
-        corpus = store.read_json(review.QUALIFICATION)
-        qualification = {'fixture_sha256': policy.file_sha(review.QUALIFICATION),
+    def package(self, packet_sha256, review_id, definitions_sha256=None, *, historical_v1=False):
+        qpath = review.QUALIFICATION if historical_v1 else review.QUALIFICATION_V2
+        corpus = store.read_json(qpath)
+        qualification = {'fixture_sha256': policy.file_sha(qpath),
             'answers': [{'case_id': c['id'], 'disposition': c['expected_disposition'],
                          'rationale': c['deciding_rule']['quote'],
                          'evidence': [c['visible_answer']] if c['visible_answer'] else []}
@@ -542,9 +543,9 @@ class ReviewDefinitionsTest(unittest.TestCase):
         section = self.seed()
         target = review.pending_packets(section)[0]
         review_id = review.reference(target['packet_sha256'])
-        # Sealed evidence predating the requirement: no attestation, stored
-        # directly, validates tolerantly.
-        historical = self.package(target['packet_sha256'], review_id)
+        # Sealed evidence predating the requirement and v2 qualification:
+        # no attestation and v1 11-case calibration stored directly, validates tolerantly.
+        historical = self.package(target['packet_sha256'], review_id, historical_v1=True)
         store.put_json(section / 'reviews' / '0001-historical.json', historical)
         fixture = store.read_json(section / 'fixture.json')
         _, units = store.inventory(section)

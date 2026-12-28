@@ -46,9 +46,12 @@ def _advanced_tool_tasks(config, fixture):
     must match that pinned fixture and its recorded digest before projection.
     """
     from . import advanced_tool_use
-    if config.get('methodology') != advanced_tool_use.METHODOLOGY:
+    methodology = config.get('methodology')
+    if methodology not in advanced_tool_use.METHODOLOGIES:
         raise policy.CheckError('validation.tool_use: methodology binding mismatch')
-    pinned, tasks = advanced_tool_use.load_tasks()
+    pinned, tasks = (advanced_tool_use.load_tasks()
+                     if methodology == advanced_tool_use.DEFAULT_METHODOLOGY
+                     else advanced_tool_use.load_tasks(methodology))
     if (policy.digest(fixture) != policy.digest(pinned)
             or config.get('fixture_sha256') != policy.digest(fixture)):
         raise policy.CheckError('validation.tool_use: changed fixture')
@@ -63,6 +66,12 @@ def _ordinary_v4_advanced_tasks(target, section, config):
         pinned, tasks = coding.load_tasks(config['methodology'])
         if not coding.METHODOLOGIES[config['methodology']]['dispatch']:
             raise policy.CheckError('validation.coding: retired Advanced methodology')
+    elif module is advanced_tool_use:
+        if config['methodology'] not in advanced_tool_use.METHODOLOGIES:
+            raise policy.CheckError('validation: Advanced methodology binding mismatch')
+        pinned, tasks = (advanced_tool_use.load_tasks()
+                         if config['methodology'] == advanced_tool_use.DEFAULT_METHODOLOGY
+                         else advanced_tool_use.load_tasks(config['methodology']))
     else:
         if config['methodology'] != module.METHODOLOGY:
             raise policy.CheckError('validation: Advanced methodology binding mismatch')
@@ -104,21 +113,26 @@ def _validate_section(campaign_root, section, *, baseline_replay_root, historica
         advanced = section in policy.ADVANCED_GATE_SECTIONS.values()
         profile = config.get('profile') or {}
         v4 = policy.is_prospective_core(profile)
-        if section != 'baseline' and (policy.is_text_core(profile)
-                                      or config.get('methodology') == policy.METHODOLOGY_TEXT):
-            raise policy.CheckError('validation: Text Core cannot authorize Advanced or Agentic evidence')
+        text_v2 = policy.is_text_core_v2(profile)
+        prospective_or_text_v2 = v4 or text_v2
+        if section != 'baseline' and (
+                policy.is_text_core(profile)
+                or policy.is_text_core_method(config.get('methodology', ''))):
+            if not (text_v2 and section in policy.TEXT_V2_ADVANCED_GATE_SECTIONS.values()
+                    and policy.ordinary_core_run(config)):
+                raise policy.CheckError('validation: Text Core cannot authorize this Advanced or Agentic section')
         if section != 'baseline' and (v4 or policy.is_prospective_core_method(config.get('methodology', ''))):
             if not (advanced and v4 and policy.ordinary_core_run(config)):
                 raise policy.CheckError('validation: Advanced requires ordinary /4 evidence')
-        if advanced and policy.is_versioned_core(profile) and (
+        if advanced and policy.is_pinned_baseline(profile) and (
                 config.get('section') != section or config.get('profile_revision') != policy.digest(profile)
                 or Path(profile['campaign_root']).resolve() != Path(campaign_root).resolve()):
             raise policy.CheckError('validation: Core Advanced campaign, section or profile binding mismatch')
-        if advanced and (reference or policy.is_versioned_core(profile)):
+        if advanced and (reference or policy.is_pinned_baseline(profile)):
             from . import coding
             gate_name = next(name for name, value in policy.ADVANCED_GATE_SECTIONS.items() if value == section)
             gate = coding._advancement_gate(profile, gate_name, replay_root=baseline_replay_root)
-            if v4:
+            if prospective_or_text_v2:
                 v4_tasks, digest = _ordinary_v4_advanced_tasks(target, section, config)
                 gate = coding._bind_planned_gate(gate, config['methodology'], digest)
                 coding._verify_saved_gate(config, gate, historical_replay=historical_replay)
@@ -136,9 +150,11 @@ def _validate_section(campaign_root, section, *, baseline_replay_root, historica
     fixture_path = target / 'fixture.json'
     core_fixture = (section == 'baseline' and fixture_path.exists()
                     and _read(fixture_path).get('fixture_id') in (
-                        'welp-model-baseline-3', 'welp-model-baseline-4', 'welp-model-baseline-text-1'))
+                        'welp-model-baseline-3', 'welp-model-baseline-4',
+                        'welp-model-baseline-5', 'welp-model-baseline-6',
+                        'welp-model-baseline-text-1', 'welp-model-baseline-text-2'))
     if section == 'baseline' and run_json.exists() and (
-            config.get('methodology') in (*policy.VERSIONED_CORE_METHODS, policy.METHODOLOGY_TEXT)
+            config.get('methodology') in (*policy.VERSIONED_CORE_METHODS, *policy.TEXT_CORE_METHODS)
             or policy.is_pinned_baseline(config.get('profile') or {})
             or core_fixture):
         # The shared verifier reconstructs every full scientific record and
@@ -281,7 +297,7 @@ def _validate_section(campaign_root, section, *, baseline_replay_root, historica
                     replay_failures.append(f'{uid}: false fatal attribution')
                 elif score['outcome'] != resolved['outcome']:
                     replay_failures.append(f'{uid}: outcome reconstruction mismatch')
-                elif advanced and policy.is_versioned_core(recorded) and any(
+                elif advanced and policy.is_pinned_baseline(recorded) and any(
                         resolved.get(key) != value for key, value in score.items() if key != 'replay'):
                     replay_failures.append(f'{uid}: scientific record reconstruction mismatch')
                 else:
@@ -464,7 +480,7 @@ def _evaluation_from_record(record):
         return None
     if baseline.get('evidence_kind') != 'REAL_MODEL':
         return None
-    if baseline.get('methodology') in (*policy.VERSIONED_CORE_METHODS, policy.METHODOLOGY_TEXT):
+    if baseline.get('methodology') in (*policy.VERSIONED_CORE_METHODS, *policy.TEXT_CORE_METHODS):
         return None
     return {
         'campaign': record['campaign'],

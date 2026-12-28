@@ -224,7 +224,8 @@ for actual publication even when a public-safe export is ready.
 
 ### Prospective Text Core
 
-`model-baseline-text/1` may enter the same offline, manifest-bound review
+`model-baseline-text/1` and `model-baseline-text/2` (`v1.10.0`)
+may enter the same offline, manifest-bound review
 flow only for a real-model run whose recorded authorization names
 `text-core/1`. Replay the original campaign; a detached export, an ordinary
 Core authorization, a SOFTWARE_TEST run, or a historical private Text
@@ -238,12 +239,26 @@ category **textual tool proxies** contains the two textual `tool_use` tasks;
 they do not establish native tool use. Report applicable and definitively
 scored capability denominators and original outcomes, without folding the
 performance workloads into capability results or adding the omitted native
-tool-recovery task. Full mandatory inventory and complete performance
+tool-recovery task (`tool-recovery-01`, which is unmeasured — never reported as
+`PASS`, `FAIL`, or zero). Full mandatory inventory and complete performance
 measurements are required; the partial-performance acceptance path does not
 apply to Text. The ordinary documented-limitations contract applies to
 individually replayed unscorable answers, while unresolved rubric
 indeterminacy remains pending review and blocks acceptance. Scientific FAIL
 and budget-limited outcomes remain findings, not technical failures.
+
+For `model-baseline-text/2` campaigns, eligible non-tool Advanced sections
+(`coding`, `advanced-reasoning`, `advanced-long-context`) authorized by
+`capability-witness/2` may be exported alongside (or by manifest-bound reuse
+from an eligible, accepted/published `model-baseline-text/2` Baseline),
+retaining `advancement.baseline_methodology: "model-baseline-text/2"` and
+explicit guardrails. Historical `model-baseline-text/1` remains Baseline-only,
+and native `advanced-tool-use` and `agentic`/`agentic-readiness` cannot be
+exported or accepted from any Text Core methodology. Ordinary `model-baseline/6`
+and `tool-use-advanced/2` (plus explicit `model-baseline/5` and
+`tool-use-advanced/1`) retain their exact methodology
+identities and recovery `strategy` attribution in exports without altering
+`model-baseline-text/2` (which matches `/5` and `/6` minus `tool-recovery-01`).
 
 ### LocalMaxxing for routine model testing
 
@@ -335,8 +350,7 @@ For this path only, add `partial_coverage` with these exact keys:
 | `supported_conclusions`, `unsupported_conclusions` | Nonempty public-safe prose identifying the conclusions accepted and what the record does not establish. |
 
 **Owner-authorized maintenance correction, December 22:** the prose route was
-introduced in operational Stable v1.7.5 and remains supported in operational
-Stable v1.9.2 and Development. The historical
+introduced in operational Stable v1.7.5 and remains supported in `v1.10.0` (and `v1.9.2`). The historical
 v1.7.4 release retains its original input-format restriction.
 
 The owner may authorize this exact scope in ordinary prose or in structured

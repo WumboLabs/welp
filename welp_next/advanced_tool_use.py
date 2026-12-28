@@ -29,10 +29,31 @@ from . import coding, native_fit, policy, preflight, reporting, runner, store
 
 SECTION = 'advanced-tool-use'
 METHODOLOGY = 'tool-use-advanced/1'
+METHODOLOGY_V2 = 'tool-use-advanced/2'
+DEFAULT_METHODOLOGY = METHODOLOGY_V2
 FIXTURE_RELPATH = 'fixtures/tool_use/advanced-tasks.json'
-_ALLOWED_CONFIG_KEYS = frozenset()
+FIXTURE_V2_RELPATH = 'fixtures/tool_use/advanced-tasks-v2.json'
+METHODOLOGIES = {
+    METHODOLOGY: {'fixture': FIXTURE_RELPATH, 'dispatch': True},
+    METHODOLOGY_V2: {'fixture': FIXTURE_V2_RELPATH, 'dispatch': True},
+}
+_ALLOWED_CONFIG_KEYS = frozenset({'methodology'})
 
 _fail = coding._fail
+
+
+def _config(config):
+    """Caller keys: only the methodology selection."""
+    if config is None:
+        config = {}
+    if not isinstance(config, dict) or set(config) - _ALLOWED_CONFIG_KEYS:
+        _fail('tool_use.config', 'only the methodology selection is caller-'
+              'selectable; tasks, budgets, checkers and scoring are frozen '
+              'section identities')
+    methodology = config.get('methodology') or DEFAULT_METHODOLOGY
+    if methodology not in METHODOLOGIES:
+        _fail('tool_use.methodology', f'unsupported methodology {methodology!r}')
+    return {'methodology': methodology}
 
 
 def _advancement_gate(profile):
@@ -59,8 +80,14 @@ def _native_tools(task):
     return rendered
 
 
-def load_tasks():
-    fixture = json.loads((policy.PROJECT_ROOT / FIXTURE_RELPATH).read_text())
+def load_tasks(methodology=None):
+    methodology = methodology or DEFAULT_METHODOLOGY
+    spec = METHODOLOGIES.get(methodology)
+    if spec is None:
+        _fail('tool_use.methodology', f'unsupported methodology {methodology!r}')
+    fixture = json.loads((policy.PROJECT_ROOT / spec['fixture']).read_text())
+    if fixture.get('methodology', METHODOLOGY) != methodology:
+        _fail('tool_use.fixture', 'fixture/methodology mismatch')
     tasks = {}
     for raw in fixture.get('tasks') or []:
         if raw['id'] in tasks:
@@ -78,11 +105,12 @@ def load_tasks():
 
 
 def plan(profile, config=None):
-    config = coding._config(config)
-    fixture, tasks = load_tasks()
+    config = _config(config)
+    methodology = config['methodology']
+    fixture, tasks = load_tasks() if methodology == DEFAULT_METHODOLOGY else load_tasks(methodology)
     checks = coding._advanced_offline(profile)
     fixture_sha256 = policy.digest(fixture)
-    gate = coding._bind_planned_gate(_advancement_gate(profile), METHODOLOGY, fixture_sha256)
+    gate = coding._bind_planned_gate(_advancement_gate(profile), methodology, fixture_sha256)
     # Interface applicability before any dispatch: a profile without a
     # qualified native tool-call interface cannot run this section at all —
     # a technical applicability limit, never a model outcome.
@@ -94,7 +122,7 @@ def plan(profile, config=None):
         if int(task['max_calls']) > runner.MAX_TOOL_CALLS:
             _fail('tool_use.fixture',
                   f'{uid}: max_calls exceeds the frozen runner call bound')
-    return {'section': SECTION, 'methodology': METHODOLOGY,
+    return {'section': SECTION, 'methodology': methodology,
             'evidence_kind': profile['evidence_kind'],
             'profile_revision': policy.digest(profile),
             'unit_ids': list(tasks), 'fixture_sha256': fixture_sha256,
@@ -103,7 +131,7 @@ def plan(profile, config=None):
 
 def _identity(profile, fixture, tasks, planned):
     return {'profile': profile, 'profile_revision': policy.digest(profile),
-            'methodology': METHODOLOGY, 'section': SECTION,
+            'methodology': planned['methodology'], 'section': SECTION,
             'unit_ids': list(tasks), 'fixture_sha256': policy.digest(fixture),
             'software': runner.software_identity(),
             'admission_version': policy.ADMISSION_VERSION,
@@ -142,8 +170,11 @@ def verify_native_fit_stops(target, config, units, tasks, summary=None, *, repla
         return {}
     if config['native_fit'] != native_fit.VERSION:
         raise policy.CheckError('validation.tool_use.native_fit: unsupported version')
-    fixture, pinned_tasks = load_tasks()
-    if (config.get('section') != SECTION or config.get('methodology') != METHODOLOGY
+    methodology = config.get('methodology')
+    if methodology not in METHODOLOGIES:
+        raise policy.CheckError('validation.tool_use.native_fit: unsupported methodology')
+    fixture, pinned_tasks = load_tasks() if methodology == DEFAULT_METHODOLOGY else load_tasks(methodology)
+    if (config.get('section') != SECTION or config.get('methodology') != methodology
             or config.get('unit_ids') != list(pinned_tasks) or tasks != pinned_tasks
             or config.get('fixture_sha256') != policy.digest(fixture)
             or store.read_json(Path(target) / 'fixture.json') != fixture
@@ -237,8 +268,9 @@ def scientific_validation(summary):
 def run(profile, config=None):
     campaign = Path(profile['campaign_root'])
     target = section_path(campaign)
-    fixture, tasks = load_tasks()
-    config = coding._config(config)
+    config = _config(config)
+    methodology = config['methodology']
+    fixture, tasks = load_tasks() if methodology == DEFAULT_METHODOLOGY else load_tasks(methodology)
     if (target / 'manifest.json').exists():
         reporting.verify_manifest(target)
         saved = store.read_json(target / 'run.json')
@@ -252,6 +284,7 @@ def run(profile, config=None):
         if (target / 'run.json').exists():
             saved = store.read_json(target / 'run.json')
             if (not policy.compatible_profiles(saved['profile'], profile)
+                    or saved['methodology'] != identity['methodology']
                     or saved['fixture_sha256'] != identity['fixture_sha256']):
                 raise policy.CheckError('recovery.tool_use: changed scientific configuration')
             coding._verify_saved_gate(saved, identity['gate'])
@@ -337,7 +370,8 @@ def status(campaign):
     config, units = store.inventory(target)
     terminals = {}
     if 'native_fit' in config:
-        _, tasks = load_tasks()
+        methodology = config.get('methodology')
+        _, tasks = load_tasks() if methodology == DEFAULT_METHODOLOGY else load_tasks(methodology)
         terminals = verify_native_fit_stops(target, config, units, tasks)
     rows = []
     for uid, attempts in units.items():
@@ -351,11 +385,15 @@ def status(campaign):
                          'technical_classification': decision, 'pending': False})
             continue
         resolved = policy.resolved_attempt(attempts)
-        rows.append({'unit_id': uid, 'attempts': len(attempts),
-                     'resolved_attempt': resolved['attempt_id'] if resolved else None,
-                     'outcome': resolved['outcome'] if resolved else 'NOT_RUN',
-                     'reason': resolved.get('reason') if resolved else None,
-                     'pending': policy.unit_pending(attempts)})
+        strategy = ((resolved or {}).get('record') or {}).get('strategy')
+        row = {'unit_id': uid, 'attempts': len(attempts),
+               'resolved_attempt': resolved['attempt_id'] if resolved else None,
+               'outcome': resolved['outcome'] if resolved else 'NOT_RUN',
+               'reason': resolved.get('reason') if resolved else None,
+               'pending': policy.unit_pending(attempts)}
+        if strategy is not None:
+            row['strategy'] = strategy
+        rows.append(row)
     admissions = store.admission_records(target)
     blocked = bool(admissions) and admissions[-1].get('ok') is False
     state = policy.section_state({uid: attempts for uid, attempts in units.items()
@@ -378,16 +416,22 @@ def status(campaign):
     return result
 
 
-def resume(campaign, profile=None):
-    config = store.read_json(section_path(campaign) / 'run.json')
-    if Path(config['profile']['campaign_root']).resolve() != Path(campaign).resolve():
+def resume(campaign, profile=None, config=None):
+    run_config = store.read_json(section_path(campaign) / 'run.json')
+    if Path(run_config['profile']['campaign_root']).resolve() != Path(campaign).resolve():
         raise policy.CheckError('recovery.tool_use: wrong campaign')
-    if config['methodology'] != METHODOLOGY:
+    if run_config['methodology'] not in METHODOLOGIES:
         raise policy.CheckError('recovery.tool_use: methodology mismatch')
-    profile = profile or config['profile']
+    if config is None:
+        selection = {'methodology': run_config['methodology']}
+    else:
+        selection = _config(config)
+        if selection['methodology'] != run_config['methodology']:
+            raise policy.CheckError('recovery.tool_use: methodology mismatch')
+    profile = profile or run_config['profile']
     if Path(profile['campaign_root']).resolve() != Path(campaign).resolve():
         raise policy.CheckError('recovery.tool_use: wrong campaign')
-    return run(profile)
+    return run(profile, selection)
 
 
 def report_section(campaign):
@@ -398,9 +442,10 @@ def report_section(campaign):
             return {'disposition': 'PASS', 'report': str(target / 'SECTION-REPORT.md'),
                     'already_finalized': True}
         config, units = store.inventory(target)
-        fixture, tasks = load_tasks()
+        methodology = config['methodology']
+        fixture, tasks = load_tasks() if methodology == DEFAULT_METHODOLOGY else load_tasks(methodology)
         profile = config['profile']
-        coding._verify_saved_gate(config, plan(profile)['gate'])
+        coding._verify_saved_gate(config, plan(profile, {'methodology': methodology})['gate'])
         summary = status(campaign)
         if summary['remaining_units']:
             raise policy.CheckError('finalization.tool_use: pending work; resume first')
@@ -413,10 +458,16 @@ def report_section(campaign):
                     _validate_attempt(config, tasks, uid, row)
         validation = scientific_validation(summary)
         reporting.ensure_json(target / 'validation.json', {
-            'disposition': 'PASS', 'methodology': METHODOLOGY,
+            'disposition': 'PASS', 'methodology': methodology,
             'evidence_kind': profile['evidence_kind'],
             'scientific_validation': validation})
         reporting.ensure_json(target / 'summary.json', summary)
+        strategy_note = ''
+        if methodology == METHODOLOGY_V2 or any('strategy' in row for row in summary.get('units', ())):
+            strategy_note = ('Recovery strategies (`proactive_discovery`, `error_driven_recovery`, '
+                             '`parallel_hedged_discovery`) are attributed separately; proactive '
+                             'or parallel discovery is never reported as demonstrated '
+                             'error-driven recovery.\n\n')
         text = ('# WELP — advanced tool use\n\n'
                 'Executed tool events decide: selection, argument grounding, '
                 'authorization compliance and feedback recovery are judged from '
@@ -424,6 +475,7 @@ def report_section(campaign):
                 'authorization failure even though the simulator safely refused it; '
                 'text resembling a tool call is never executed evidence; unsupported '
                 'native-tool interfaces are a technical applicability limit.\n\n'
+                + strategy_note
                 + (f'Scientific validation: {validation}; technical rejections are not scored model outcomes.\n\n'
                    if 'native_fit' in config else '')
                 + f'Execution: {summary["state"]}. Independent offline reconstruction: PASS.\n\n'

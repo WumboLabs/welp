@@ -61,14 +61,19 @@ METHODOLOGY_M2 = "model-baseline/2"
 METHODOLOGY_M3 = "model-baseline/3"
 METHODOLOGY_M4 = "model-baseline/4"
 METHODOLOGY_M5 = "model-baseline/5"
+METHODOLOGY_M6 = "model-baseline/6"
 METHODOLOGY_TEXT = "model-baseline-text/1"
-PROSPECTIVE_CORE_METHODS = (METHODOLOGY_M4, METHODOLOGY_M5)
-VERSIONED_CORE_METHODS = (METHODOLOGY_M3, METHODOLOGY_M4, METHODOLOGY_M5)
-FULL_BASELINE_METHODS = (METHODOLOGY_M2, *VERSIONED_CORE_METHODS, METHODOLOGY_TEXT)
+METHODOLOGY_TEXT_V2 = "model-baseline-text/2"
+TEXT_CORE_METHODS = (METHODOLOGY_TEXT, METHODOLOGY_TEXT_V2)
+PROSPECTIVE_CORE_METHODS = (METHODOLOGY_M4, METHODOLOGY_M5, METHODOLOGY_M6)
+VERSIONED_CORE_METHODS = (METHODOLOGY_M3, METHODOLOGY_M4, METHODOLOGY_M5, METHODOLOGY_M6)
+FULL_BASELINE_METHODS = (METHODOLOGY_M2, *VERSIONED_CORE_METHODS, *TEXT_CORE_METHODS)
 CORE_BASELINE_FIXTURE_SHA256 = "97c88fdd2bafff2f0fec31a149ca1649c8048f925f2eff0fb916bab06e32b69b"
 PROSPECTIVE_CORE_FIXTURE_SHA256 = "e1cfa829be0c8affbb299b0f19777fa34235a9c8e701d6f9b35475d8890d7c9b"
 PROSPECTIVE_CORE_V5_FIXTURE_SHA256 = "954438d1ca600b1133ac49e2755f71f46bf696dd6113d5ff0306d115bde8294e"
+PROSPECTIVE_CORE_V6_FIXTURE_SHA256 = "24516ea906a88194263b94601cbb7cdfd692f636862b98fd3636bdaf85bc535b"
 TEXT_CORE_FIXTURE_SHA256 = "fb72d41d437857cff7f8c07d274623e8f8434094a1649ea7e4f252ecee5d6b6b"
+TEXT_V2_CORE_FIXTURE_SHA256 = "fb8fdb44fbc91c30c9b7ec608d20d3e9ca80b5894ee69f9f939806e75700da17"
 TEXT_EXECUTION_CONTRACT = "text-core/1"
 _TEXT_DISPATCH_LIMITS = {
     "generation_dispatches": 66, "response_samples": 65,
@@ -80,6 +85,8 @@ CORE_BASELINE_ACTIVATION = "core-baseline-opt-in/1"
 CORE_ADVANCED_ACTIVATION = "core-advanced-opt-in/1"
 ADVANCED_GATE_SECTIONS = {"coding": "coding", "reasoning": "advanced-reasoning",
                           "long-context": "advanced-long-context", "tool-use": "advanced-tool-use"}
+TEXT_V2_ADVANCED_GATE_SECTIONS = {"coding": "coding", "reasoning": "advanced-reasoning",
+                                  "long-context": "advanced-long-context"}
 METHODOLOGY_AGENTIC = "agentic-offline/1"
 METHODOLOGY_AGENTIC_PRELIVE = "agentic-offline/2"
 METHODOLOGY_AGENTIC_PROPOSED = "agentic-offline/3"
@@ -252,12 +259,16 @@ def is_prospective_core(profile: dict) -> bool:
 
 
 def core_fixture_sha256(methodology: str) -> str:
+    if methodology == METHODOLOGY_M6:
+        return PROSPECTIVE_CORE_V6_FIXTURE_SHA256
     if methodology == METHODOLOGY_M5:
         return PROSPECTIVE_CORE_V5_FIXTURE_SHA256
     if methodology == METHODOLOGY_M4:
         return PROSPECTIVE_CORE_FIXTURE_SHA256
     if methodology == METHODOLOGY_TEXT:
         return TEXT_CORE_FIXTURE_SHA256
+    if methodology == METHODOLOGY_TEXT_V2:
+        return TEXT_V2_CORE_FIXTURE_SHA256
     return CORE_BASELINE_FIXTURE_SHA256
 
 
@@ -266,8 +277,25 @@ def is_native_llama_cpp(profile: dict) -> bool:
     return ((profile.get("runtime") or {}).get("engine") or {}).get("name") == "llama.cpp"
 
 
+def is_text_core_method(methodology: str) -> bool:
+    return methodology in TEXT_CORE_METHODS
+
+
 def is_text_core(profile: dict) -> bool:
-    return profile.get("framework", {}).get("methodology") == METHODOLOGY_TEXT
+    return is_text_core_method((profile.get("framework") or {}).get("methodology", ""))
+
+
+def is_text_core_v2(profile: dict) -> bool:
+    return (profile.get("framework") or {}).get("methodology") == METHODOLOGY_TEXT_V2
+
+
+def advanced_gate_sections_for(profile: dict) -> dict[str, str]:
+    """Permitted Advanced sections for a Core profile methodology."""
+    if is_text_core_v2(profile):
+        return TEXT_V2_ADVANCED_GATE_SECTIONS
+    if is_text_core(profile):
+        return {}
+    return ADVANCED_GATE_SECTIONS
 
 
 def is_pinned_baseline(profile: dict) -> bool:
@@ -298,11 +326,15 @@ def text_admission_metadata_count(profile):
 
 def is_supported_text_run(config):
     """Classify the original route after replay, never a detached export."""
-    if not is_live_text(config.get("profile") or {}):
+    profile = config.get("profile") or {}
+    if not is_live_text(profile):
         return False
     record = (config.get("execution_provenance") or {}).get("campaign_record")
-    return (_ordinary_core_record(record) and
-            (record.get("core_authorization") or {}).get("text_contract") == TEXT_EXECUTION_CONTRACT)
+    auth = (record.get("core_authorization") or {}) if _ordinary_core_record(record) else {}
+    recorded_method = auth.get("methodology")
+    return (_ordinary_core_record(record)
+            and auth.get("text_contract") == TEXT_EXECUTION_CONTRACT
+            and (recorded_method is None or recorded_method == profile["framework"]["methodology"]))
 
 
 def _valid_text_limits(profile, scopes):
@@ -347,16 +379,17 @@ def require_core_qualification(profile: dict, *, core_baseline=False) -> None:
     if is_text_core(profile):
         if profile["framework"].get("version") != FRAMEWORK_M2:
             _fail("framework.version", "unknown framework/methodology pair")
+        method = profile["framework"]["methodology"]
         if not core_baseline:
-            _fail("methodology.scope", f"{METHODOLOGY_TEXT} is Baseline only")
+            _fail("methodology.scope", f"{method} requires a Core execution route")
         if profile.get("evidence_kind") not in MODEL_EVIDENCE_KINDS:
-            _fail("evidence_kind", f"{METHODOLOGY_TEXT} requires SOFTWARE_TEST or scoped REAL_MODEL")
+            _fail("evidence_kind", f"{method} requires SOFTWARE_TEST or scoped REAL_MODEL")
         return
     if is_versioned_core(profile):
         if profile["framework"].get("version") != FRAMEWORK_M2:
             _fail("framework.version", "unknown framework/methodology pair")
         method = profile["framework"]["methodology"]
-        if method in (METHODOLOGY_M4, METHODOLOGY_M5):
+        if method in (METHODOLOGY_M4, METHODOLOGY_M5, METHODOLOGY_M6):
             if not core_baseline:
                 _fail("methodology.scope", f"{method} is Baseline only")
             if profile.get("evidence_kind") not in MODEL_EVIDENCE_KINDS:
@@ -1302,7 +1335,9 @@ def validate_profile(profile: dict, *, core_baseline=False) -> None:
         (FRAMEWORK_M2, METHODOLOGY_M3),
         (FRAMEWORK_M2, METHODOLOGY_M4),
         (FRAMEWORK_M2, METHODOLOGY_M5),
+        (FRAMEWORK_M2, METHODOLOGY_M6),
         (FRAMEWORK_M2, METHODOLOGY_TEXT),
+        (FRAMEWORK_M2, METHODOLOGY_TEXT_V2),
         (FRAMEWORK_M2, METHODOLOGY_DIAGNOSTIC), (FRAMEWORK_M2, METHODOLOGY_CALIBRATION),
         (FRAMEWORK_M2, METHODOLOGY_NATIVE_FIT_QUALIFICATION),
     ):
@@ -1584,24 +1619,26 @@ def recorded_profile(config: dict, conditions: dict) -> dict:
                        for key in ("campaign_id", "campaign_root", "profile_id"))):
             raise CheckError("evidence.profile_revision: changed Text profile or campaign binding")
     if is_core_real_baseline(profile):
+        section_name = config.get('section', 'baseline')
         admission = conditions['preflight']
-        receipt = admission.get(core_activation_key(config.get('section', 'baseline'))) or {}
+        receipt = admission.get(core_activation_key(section_name)) or {}
         ordinary = ordinary_core_run(config)
-        if is_live_text(profile) and receipt.get("sha256") != config["core_baseline_activation"]["sha256"]:
+        if is_live_text(profile) and section_name == 'baseline' and receipt.get("sha256") != config["core_baseline_activation"]["sha256"]:
             raise CheckError("evidence.authorization: changed Text qualification grant")
-        if is_prospective_core(profile):
+        if is_prospective_core(profile) or (is_live_text(profile) and section_name != 'baseline'):
             current = receipt.get("grant") or {}
             if ordinary:
                 original = config["execution_provenance"]["campaign_record"]["core_authorization"]
                 scoped = current.get("core_authorization") or {}
-                same_pins = all(scoped.get(key) == original[key]
-                                for key in ("implementation", "fixture_sha256"))
+                pin_keys = ("implementation", "fixture_sha256") + (
+                    ("text_contract", "methodology") if is_live_text(profile) else ())
+                same_pins = all(scoped.get(key) == original.get(key) for key in pin_keys)
             else:
                 original = config["core_baseline_activation"]["grant"]
                 same_pins = all(current.get(key) == original[key]
                                 for key in ("implementation", "campaign_record_sha256"))
             if conditions["profile_revision"] != config["profile_revision"] or not same_pins:
-                raise CheckError("evidence.authorization: changed /4 implementation or profile binding")
+                raise CheckError("evidence.authorization: changed prospective Core implementation or profile binding")
         if ordinary_core_receipt(receipt) != ordinary or (
                 ordinary and any(profile[key] != config['profile'][key]
                                  for key in ('campaign_id', 'campaign_root', 'profile_id'))):
@@ -2383,7 +2420,7 @@ def evidence_complete(attempt_dir: Path) -> bool:
     framework = profile.get("framework") if isinstance(profile, dict) else None
     profile_method = framework.get("methodology") if isinstance(framework, dict) else None
     core = profile_method in VERSIONED_CORE_METHODS or (
-        profile_method == METHODOLOGY_TEXT and is_live_text(profile))
+        is_text_core_method(profile_method or "") and is_live_text(profile))
     core_real = core and is_core_real_baseline(profile)
     if core or methodology in VERSIONED_CORE_METHODS or preflight_method in VERSIONED_CORE_METHODS:
         if (not core or methodology != profile_method
@@ -2676,26 +2713,32 @@ def _ordinary_core_valid(profile, record, observed_at, section, gate_sha256):
     try:
         scopes = record["core_authorization"]
         live_text = is_live_text(profile)
+        method = profile["framework"]["methodology"]
         if live_text or is_prospective_core(profile):
             implementation = scopes["implementation"]
-            fixture_sha = (TEXT_CORE_FIXTURE_SHA256 if live_text
-                           else core_fixture_sha256(profile["framework"]["methodology"]))
+            fixture_sha = core_fixture_sha256(method)
             if (scopes["fixture_sha256"] != fixture_sha
                     or not isinstance(implementation, dict) or set(implementation) != {"source", "fixtures"}
                     or any(not isinstance(h, str) or not _HEX64.fullmatch(h)
                            for h in implementation.values())):
                 return False
-        if live_text and (
-                section != "baseline" or scopes.get("text_contract") != TEXT_EXECUTION_CONTRACT
-                or scopes.get("methodology") != METHODOLOGY_TEXT
-                or set(scopes["sections"]) != {"baseline"} or "revoked_utc" in scopes
-                or not _valid_text_limits(profile, scopes)
-                or not _HEX64.fullmatch(str(scopes.get("dispatch_inventory_sha256", "")))
-                or not _HEX64.fullmatch(str(scopes.get("resource_receipt_sha256", "")))):
-            return False
+        if live_text:
+            allowed_sections = {"baseline", *advanced_gate_sections_for(profile).values()}
+            if (section not in allowed_sections
+                    or scopes.get("text_contract") != TEXT_EXECUTION_CONTRACT
+                    or scopes.get("methodology") != method
+                    or not set(scopes["sections"]) <= allowed_sections
+                    or "revoked_utc" in scopes):
+                return False
+            if section == "baseline" and (
+                    not _valid_text_limits(profile, scopes)
+                    or not _HEX64.fullmatch(str(scopes.get("dispatch_inventory_sha256", "")))
+                    or not _HEX64.fullmatch(str(scopes.get("resource_receipt_sha256", "")))):
+                return False
         start = datetime.fromisoformat(record["declared_utc"])
         stop = datetime.fromisoformat(scopes["expires_utc"])
-        if live_text and (stop - start).total_seconds() > scopes["limits"]["max_owned_seconds"]:
+        if live_text and section == "baseline" and (
+                stop - start).total_seconds() > scopes["limits"]["max_owned_seconds"]:
             return False
         return scopes["sections"][section] == expected and start <= observed_at < stop
     except (KeyError, TypeError, ValueError):
@@ -2769,7 +2812,7 @@ def require_core_baseline_activation(profile, *, expected=None):
 
 
 def require_core_advanced_activation(profile, section, gate_sha256, *, expected=None):
-    if section not in ADVANCED_GATE_SECTIONS.values():
+    if section not in advanced_gate_sections_for(profile).values():
         _fail("core_advanced.authorization", "unsupported execution section")
     return _require_core_activation(profile, section, gate_sha256, ACTIVATION_FILENAME, expected)
 
@@ -2804,7 +2847,7 @@ def _require_core_activation(profile, section, gate_sha256, filename, expected):
     sha = digest(grant)
     if expected is not None and sha != expected:
         raise CoreBaselineAuthorizationError(f"{field}: authorization changed; resume with fresh admission")
-    if is_live_text(profile):
+    if is_live_text(profile) and section == "baseline":
         require_text_resource(profile, grant)
     return {"grant": grant, "sha256": sha, "checked_utc": checked.isoformat()}
 

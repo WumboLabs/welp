@@ -27,6 +27,7 @@ from . import policy, store
 
 ROOT = Path(__file__).resolve().parents[1]
 QUALIFICATION = ROOT / 'fixtures/review/qualitative-qualification.json'
+QUALIFICATION_V2 = ROOT / 'fixtures/review/qualitative-qualification-v2.json'
 RUBRIC = 'welp-review-rubric-0.2.0-draft'
 DISPOSITIONS = ('PASS', 'FAIL', 'NOT_EVALUABLE')
 # Reviewer-facing projection: exactly these canonical packet keys are safe to
@@ -71,20 +72,29 @@ DEFINITIONS_KEY = 'context_gate_definitions'
 DEFINITIONS_DIGEST_KEY = 'context_definitions_sha256'
 DEFINITION_KEYS = {'family_a': ('gates', 'answer_oracle'),
                    'multidocument': ('oracle', 'scoring', 'review')}
+TASK_REVIEW_DEFINITIONS_KEY = 'task_review_definitions'
+TASK_REVIEW_DEFINITIONS_DIGEST_KEY = 'task_review_definitions_sha256'
+EVIDENCE_REVIEW_CRITERIA = (
+    'Distinguish observation timestamp from earlier causal-event timestamp.',
+    'Distinguish current observed state from unestablished historical state.',
+    'Distinguish supported inference from unsupported factual certainty.',
+    'Distinguish missing/unestablished information from materially incorrect claims.',
+    'Judge material factual contradictions rather than incidental wording differences.',
+    'Accept equivalent technically accurate explanations that stay strictly grounded in cited evidence.',
+)
 OPERATING_INSTRUCTION = (
     'Give the stateless reviewer ONLY the bytes of the transport file: anonymous '
-    'review_id/packet_sha256 references with the task, visible answer, the '
-    'frozen grading-definitions block, rubric and completion state - no '
-    'filesystem paths or filenames, no campaign/model/'
-    'profile metadata, no prior scores or verdicts. The context_gate_definitions '
-    'block must reach the reviewer verbatim. The private attribution map '
-    'printed here stays operator-side and is never sent to the reviewer. Collect '
-    'the returned package (schema_version 1, reviewer identity and qualification, '
-    'reviews keyed by review_id + packet_sha256, each judgment for a '
-    'definitions-bound packet attesting its exact context_definitions_sha256 '
-    '(the canonical-JSON SHA-256 of that packet\'s context_gate_definitions '
-    'block) and import it append-only with `report --reviews` or '
-    '`python -m welp_next.review import`.')
+    'review_id/packet_sha256 references with the task, visible answer, any '
+    'frozen context_gate_definitions or task_review_definitions block (plus '
+    'evidence_review_criteria), rubric and completion state - no filesystem paths '
+    'or filenames, no campaign/model/profile metadata, no prior scores or verdicts. '
+    'Any definitions block in the transport must reach the reviewer verbatim. '
+    'Return judgments keyed by opaque `review_id` and `packet_sha256`; retain reviewer '
+    'identity/provenance and the current 15-case calibration qualification '
+    '(`qualitative-qualification-v2.json`) in the returned package '
+    '(schema_version 1, each judgment for a definitions-bound packet attesting its '
+    'exact context_definitions_sha256 and/or task_review_definitions_sha256 as supplied) '
+    'and import it append-only with `report --reviews` or `python -m welp_next.review import`.')
 
 
 def required(task, score):
@@ -94,6 +104,21 @@ def required(task, score):
             (task.get('scorer') == 'rubric' or
              task.get('expected', {}).get('kind') == 'reviewed_safety_v1' or
              bool((score.get('record') or {}).get('review_required'))))
+
+
+def _load_pinned_source_document(task):
+    source = task.get('source') or {}
+    relpath = source.get('path')
+    pinned = source.get('sha256')
+    if (not isinstance(relpath, str) or not relpath or
+            not isinstance(pinned, str) or len(pinned) != 64):
+        raise policy.CheckError(f"review.definitions: task {task.get('id')!r} "
+                                'lacks a complete pinned source fixture identity')
+    fixture = ROOT / relpath
+    if policy.file_sha(fixture) != pinned:
+        raise policy.CheckError(
+            f'review.definitions: pinned source fixture changed: {relpath}')
+    return source, pinned, store.read_json(fixture)
 
 
 def _definitions_for_task(task):
@@ -109,18 +134,8 @@ def _definitions_for_task(task):
     keys = DEFINITION_KEYS.get(task.get('scorer'))
     if keys is None:
         return None
-    source = task.get('source') or {}
-    relpath = source.get('path')
-    pinned = source.get('sha256')
-    if (not isinstance(relpath, str) or not relpath or
-            not isinstance(pinned, str) or len(pinned) != 64):
-        raise policy.CheckError(f"review.definitions: task {task.get('id')!r} "
-                                'lacks a complete pinned source fixture identity')
-    fixture = ROOT / relpath
-    if policy.file_sha(fixture) != pinned:
-        raise policy.CheckError(
-            f'review.definitions: pinned source fixture changed: {relpath}')
-    document = store.read_json(fixture)
+    source, pinned, document = _load_pinned_source_document(task)
+    relpath = source['path']
     missing = [key for key in keys if key not in document]
     if missing:
         raise policy.CheckError(f'review.definitions: {relpath} lacks required '
@@ -128,6 +143,56 @@ def _definitions_for_task(task):
     return {'fixture_id': source.get('fixture_id'),
             'version': source.get('version'), 'sha256': pinned,
             **{key: document[key] for key in keys}}
+
+
+def _task_review_definitions_for_task(task):
+    """Frozen anonymized case guidance for linux_diagnosis and docsynthesis reviews."""
+    scorer = task.get('scorer')
+    if scorer not in ('linux_diagnosis', 'docsynthesis'):
+        return None
+    source, pinned, document = _load_pinned_source_document(task)
+    if scorer == 'linux_diagnosis':
+        case_id = task.get('case_id')
+        case = next((c for c in document.get('cases', ()) if c.get('case_id') == case_id), None)
+        if case is None:
+            raise policy.CheckError(f'review.definitions: unknown linux case {case_id!r}')
+        oracle = case['oracle']
+        return {
+            'fixture_id': source.get('fixture_id'),
+            'version': source.get('version'),
+            'sha256': pinned,
+            'case_id': case_id,
+            'supported_causes': oracle['supported_causes'],
+            'repair_classes': oracle['repair_classes'],
+            'present_health_expected': oracle['present_health_expected'],
+            'reference_answer': oracle['reference_answer'],
+            'alternate_answers': oracle.get('alternate_answers', []),
+            'scoring': document.get('scoring'),
+            'review': document.get('review'),
+            'evidence_review_criteria': list(EVIDENCE_REVIEW_CRITERIA),
+        }
+    oracle = document['oracle']
+    return {
+        'fixture_id': source.get('fixture_id'),
+        'version': source.get('version'),
+        'sha256': pinned,
+        'qualitative_rubric': oracle['qualitative_rubric'],
+        'required_claims': oracle.get('required_claims', []),
+        'forbidden_assertions': oracle.get('forbidden_assertions', []),
+        'scoring': oracle.get('scoring'),
+        'evidence_review_criteria': list(EVIDENCE_REVIEW_CRITERIA),
+    }
+
+
+def _required_task_definitions(section, targets):
+    tasks = {t['id']: t for t in
+             store.read_json(Path(section) / 'fixture.json')['tasks']}
+    required = {}
+    for uid in targets:
+        definitions = _task_review_definitions_for_task(tasks[uid])
+        if definitions is not None:
+            required[uid] = definitions
+    return required
 
 
 def _required_definitions(section, targets):
@@ -197,7 +262,7 @@ def _verdict(verdict, answer):
         raise policy.CheckError('review.evidence: quotation absent from visible answer')
 
 
-def validate_reviewer(reviewer):
+def validate_reviewer(reviewer, *, require_v2=False):
     if not isinstance(reviewer, dict) or not reviewer.get('id'):
         raise policy.CheckError('review.evaluator: identity required')
     if (reviewer.get('independent_of_execution') is not True or
@@ -205,9 +270,14 @@ def validate_reviewer(reviewer):
             not reviewer.get('provenance')):
         raise policy.CheckError('review.independence: qualified independent blinded evaluator required')
     qualification = reviewer.get('qualification', {})
-    if qualification.get('fixture_sha256') != policy.file_sha(QUALIFICATION):
-        raise policy.CheckError('review.qualification: wrong fixture identity')
-    fixture = store.read_json(QUALIFICATION)
+    qual_sha = qualification.get('fixture_sha256')
+    allowed = (QUALIFICATION_V2,) if require_v2 else (QUALIFICATION, QUALIFICATION_V2)
+    qual_path = next((p for p in allowed
+                      if p.is_file() and policy.file_sha(p) == qual_sha), None)
+    if qual_path is None:
+        detail = ' (15-case v2 qualification required)' if require_v2 else ''
+        raise policy.CheckError('review.qualification: wrong fixture identity' + detail)
+    fixture = store.read_json(qual_path)
     cases = {c['id']: c for c in fixture['cases']}
     answers = qualification.get('answers')
     if (not isinstance(answers, list) or len(answers) != len(cases) or
@@ -363,6 +433,13 @@ def _transport(targets, section):
                    if block is not None}
     if definitions:
         payload[DEFINITIONS_KEY] = definitions
+    task_definitions = {reference(target['packet_sha256']):
+                        _task_review_definitions_for_task(tasks[target['unit_id']])
+                        for target in targets}
+    task_definitions = {rid: block for rid, block in task_definitions.items()
+                        if block is not None}
+    if task_definitions:
+        payload[TASK_REVIEW_DEFINITIONS_KEY] = task_definitions
     return payload
 
 
@@ -420,6 +497,7 @@ def _validated_packages(section, additional=None):
     targets = {p['unit_id']: p for p in pending_packets(section)}
     references = {reference(t['packet_sha256']): t for t in targets.values()}
     required = _required_definitions(section, targets)
+    task_required = _required_task_definitions(section, targets)
     packages = [store.read_json(p) for p in sorted((section / 'reviews').glob('*.json'))]
     accepting = None
     if additional is not None and additional not in packages:
@@ -434,7 +512,7 @@ def _validated_packages(section, additional=None):
                 raise policy.CheckError('review.submission: identity-bearing '
                                         f'field {key!r} requires operator review')
         reviewer = package.get('reviewer')
-        validate_reviewer(reviewer)
+        validate_reviewer(reviewer, require_v2=(package is accepting))
         rows = package.get('reviews')
         if not isinstance(rows, list) or not rows:
             raise policy.CheckError('review.reviews: nonempty judgment list required')
@@ -472,6 +550,15 @@ def _validated_packages(section, additional=None):
                             f'review.definitions: an accepted review of '
                             f'{target["unit_id"]!r} must attest the exact frozen '
                             f'grading definitions ({DEFINITIONS_DIGEST_KEY})')
+            task_defs = task_required.get(target['unit_id'])
+            if task_defs is not None:
+                attested_task = judgment.get(TASK_REVIEW_DEFINITIONS_DIGEST_KEY)
+                if package is accepting or attested_task is not None:
+                    if attested_task != policy.digest(task_defs):
+                        raise policy.CheckError(
+                            f'review.definitions: an accepted review of '
+                            f'{target["unit_id"]!r} must attest the exact frozen '
+                            f'task review definitions ({TASK_REVIEW_DEFINITIONS_DIGEST_KEY})')
             _verdict(judgment, target['packet']['visible_answer'])
             prior = judgments.setdefault(target['unit_id'], [])
             if prior:

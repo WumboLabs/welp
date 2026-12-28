@@ -133,20 +133,24 @@ def apply_synthetic_reviews(section, work):
     wanted = [p for p in packets if p['unit_id'] == 'linux-diagnosis-startup-invalid-config']
     if len(wanted) != 1:
         raise AssertionError('expected one reviewable Linux witness')
-    corpus = store.read_json(review.QUALIFICATION)
-    qualification = {'fixture_sha256': policy.file_sha(review.QUALIFICATION),
+    corpus = store.read_json(review.QUALIFICATION_V2)
+    qualification = {'fixture_sha256': policy.file_sha(review.QUALIFICATION_V2),
         'answers': [{'case_id': c['id'], 'disposition': c['expected_disposition'],
                      'rationale': c['deciding_rule']['quote'],
                      'evidence': [c['visible_answer']] if c['visible_answer'] else []}
                     for c in corpus['cases']]}
     target = wanted[0]
+    rid = review.reference(target['packet_sha256'])
+    tdefs = review.prepare(section)['task_review_definitions'][rid]
     package = {'schema_version': 1,
         'reviewer': {'id': 'independent-software-fixture',
             'independent_of_execution': True, 'model_identity_blinded': True,
             'provenance': 'synthetic review-boundary fixture; no model evaluation',
             'qualification': qualification},
-        'reviews': [{'review_id': review.reference(target['packet_sha256']),
-            'packet_sha256': target['packet_sha256'], 'disposition': 'PASS',
+        'reviews': [{'review_id': rid,
+            'packet_sha256': target['packet_sha256'],
+            'task_review_definitions_sha256': policy.digest(tdefs),
+            'disposition': 'PASS',
             'rationale': 'The supported configuration parse cause is correctly attributed.',
             'evidence': ['configuration parse failure']}]}
     path = work / 'synthetic-review.json'

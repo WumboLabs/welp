@@ -426,7 +426,9 @@ def validate_core_run(config, fixture):
     fixture_sha = config.get('fixture_sha256')
     if policy.is_text_core(profile):
         policy.validate_profile(profile, core_baseline=True)
-        if (fixture_sha != policy.TEXT_CORE_FIXTURE_SHA256 or policy.digest(fixture) != fixture_sha
+        if (fixture_sha != policy.core_fixture_sha256(methodology)
+                or policy.digest(fixture) != fixture_sha
+                or fixture != baseline.load_fixture(profile)
                 or config.get('unit_ids') != [task['id'] for task in fixture['tasks']]
                 or config.get('excluded_units') != {}):
             raise policy.CheckError('qualification.fixture: differs from the pinned Text Core full plan')
@@ -455,7 +457,7 @@ def validate_core_run(config, fixture):
     verify_core_inventory(capture.get('observed_inventory') or {}, observed_inventory())
 
 
-def verify_prospective_grant(activation, capture, *, profile=None):
+def verify_prospective_grant(activation, capture, *, profile=None, section='baseline'):
     """Bind a prospective authorization to the measured implementation and campaign."""
     grant = activation['grant']
     observed = capture.get('observed_inventory') or {}
@@ -468,7 +470,7 @@ def verify_prospective_grant(activation, capture, *, profile=None):
                 else policy.digest(capture.get('campaign_record')) != grant['campaign_record_sha256'])):
         raise policy.CoreBaselineAuthorizationError(
             'core_baseline.authorization: prospective implementation or campaign provenance mismatch')
-    if profile is not None and policy.is_live_text(profile):
+    if profile is not None and policy.is_live_text(profile) and section == 'baseline':
         if grant['core_authorization']['dispatch_inventory_sha256'] != policy.digest(text_dispatch_inventory(profile)):
             raise policy.CoreBaselineAuthorizationError('text_core.authorization: changed dispatch inventory')
         policy.require_text_resource(profile, grant)
@@ -1268,16 +1270,23 @@ def execute(profile, task, path, revision, admission, preprepared=None, *, nativ
     if core_real or text_only or policy.is_prospective_core(profile):
         target = path.parents[2]
         scope = target.name
-        scopes = (('baseline', *policy.ADVANCED_GATE_SECTIONS.values())
-                  if core_real and not live_text else ('baseline',))
+        scopes = (('baseline', *policy.advanced_gate_sections_for(profile).values())
+                  if core_real and (not live_text or policy.is_text_core_v2(profile))
+                  else ('baseline',))
         core_route = (scope in scopes
                       and path.parent.name == task['id'] and path.parent.parent.name == 'evidence'
                       and target.resolve() == (Path(profile['campaign_root']) / 'sections' / scope).resolve())
     policy.require_core_qualification(profile, core_baseline=core_route)
     if profile['evidence_kind'] == 'REAL_MODEL' and path.parents[2].name == 'advanced-tool-use':
         from . import advanced_tool_use
-        fixture, tasks = advanced_tool_use.load_tasks()
-        if (native_fit_config is None or native_fit_config != store.read_json(path.parents[2] / 'run.json')
+        if native_fit_config is None:
+            raise policy.CoreBaselineAuthorizationError(
+                'advanced-tool-use.authorization: requires the pinned native-fit task')
+        tool_meth = native_fit_config.get('methodology')
+        fixture, tasks = (advanced_tool_use.load_tasks()
+                          if tool_meth == advanced_tool_use.DEFAULT_METHODOLOGY
+                          else advanced_tool_use.load_tasks(tool_meth))
+        if (native_fit_config != store.read_json(path.parents[2] / 'run.json')
                 or native_fit_config.get('native_fit') != native_fit.VERSION
                 or native_fit_config.get('fixture_sha256') != policy.digest(fixture)
                 or tasks.get(task['id']) != task or preprepared is not None):
@@ -1287,7 +1296,7 @@ def execute(profile, task, path, revision, admission, preprepared=None, *, nativ
             revision != policy.digest(profile)
             or admission.get('profile_revision') != revision
             or admission.get('evidence_kind') != profile['evidence_kind']
-            or admission.get('methodology') != policy.METHODOLOGY_TEXT
+            or admission.get('methodology') != profile['framework']['methodology']
             or admission.get('ok') is not True):
         raise policy.CheckError('text_core.authorization: expected bound Text admission')
     binding = {}
@@ -1296,7 +1305,7 @@ def execute(profile, task, path, revision, admission, preprepared=None, *, nativ
         gate_sha256 = policy.core_gate_sha256(profile, target)
         activation = admission.get(activation_key)
         config = store.read_json(target / 'run.json')
-        v4 = policy.is_prospective_core(profile)
+        v4 = policy.is_prospective_core(profile) or policy.is_text_core_v2(profile)
         if (not policy.valid_core_baseline_receipt(profile, activation, section=scope, gate_sha256=gate_sha256)
                 or policy.ordinary_core_receipt(activation) != policy.ordinary_core_run(config)
                 or (not v4 and policy.ordinary_core_receipt(activation)
@@ -1316,7 +1325,7 @@ def execute(profile, task, path, revision, admission, preprepared=None, *, nativ
 
         check_grant()
         if policy.is_prospective_core(profile) or live_text:
-            verify_prospective_grant(activation, dispatch_provenance(profile), profile=profile)
+            verify_prospective_grant(activation, dispatch_provenance(profile), profile=profile, section=scope)
     m2 = policy.is_full_baseline(profile)
     started = now()
     budget = policy.task_budget(profile, task)
@@ -1372,6 +1381,7 @@ def execute(profile, task, path, revision, admission, preprepared=None, *, nativ
     exchange_summaries = []
     repeat_records = []
     tool_events = []
+    tool_turns = []
     tool_failure = None
     protocol_error = None
     budget_exhausted = False
@@ -1401,7 +1411,7 @@ def execute(profile, task, path, revision, admission, preprepared=None, *, nativ
                 store.generation_intent(path, body, authorization=intent_grant, section=scope)
                 # Revocation during the durable write must not result in a send.
                 check_grant()
-                if live_text:
+                if live_text and scope == 'baseline':
                     expires = datetime.fromisoformat(fresh['grant']['core_authorization']['expires_utc'])
                     if (expires - datetime.now(timezone.utc)).total_seconds() <= budget['timeout_seconds']:
                         raise policy.CoreBaselineAuthorizationError('text_core.authorization: dispatch cannot fit grant window')
@@ -1480,6 +1490,8 @@ def execute(profile, task, path, revision, admission, preprepared=None, *, nativ
                 tool_events.append({'tool': name, 'arguments': arguments,
                                     'result': result, 'tool_call_id': call_id,
                                     'message': message})
+                tool_turns.append({'turn': step, 'tool': name, 'arguments': arguments,
+                                   'result': result, 'tool_call_id': call_id})
                 messages.append(message)
                 calls_used += 1
                 executed += 1
@@ -1532,7 +1544,9 @@ def execute(profile, task, path, revision, admission, preprepared=None, *, nativ
     if m2 and tools:
         scored = {**(scored if isinstance(scored, dict) else {}),
                   'tool_events': [{'tool': event['tool'], 'arguments': event['arguments'],
-                                   'result': event['result']} for event in tool_events]}
+                                   'result': event['result']} for event in tool_events],
+                  'tool_turns': tool_turns,
+                  'unexecuted_tool_requests': list(unexecuted_requests)}
     if (m2 and 'sandbox' in (prepared.get('requires') or [])
             and not (text_only and (text_defect or fatal_stop))):
         record, submission_sha = _sandbox_record(prepared, recon['envelope'], budget)
@@ -1645,7 +1659,8 @@ def conversation_messages(prepared, envelopes):
 
 
 def _validate_tool_events(profile, task, prepared, exchanges, recons, receipt, *,
-                          guarded=False, fit_stop=False, fit_error=False):
+                          guarded=False, fit_stop=False, fit_error=False,
+                          include_turns=False):
     """Replay the frozen simulator over the calls the RAW assistant messages
     actually requested and verify the record against the ACTUAL conversation
     chain.
@@ -1685,8 +1700,41 @@ def _validate_tool_events(profile, task, prepared, exchanges, recons, receipt, *
     messages = [dict(message) for message in prepared['messages']]
     state = None
     replayed = []
+    replayed_turns = []
     index = 0
     final_calls = []
+
+    def _replay_call(call, turn_index):
+        nonlocal index, state
+        if index >= len(events):
+            raise policy.CheckError(
+                f'replay.tools: requested call without a recorded event in {task["id"]}')
+        event = events[index]
+        call_id = call.get('id') if isinstance(call, dict) else None
+        name, arguments = _parse_tool_call(call)
+        if (not isinstance(event, dict)
+                or (guarded and (not isinstance(call_id, str) or not call_id
+                                 or index >= _tool_bound(prepared)))
+                or set(event) != {'tool', 'arguments', 'result', 'tool_call_id', 'message'}
+                or event.get('tool_call_id') != call_id
+                or event.get('tool') != name
+                or event.get('arguments') != arguments
+                or event.get('message') != {'role': 'tool', 'tool_call_id': call_id,
+                                            'content': _tool_content(event.get('result'))}):
+            raise policy.CheckError(
+                f'replay.tools: event {index} of {task["id"]} is not the executor '
+                'response to the raw recorded function call')
+        result, state = execute_tool({'tool': name, 'arguments': arguments}, state)
+        if result != event['result']:
+            raise policy.CheckError(
+                f'replay.tools: recorded result {index} of {task["id"]} does not '
+                'match the frozen executor')
+        replayed.append({'tool': name, 'arguments': arguments, 'result': event['result']})
+        replayed_turns.append({'turn': turn_index, 'tool': name, 'arguments': arguments,
+                               'result': event['result'], 'tool_call_id': call_id})
+        index += 1
+        return event['message']
+
     for exchange, recon in zip(exchanges, recons):
         if exchange['request'].get('messages') != messages:
             raise policy.CheckError(
@@ -1713,32 +1761,7 @@ def _validate_tool_events(profile, task, prepared, exchanges, recons, receipt, *
                 'has no assistant turn')
         messages = messages + [assistant]
         for call in calls:
-            if index >= len(events):
-                raise policy.CheckError(
-                    f'replay.tools: requested call without a recorded event in {task["id"]}')
-            event = events[index]
-            call_id = call.get('id') if isinstance(call, dict) else None
-            name, arguments = _parse_tool_call(call)
-            if (not isinstance(event, dict)
-                    or (guarded and (not isinstance(call_id, str) or not call_id
-                                     or index >= _tool_bound(prepared)))
-                    or set(event) != {'tool', 'arguments', 'result', 'tool_call_id', 'message'}
-                    or event.get('tool_call_id') != call_id
-                    or event.get('tool') != name
-                    or event.get('arguments') != arguments
-                    or event.get('message') != {'role': 'tool', 'tool_call_id': call_id,
-                                                'content': _tool_content(event.get('result'))}):
-                raise policy.CheckError(
-                    f'replay.tools: event {index} of {task["id"]} is not the executor '
-                    'response to the raw recorded function call')
-            result, state = execute_tool({'tool': name, 'arguments': arguments}, state)
-            if result != event['result']:
-                raise policy.CheckError(
-                    f'replay.tools: recorded result {index} of {task["id"]} does not '
-                    'match the frozen executor')
-            messages.append(event['message'])
-            replayed.append({'tool': name, 'arguments': arguments, 'result': event['result']})
-            index += 1
+            messages.append(_replay_call(call, exchange['index']))
     # Events attributed to the terminal exchange: the batch the producer was
     # advancing when the attempt ended. Everything beyond them was requested
     # but never executed, and must be exactly the retained excess evidence.
@@ -1747,6 +1770,10 @@ def _validate_tool_events(profile, task, prepared, exchanges, recons, receipt, *
     if tail is None or index > len(events):
         raise policy.CheckError(
             f'replay.tools: {task["id"]} records events outside the recorded chain')
+    if executed_final and exchanges:
+        terminal_turn = exchanges[-1]['index']
+        for call in final_calls[:executed_final]:
+            _replay_call(call, terminal_turn)
     if tail:
         if protocol_error is None and budget_exhausted is not True:
             raise policy.CheckError(
@@ -1776,6 +1803,8 @@ def _validate_tool_events(profile, task, prepared, exchanges, recons, receipt, *
         if excess:
             raise policy.CheckError(
                 f'replay.tools: unexecuted requests of {task["id"]} without requested calls')
+    if include_turns and not fit_stop:
+        return replayed, replayed_turns, list(excess or [])
     return messages if fit_stop else replayed
 
 
@@ -1825,7 +1854,7 @@ def _verify_text_intent(path, index, body):
 
 def _verify_text_attempt_files(profile, task, path, exchanges, *, sandboxed, repeated, streaming):
     files = {f'generation-{ex["index"]:04d}-intent.json' for ex in exchanges}
-    if policy.is_live_text(profile):
+    if policy.is_live_text(profile) and path.parents[2].name == 'baseline':
         files.update(f'generation-{ex["index"]:04d}-dispatch.json' for ex in exchanges)
     files.update(('attempt.json', 'score.json', 'started.json', 'trial-boundary.json', 'preparation.json'))
     members = ('request.json', 'response.raw', 'conditions.json')
@@ -2045,7 +2074,7 @@ def _replay_attempt(profile, task, path, fit_config, *, fit_stop=None):
                     or not policy.valid_core_baseline_intent(
                         profile, activation, intent, section=scope, gate_sha256=gate_sha256)):
                 raise policy.CheckError('replay.authorization: mismatched recorded dispatch intent')
-            if policy.is_live_text(profile):
+            if policy.is_live_text(profile) and scope == 'baseline':
                 dispatch = store.read_json(path / f'generation-{exchange["index"]:04d}-dispatch.json')
                 if dispatch != {'request_sha256': policy.digest(exchange['request']),
                                 'core_baseline_activation_sha256': activation['sha256']}:
@@ -2234,10 +2263,13 @@ def _replay_attempt(profile, task, path, fit_config, *, fit_stop=None):
     if tools:
         receipt = store.read_json(path / 'tool-events.json')
         check_binding(receipt, 'tools')
-        extras['tool_events'] = _validate_tool_events(profile, task, prepared,
-                                                      exchanges, recons, receipt,
-                                                      guarded=fit_config is not None,
-                                                      fit_error=bool(fit_error))
+        replayed_events, replayed_turns, unexecuted = _validate_tool_events(
+            profile, task, prepared, exchanges, recons, receipt,
+            guarded=fit_config is not None, fit_error=bool(fit_error),
+            include_turns=True)
+        extras['tool_events'] = replayed_events
+        extras['tool_turns'] = replayed_turns
+        extras['unexecuted_tool_requests'] = unexecuted
         if fit_error:
             return {**scoring.invalid_score(fit_error), 'native_fit_error': fit_error}, False
     if sandbox_required:
@@ -2568,7 +2600,8 @@ def status(campaign):
     state = policy.section_state(units, interrupted=stopped, blocked=blocked)
     remaining = [row['unit_id'] for row in records if row['pending']]
     return {'campaign': str(campaign), 'section': 'baseline',
-            **({'methodology': policy.METHODOLOGY_TEXT} if policy.is_text_core(config['profile']) else {}),
+            **({'methodology': config['profile']['framework']['methodology']}
+               if policy.is_text_core(config['profile']) else {}),
             'part': config.get('part', M1_PART), 'scope': config.get('scope', M1_SCOPE),
             'evidence_kind': config['profile']['evidence_kind'],
             'profile_id': config['profile']['profile_id'], 'profile_revision': config['profile_revision'],

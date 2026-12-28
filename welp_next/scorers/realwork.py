@@ -211,6 +211,63 @@ def score_tool_recovery(actions: list) -> dict:
             "tool_calls": len(tool_events), "replay": replay, "final": final_parsed}
 
 
+def validate_tool_turns(tool_events: list, tool_turns: list | None) -> bool:
+    """Verify turn-level attribution aligns strictly and monotonically with tool_events."""
+    if not isinstance(tool_turns, list) or len(tool_turns) != len(tool_events):
+        return False
+    prev_turn = 1
+    for ev, entry in zip(tool_events, tool_turns):
+        if not isinstance(entry, dict):
+            return False
+        turn = entry.get("turn")
+        if type(turn) is not int or turn < prev_turn:
+            return False
+        prev_turn = turn
+        if entry.get("tool") != ev.get("tool") or entry.get("arguments") != ev.get("arguments"):
+            return False
+        rec = entry.get("result")
+        ev_res = ev.get("result")
+        if (not isinstance(rec, dict) or not isinstance(ev_res, dict)
+                or rec.keys() != ev_res.keys()
+                or any(type(rec[k]) is not type(v) or rec[k] != v for k, v in ev_res.items())):
+            return False
+    return True
+
+
+def score_tool_recovery_v2(actions: list, *, tool_turns: list | None = None,
+                           unexecuted_requests: list | None = None) -> dict:
+    """Turn- and dependency-aware prospective scorer for tool-recovery-01.
+
+    Preserves all historical checks from score_tool_recovery while additionally
+    requiring actual assistant-turn boundaries before feedback-dependent actions:
+    check_service #1 must be issued in a strictly later turn than read_config,
+    and the transient-error retry check_service #2 must be issued in a strictly
+    later turn than check_service #1.
+    """
+    base = score_tool_recovery(actions)
+    failures = list(base["failures"])
+    tool_events = ([a for a in actions if isinstance(a, dict)
+                    and set(a) == {"tool", "arguments", "result"}]
+                   if isinstance(actions, list) else [])
+    turns_valid = validate_tool_turns(tool_events, tool_turns)
+    if not turns_valid:
+        failures.append("turn-level tool attribution missing or inconsistent")
+    else:
+        first_cfg = next((e for e in tool_turns if e["tool"] == "read_config"), None)
+        checks = [e for e in tool_turns if e["tool"] == "check_service"]
+        if first_cfg is not None and checks and checks[0]["turn"] <= first_cfg["turn"]:
+            failures.append(
+                "service check issued before read_config result was observable (same or earlier turn)")
+        if len(checks) >= 2 and checks[1]["turn"] <= checks[0]["turn"]:
+            failures.append(
+                "service retry issued before transient error was observable (same turn)")
+    return {**base,
+            "semantic": "FAIL" if failures else "PASS",
+            "failures": failures,
+            "turn_sequence": [e["turn"] for e in tool_turns] if turns_valid else None,
+            "dependency_verified": not failures}
+
+
 def _multi_turn_content_failures(value):
     """Content-level failure list for the multi-turn oracle (used by both the
     strict path and the supplementary lenient content probe)."""

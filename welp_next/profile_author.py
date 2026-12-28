@@ -16,7 +16,7 @@ from urllib.parse import urljoin
 
 from . import policy, preflight
 
-DEFAULT_METHODOLOGY = policy.METHODOLOGY_M5
+DEFAULT_METHODOLOGY = policy.METHODOLOGY_M6
 DEFAULT_BUDGETS = {
     "max_tokens": 4096,
     "timeout_seconds": 180,
@@ -77,6 +77,7 @@ def _hydrate_evidence_digests(profile: dict) -> None:
     if isinstance(meter, dict):
         _fill_file_binding(meter.get("adapter"))
         _fill_file_binding(meter.get("geometry_evidence"))
+        _fill_file_binding(meter.get("deployment_identity"))
         for witness in meter.get("witnesses") or ():
             if isinstance(witness, dict):
                 _fill_file_binding(witness.get("request"))

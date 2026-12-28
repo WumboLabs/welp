@@ -109,7 +109,8 @@ def _baseline(profile):
     if policy.file_sha(section / 'manifest.json') != reference['section_manifest_sha256']:
         raise policy.CheckError('scored.baseline: recorded manifest identity mismatch')
     config, model = reporting.finalized_model_evidence(section)
-    if policy.is_text_core(config['profile']) or config.get('methodology') == policy.METHODOLOGY_TEXT:
+    if (policy.is_text_core(config['profile'])
+            or policy.is_text_core_method(config.get('methodology', ''))):
         raise policy.CheckError('scored.baseline: Text Core cannot supply Agentic readiness')
     if not policy.compatible_profiles(config['profile'], profile):
         raise policy.CheckError('scored.baseline: incompatible scientific configuration')

@@ -93,13 +93,17 @@ def _unit_rows(config, units, resolved):
                   'INVALID_MEASUREMENT' if result.get('execution') != 'VALID' else
                   'VALID_UNSCORED_MEASUREMENT' if result.get('scoring') not in
                   ('SCORED_PASS', 'SCORED_FAIL') else 'MEASURED_AND_SCORED')
-        rows.append({'unit_id': uid, **facets,
-                     'technical_applicability': applicability,
-                     'exclusion_reason': reason, 'coverage_impact': impact,
-                     'attempted': attempted, 'recorded_attempts': len(attempts),
-                     'original_outcome': original.get('outcome') if original else None,
-                     'original_result': ({k: original.get(k) for k in FACETS}
-                                         if original else None)})
+        row = {'unit_id': uid, **facets,
+               'technical_applicability': applicability,
+               'exclusion_reason': reason, 'coverage_impact': impact,
+               'attempted': attempted, 'recorded_attempts': len(attempts),
+               'original_outcome': original.get('outcome') if original else None,
+               'original_result': ({k: original.get(k) for k in FACETS}
+                                   if original else None)}
+        strategy = ((result or {}).get('record') or {}).get('strategy')
+        if strategy is not None:
+            row['strategy'] = strategy
+        rows.append(row)
     return rows
 
 
@@ -136,7 +140,7 @@ def _public_performance_observations(model):
 
 def _partial_baseline_binding(section):
     """Identify the only supported partial acceptance scope, after offline replay."""
-    if section.get('methodology') == policy.METHODOLOGY_TEXT:
+    if policy.is_text_core_method(section.get('methodology') or ''):
         raise policy.CheckError('publication.acceptance: partial Text Core performance is not eligible')
     coverage = section['coverage']
     categories = coverage['categories']
@@ -198,7 +202,7 @@ def _complete_baseline_coverage(section):
     """Apply the ordinary complete-baseline coverage rules to replayed evidence."""
     coverage = section.get('coverage') or {}
     categories = coverage.get('categories') or {}
-    if section.get('methodology') == policy.METHODOLOGY_TEXT and (
+    if policy.is_text_core_method(section.get('methodology') or '') and (
             not categories or any(row.get('excluded') or row.get('planned') != row.get('applicable')
                                   or row.get('measured') != row.get('applicable')
                                   for row in categories.values())
@@ -277,10 +281,24 @@ def export_campaign(campaign, *, acceptance=None, review_source=None, review_con
         section = campaign / 'sections' / record['section']
         config, units = store.inventory(section)
         profile = config['profile']
-        text_core = policy.is_text_core(profile) or config.get('methodology') == policy.METHODOLOGY_TEXT
+        text_core = (policy.is_text_core(profile)
+                     or policy.is_text_core_method(config.get('methodology') or ''))
         if text_core:
             if not policy.is_supported_text_run(config):
                 raise policy.CheckError('publication.disposition: Text Core export is not authorized')
+            if (section.name != 'baseline' and (
+                    not policy.is_text_core_v2(profile)
+                    or section.name not in policy.TEXT_V2_ADVANCED_GATE_SECTIONS.values())):
+                raise policy.CheckError('publication.disposition: Text Core export does not permit this section')
+            if section.name in policy.TEXT_V2_ADVANCED_GATE_SECTIONS.values():
+                source = config['gate']['baseline']['campaign_root']
+                source_config = store.read_json(store.section_path(source) / 'run.json')
+                if (not policy.is_supported_text_run(source_config)
+                        or not policy.is_text_core_v2(source_config['profile'])):
+                    raise policy.CheckError('publication.disposition: Text Core Advanced source is not authorized')
+                if (Path(source).resolve() != campaign.resolve()
+                        and (disposition != 'NOT_FOR_PUBLICATION' or acceptance is not None)):
+                    _require_reused_v4_baseline(source, source_config)
             if (disposition == 'NOT_FOR_PUBLICATION' and visibility.get('reason')
                     and visibility['reason'] !=
                     'Existing campaign visibility retained; export does not authorize publication.'):
@@ -338,6 +356,8 @@ def export_campaign(campaign, *, acceptance=None, review_source=None, review_con
                                                  for name in ('source', 'fixtures')}
         if config.get('gate'):
             item['advancement'] = {k: config['gate'].get(k) for k in ('decision',)}
+            if text_core:
+                item['advancement']['baseline_methodology'] = config['gate']['baseline']['methodology']
         if model is not None:
             item['coverage'] = model['coverage']
             if text_core:
@@ -451,7 +471,7 @@ def export_campaign(campaign, *, acceptance=None, review_source=None, review_con
             for p in profiles.values()],
         'public_summary': 'Finalized configuration-specific WELP sections with original negative and limited outcomes retained. No composite model score, public release or operational activation is implied.'}
     for section in sections:
-        if section.get('methodology') == policy.METHODOLOGY_TEXT:
+        if section['section'] == 'baseline' and policy.is_text_core_method(section.get('methodology') or ''):
             coverage = section['coverage']
             categories = coverage['categories']
             capabilities = [row for name, row in categories.items() if name != 'performance']
@@ -470,6 +490,19 @@ def export_campaign(campaign, *, acceptance=None, review_source=None, review_con
             result['quality']['key_guardrails'].append(
                 f"Text Core performance {performance['status']}: {performance['planned']} planned, "
                 f"{performance['applicable']} applicable, {performance['measured']} fully measured workloads.")
+            if section.get('methodology') == policy.METHODOLOGY_TEXT_V2:
+                result['quality']['key_guardrails'].append(
+                    'Text Core /2 excludes native tool execution (tool-recovery-01); native Tool Use and Agentic are NOT_APPLICABLE.')
+        adv_baseline_method = (section.get('advancement') or {}).get('baseline_methodology')
+        if policy.is_text_core_method(adv_baseline_method or ''):
+            result['quality']['key_guardrails'].append(
+                f"{section['section']} ({section['methodology']}) advanced from {adv_baseline_method} via capability-witness/2.")
+        for row in section.get('units') or ():
+            strategy = row.get('strategy')
+            if strategy:
+                result['quality']['key_guardrails'].append(
+                    f"{section['section']} ({section['methodology']}) {row['unit_id']} strategy={strategy}: "
+                    "proactive_discovery and parallel_hedged_discovery are distinct from error_driven_recovery.")
         performance = (section.get('coverage') or {}).get('categories', {}).get('performance', {})
         if gaps := performance.get('measurement_gaps'):
             result['quality']['key_guardrails'].append(
@@ -612,11 +645,15 @@ def _accepted_export(export, acceptance, review_source, baseline_evidence=None, 
     require(acceptance.get('review_source_sha256') == hashlib.sha256(source).hexdigest(),
             'original human decision source mismatch')
     original_sections = export.get('welp_sections') or []
-    text_core = (any(s.get('methodology') == policy.METHODOLOGY_TEXT for s in original_sections)
-                 or (export.get('welp') or {}).get('snapshot') == policy.METHODOLOGY_TEXT
+    text_core = (any(policy.is_text_core_method(s.get('methodology') or '') for s in original_sections)
+                 or policy.is_text_core_method((export.get('welp') or {}).get('snapshot') or '')
                  or any(policy.is_text_core(p) for p in export.get('profile_conditions', ())))
     require(not text_core or verified_text_core,
             'Text Core is not eligible for scientific acceptance without original replay-verified Text campaign evidence')
+    require(not (text_core and any(
+            s.get('section') in ('advanced-tool-use', 'agentic-readiness', 'agentic')
+            for s in original_sections)),
+            'Text Core cannot supply native Tool Use or Agentic findings')
     core = (any(s.get('methodology') in policy.VERSIONED_CORE_METHODS for s in original_sections)
             or (export.get('welp') or {}).get('snapshot') in policy.VERSIONED_CORE_METHODS
             or any(policy.is_versioned_core(p) for p in export.get('profile_conditions', ())))

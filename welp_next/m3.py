@@ -76,10 +76,13 @@ def _core_witness_source(campaign, section, config, fixture):
     method = framework['methodology']
     revision = method.rsplit('/', 1)[1]
     pinned = policy.core_fixture_sha256(method)
+    expected_meta = (('welp-model-baseline-text-2', '2.0.0')
+                     if method == policy.METHODOLOGY_TEXT_V2
+                     else (f'welp-model-baseline-{revision}', f'{revision}.0.0'))
     if (not policy.is_core_real_baseline(profile)
             or framework['version'] != policy.FRAMEWORK_M2
             or config.get('methodology') != method
-            or (fixture['fixture_id'], fixture['version']) != (f'welp-model-baseline-{revision}', f'{revision}.0.0')
+            or (fixture['fixture_id'], fixture['version']) != expected_meta
             or config['fixture_sha256'] != pinned):
         raise policy.CheckError(f'progression.baseline: /{revision} witnesses require exact finalized REAL_MODEL Baseline evidence')
     source = Path(campaign).resolve()
@@ -105,19 +108,21 @@ def baseline_evidence(campaign, profile=None):
     section = store.section_path(campaign)
     config, model = reporting.finalized_model_evidence(section)
     recorded = config['profile']
-    if policy.is_text_core(recorded) or config.get('methodology') == policy.METHODOLOGY_TEXT:
+    if recorded.get('framework', {}).get('methodology') == policy.METHODOLOGY_TEXT \
+            or config.get('methodology') == policy.METHODOLOGY_TEXT:
         raise policy.CheckError('progression.baseline: Text Core cannot produce official witness decisions')
     fixture = store.read_json(section / 'fixture.json')
     core = policy.is_core_qualification(recorded) or policy.is_core_real_baseline(recorded)
     source = _core_witness_source(campaign, section, config, fixture) if core else {}
-    if policy.is_prospective_core(recorded) and policy.ordinary_core_run(config):
+    prospective = policy.is_prospective_core(recorded) or policy.is_text_core_v2(recorded)
+    if prospective and policy.ordinary_core_run(config):
         source['ordinary_execution'] = True
-    if not core and policy.is_prospective_core(recorded):
+    if not core and prospective:
         source = {'campaign_id': recorded['campaign_id'], 'campaign_root': recorded['campaign_root'],
                   'framework': recorded['framework']['version'], 'fixture_id': fixture['fixture_id'],
                   'fixture_version': fixture['version']}
     if profile is not None and (
-            policy.digest(profile) != config['profile_revision'] if policy.is_versioned_core(recorded)
+            policy.digest(profile) != config['profile_revision'] if policy.is_pinned_baseline(recorded)
             else not policy.compatible_profiles(recorded, profile)):
         raise policy.CheckError('progression.profile: baseline uses a different qualified profile')
     summary = runner.status(campaign)
@@ -141,7 +146,8 @@ def decisions(campaign, inputs=None, *, persist=False, for_advanced=False):
     if not isinstance(inputs, dict) or set(inputs) - allowed:
         raise policy.CheckError('advancement.inputs: caller rules, acceptance and prerequisites are not authority')
     evidence = baseline_evidence(campaign)
-    if for_advanced and evidence['methodology'] in policy.VERSIONED_CORE_METHODS:
+    if for_advanced and (evidence['methodology'] in policy.VERSIONED_CORE_METHODS
+                         or evidence['methodology'] == policy.METHODOLOGY_TEXT_V2):
         revision = evidence['methodology'].split('/')[1]
         raise policy.CheckError(f'coding.baseline: /{revision} witness decisions do not authorize Advanced dispatch')
     value = _decision_record(evidence, inputs)
@@ -153,14 +159,43 @@ def decisions(campaign, inputs=None, *, persist=False, for_advanced=False):
     return value
 
 
+def _text_v2_bound_evidence(evidence, inputs):
+    if 'tool-use' in (inputs.get('exploratory') or {}):
+        raise policy.CheckError(
+            'advancement.exploratory: model-baseline-text/2 excludes native tool execution')
+    categories = dict(evidence['coverage']['categories'])
+    categories['tool_use'] = {
+        'planned': 1, 'applicable': 0, 'measured': 0, 'scored': 0,
+        'pass': 0, 'fail': 0, 'budget_limited': 0, 'indeterminate': 0,
+        'excluded': {
+            'tool-recovery-01': (
+                'UNSUPPORTED: model-baseline-text/2 excludes native tool execution; '
+                'textual tool proxies do not establish native tool capability'
+            )
+        },
+        'missing': [], 'unscored': [],
+        'status': 'UNSUPPORTED_OR_NON_EVALUABLE',
+        'minimum_measurement_coverage_met': False,
+        'minimum_scoring_coverage_met': False,
+    }
+    return {
+        **evidence,
+        'coverage': {**evidence['coverage'], 'categories': categories},
+        'task_categories': {uid: cat for uid, cat in evidence['task_categories'].items()
+                            if cat != 'tool_use'},
+    }
+
+
 def _decision_record(evidence, inputs):
     if evidence.get('methodology') == policy.METHODOLOGY_TEXT:
         raise policy.CheckError('progression.baseline: Text Core cannot produce official witness decisions')
     from . import advancement
+    text_v2 = evidence.get('methodology') == policy.METHODOLOGY_TEXT_V2
+    bound_input = _text_v2_bound_evidence(evidence, inputs) if text_v2 else evidence
     value = {'methodology': advancement.WITNESS_VERSION, 'baseline': evidence,
              'inputs': inputs,
-             'decisions': advancement.bound_decisions(evidence, **inputs)}
-    if (policy.is_prospective_core_method(evidence['methodology'])
+             'decisions': advancement.bound_decisions(bound_input, **inputs)}
+    if ((policy.is_prospective_core_method(evidence['methodology']) or text_v2)
             and evidence['evidence_kind'] == 'REAL_MODEL'
             and not evidence.get('ordinary_execution')):
         value['decisions']['scientific_admission'] = 'QUALIFICATION_ONLY; no Advanced execution or release credit'
