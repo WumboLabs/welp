@@ -2,13 +2,13 @@
 
 Development, test preparation, and documentation were AI-assisted. Published evaluation claims are tied to retained evidence and documented review. Paths containing `$HOME` are relative to the operator's home directory.
 
-**Current Public Source Release & Operational Stable:** [`v1.10.0`](https://github.com/WumboLabs/welp/releases/tag/v1.10.0) (`worktrees/stable`; immediate rollback: [`v1.9.2`](https://github.com/WumboLabs/welp/releases/tag/v1.9.2) at `d2c4247053770faf2dd56bc25a3ebd55261f8645`).
+**Current Public Source Release & Operational Stable:** [`v1.11.0`](https://github.com/WumboLabs/welp/releases/tag/v1.11.0) (`worktrees/stable`; immediate rollback: [`v1.10.0`](https://github.com/WumboLabs/welp/releases/tag/v1.10.0) at `4a776a1fa9d60844a40da78dc31735af617b9dda`).
 **Canonical workspace:** `$HOME/Projects/ai/welp` (`worktrees/development` for engineering development).
 
 - **Normative scientific specification:** [`SPEC.md`](SPEC.md)
 - **Operating authorization & safety:** [`AGENTS.md`](AGENTS.md)
-- **Historical release records (`v1.0.0`–`v1.9.2`):** [`docs/release-history.md`](docs/release-history.md)
-- **Release validation & publication guides:** [`docs/release-validation.md`](docs/release-validation.md), [`docs/publication.md`](docs/publication.md), [`docs/core-provenance.md`](docs/core-provenance.md)
+- **Historical release records (`v1.0.0`–`v1.10.0`):** [`docs/release-history.md`](docs/release-history.md)
+- **Release validation, publication & hosted API guides:** [`docs/release-validation.md`](docs/release-validation.md), [`docs/publication.md`](docs/publication.md), [`docs/core-provenance.md`](docs/core-provenance.md), [`docs/hosted-api.md`](docs/hosted-api.md)
 
 ## Practical Operator Guide
 
@@ -18,6 +18,7 @@ Development, test preparation, and documentation were AI-assisted. Published eva
 - `validate` — verify finalized section manifests, replay outcomes, and release readiness.
 - `profile freeze <spec.json> [-o <out.json>] [--probe-endpoint]` — emit a complete, schema-valid frozen deployment profile from a concise operator spec (or a base profile/admission receipt + overrides), auto-computing local evidence SHA-256 digests and optionally discovering unpinned runtime fields from `/models` and `echo_path`.
 - `heli-review` — local independent human playtesting review surface (`status`, `prepare`, `play`, `import`, `reconcile`).
+- `hosted` — provider-neutral **WELP Hosted API** (`hosted-baseline/1`) CLI (`freeze`, `plan`, `qualify`, `run`, `status`, `resume`, `unresolved`, `reconcile`, `observe-balance`, `report`, `validate`, `export`); see [`docs/hosted-api.md`](docs/hosted-api.md).
 
 ### Active methodologies
 
@@ -25,6 +26,7 @@ Development, test preparation, and documentation were AI-assisted. Published eva
 - **Advanced Tool Use default (`v1.10.0`):** `tool-use-advanced/2` (`fixtures/tool_use/advanced-tasks-v2.json`, `d07927f6e4244d3b1f809e1cb443cc3a024d5373fb8c895fdd2257c6aa10f12b`), enforcing assistant-turn information availability before dependent calls, allowing valid within-turn parallel ordering, attributing recovery strategies separately (`proactive_discovery`, `error_driven_recovery`, `parallel_hedged_discovery`), and enforcing prohibited-tool accountability across executed and unexecuted calls.
 - **Historical baselines & tool methodology:** `/2`–`/4`, `model-baseline/5` (`PROSPECTIVE_CORE_V5_FIXTURE_SHA256`), and `tool-use-advanced/1` (`--section advanced-tool-use --methodology tool-use-advanced/1`, `d786657b1391d52cd1e4d55944c92c8e3566d5174369cd9be567b5b1e5777e49`) remain explicitly selectable and replayable without mutation or rescoring.
 - **Text-only Core Baseline:** `model-baseline-text/2` (`v1.10.0`, `/5`/`/6`-derived 60-task projection removing `tool-recovery-01`, supporting non-tool `capability-witness/2` advancement for `coding`, `advanced-reasoning`, and `advanced-long-context`; no `model-baseline-text/3`) and historical `model-baseline-text/1` (`/4`-derived, 60 tasks, Baseline-only, preserved for historical replay).
+- **Hosted API Baseline (`v1.11.0`, explicit independent evaluation family):** `hosted-baseline/1` (public family `Hosted API`, 60 identities = 58 capabilities + 2 separate client-observed API performance workloads, `hosted-core-equivalent-budgets/1` [`4,096` standard/reasoning, `12,288` coding], `hosted-practical-context/1`, `hosted-tool-correlation/1`, fixture SHA-256 `06e8683999a6d44ed54fa8e2386d05a12551f702cf2d0ad43b0c4e5a4baa2d3c`, superseding ATT109 preliminary `1bb538721adee6cde485aae27d72895fb4f18dc22ed2f0e77b98161f6f0b6fb3`). Explicitly selected and independent of local Core and Text Core (no automatic fallback; backend hardware/weights/quantization/tokenizer remain `UNKNOWN`; Hosted Advanced section runners and Hosted Agentic remain future scope beyond `hosted-baseline/1`). See [`docs/hosted-api.md`](docs/hosted-api.md).
 - **Independent sandbox oracle:** coding probes use `welp-sandbox-isolated-oracle/1` (candidate runs only in a `bwrap` RPC worker; the trusted host controller owns expected tests, assertions, and final verdict). Historical `v2`, `v1`, and legacy records remain replayable.
 
 ### Development & release testing
@@ -381,7 +383,7 @@ robustness study remain private.
 
 Source selection lives in the canonical workspace `$HOME/Projects/ai/welp`:
 the repository metadata is `$HOME/Projects/ai/welp/.git`, with linked
-worktrees `worktrees/stable` (pinned Operational Stable `v1.10.0`,
+worktrees `worktrees/stable` (pinned Operational Stable `v1.11.0`,
 detached and locked) and
 `worktrees/development` (the local Development branch). The workspace root holds
 the living README/SPEC/docs (linked to the Development worktree), `launch/`, profiles and `tmp/` evidence,

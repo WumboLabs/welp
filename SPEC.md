@@ -2,19 +2,24 @@
 
 **Authority:** This document is the single normative design and scientific
 specification for WELP. Practical operator usage lives in [`README.md`](README.md);
-historical release records (`v1.0.0`–`v1.9.2`) live in
+historical release records (`v1.0.0`–`v1.10.0`) live in
 [`docs/release-history.md`](docs/release-history.md); operating authorization and
 safety live in [`AGENTS.md`](AGENTS.md).
 
 **Workspace & defaults:** Canonical Git metadata lives at
 `$HOME/Projects/ai/welp/.git` with linked worktrees `worktrees/stable`
-(pinned Operational Stable `v1.10.0`; previous Stable rollback `v1.9.2` at `d2c4247053770faf2dd56bc25a3ebd55261f8645`)
+(pinned Operational Stable `v1.11.0`; previous Stable rollback `v1.10.0` at `4a776a1fa9d60844a40da78dc31735af617b9dda`)
 and `worktrees/development`. Campaign storage defaults to sibling `local-llm/`
 (selectable via `WELP_WORKSPACE_ROOT`). Ordinary Core campaigns default to
 `model-baseline/6` and Advanced Tool Use defaults to `tool-use-advanced/2`
 (adopted in `v1.10.0`); explicit `/2`–`/5`, `tool-use-advanced/1`,
 `model-baseline-text/2`, and historical `model-baseline-text/1` pins and replay
-remain explicitly selectable and unchanged.
+remain explicitly selectable and unchanged. **WELP Hosted API**
+(`hosted-baseline/1`, `hosted-practical-context/1`,
+`hosted-tool-correlation/1`, adopted in `v1.11.0`; see
+[`docs/hosted-api.md`](docs/hosted-api.md) and §11.6) is an explicitly
+selectable independent evaluation family for remotely hosted commercial and
+open-weight inference APIs (no automatic fallback from local admission).
 
 **Design authority:** the operator's established redesign decisions (relayed
 in the founding assignment, 2026-10-21) + evidence from
@@ -3162,6 +3167,56 @@ explicit selection and exact historical replay of `model-baseline/5`,
   require a non-empty verbatim `"prompt"` string on `/tokenize` for Text Core
   `text-core/1` role-prefix verification; omitting it fails closed on
   `serve.text.native_history`.
+
+### 11.6 Independent Hosted API evaluation (`hosted-baseline/1`, `v1.11.0`)
+
+Following ATT109, ATT109.1, ATT110 authentic commercial API qualification, and
+ATT111 integrity closeout, `WELP v1.11.0` releases **WELP Hosted API**
+(`hosted-baseline/1`) as a third, explicitly selectable, independent evaluation
+family alongside Ordinary Model/Core (`model-baseline/6`) and Text Core
+(`model-baseline-text/2`):
+
+- **Three independent evaluation families:** No automatic fallback from failed
+  local admission to Hosted API. Native local deployment admission
+  (`context-meter/*`, ATT86 native render/token correlation, device-memory
+  observation) is untouched and never fabricated for hosted services.
+- **Methodology & frozen inventory (`hosted-baseline/1`):** Canonical fixture
+  SHA-256 `06e8683999a6d44ed54fa8e2386d05a12551f702cf2d0ad43b0c4e5a4baa2d3c`
+  (`60` identities = `58` capability identities + `2` separate client-observed
+  API performance workloads, `65` response samples, `66` nominal dispatches),
+  completion contract `hosted-core-equivalent-budgets/1` (`4,096` standard /
+  reasoning, `12,288` coding), deterministic UTF-8 byte-band context schedule
+  `hosted-practical-context/1` (`12288B`–`32768B`, independent byte vs token
+  maxima with originating task provenance, `usable_context_ceiling: UNKNOWN`),
+  and behavioral tool-correlation contract `hosted-tool-correlation/1`
+  (`evidence_basis: HOSTED_BEHAVIORAL_ONLY`, `native_render_verified: false`).
+  Textual tool proxies (`tool-permission-01`, `tool-selection-01`) never grant
+  native or hosted tool execution/advancement credit.
+- **Provenance & financial integrity:** Backend `hardware`, `weights`,
+  `parameter_count`, `quantization`, `inference_engine`, and `tokenizer` remain
+  explicitly `UNKNOWN` unless independently verified. Exact `decimal.Decimal`
+  expenditure accounting (`welp_next/hosted_budget.py`) separates provider-reported
+  usage, discounted cached-input billing (subset of `prompt_tokens`), derived
+  non-reasoning completion usage, calculated expenditure, ledger settlement,
+  provider-confirmed billing (`$0` means unconfirmed, not zero spend), derived
+  remaining credit lower bounds, and contractual pre-dispatch reservations
+  (`DOCUMENTED_CONTRACTUAL_LIMIT` / `PROVIDER_ENFORCED_LIMIT`) from operational
+  byte-count heuristics.
+- **Capability qualification & evidence replay:** `welp_next/hosted_qualify.py`
+  supports matched technical reasoning-control contrast (`INCONCLUSIVE` when
+  controls do not distinguish arms) and `welp_next/hosted_tools.py` supports
+  explicit `tool_choice` and `parallel_tool_calls` diagnostics without
+  asserting unverified provider-internal prompts or grammars. Offline replay
+  (`welp hosted validate`) verifies recorded evidence, SSE stream assembly,
+  hosted context bytes, sandbox records, deterministic scores, blinded 15-case
+  v2 review bindings, and ledger arithmetic without claiming backend
+  reproducibility.
+- **Scope boundary:** `hosted-advancement-witness/1` computes advancement
+  eligibility (`coding`, `reasoning`, `long-context`, `tool-use`, `agentic`),
+  while Hosted Advanced section execution runners and Hosted Agentic remain
+  unimplemented future work beyond `hosted-baseline/1`. Public-safe exports
+  enforce `publication.public_safe` and `NOT_FOR_PUBLICATION` holds unless
+  separately accepted and authorized.
 
 ## 12. Open calibration items (bounded future work — no values invented here)
 

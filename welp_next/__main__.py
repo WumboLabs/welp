@@ -101,6 +101,42 @@ def parser():
                             help='write frozen profile JSON to this path (default: print to stdout)')
     freeze_cli.add_argument('--probe-endpoint', action='store_true',
                             help='optionally query /models and echo_path on the declared endpoint to fill unpinned runtime fields')
+    hosted_cli = commands.add_parser(
+        'hosted',
+        description='Prospective WELP Hosted API (hosted-baseline/1) evaluation CLI')
+    hosted_sub = hosted_cli.add_subparsers(dest='hosted_action', required=True)
+    h_freeze = hosted_sub.add_parser('freeze', description='Freeze and validate a hosted deployment profile')
+    h_freeze.add_argument('spec', type=Path)
+    h_freeze.add_argument('-o', '--output', type=Path, default=None)
+    h_freeze.add_argument('--json', action='store_true')
+    for hname in ('plan', 'qualify', 'run'):
+        hsub = hosted_sub.add_parser(hname)
+        hsub.add_argument('--profile', required=True, type=Path)
+        hsub.add_argument('--json', action='store_true')
+        if hname == 'qualify':
+            hsub.add_argument('--with-tools', action='store_true', default=None,
+                              help='explicitly run hosted-tool-correlation/1 probes')
+    for hname in ('status', 'resume', 'report', 'validate', 'export', 'unresolved'):
+        hsub = hosted_sub.add_parser(hname)
+        hsub.add_argument('--campaign', required=True, type=Path)
+        hsub.add_argument('--json', action='store_true')
+        if hname == 'report':
+            hsub.add_argument('--reviews', type=Path, default=None)
+    h_rec = hosted_sub.add_parser('reconcile', description='Reconcile an unresolved hosted reservation')
+    h_rec.add_argument('--campaign', required=True, type=Path)
+    h_rec.add_argument('--reservation-id', required=True)
+    h_rec.add_argument('--reconciled-by', required=True)
+    h_rec.add_argument('--note', required=True)
+    h_rec.add_argument('--confirmed-usd', default=None)
+    h_rec.add_argument('--usage-json', type=Path, default=None)
+    h_rec.add_argument('--zero-charge', action='store_true')
+    h_rec.add_argument('--json', action='store_true')
+    h_bal = hosted_sub.add_parser('observe-balance', description='Record externally observed provider credit balance')
+    h_bal.add_argument('--campaign', required=True, type=Path)
+    h_bal.add_argument('--balance-usd', required=True)
+    h_bal.add_argument('--observed-by', required=True)
+    h_bal.add_argument('--note', required=True)
+    h_bal.add_argument('--json', action='store_true')
     return cli
 
 
@@ -127,6 +163,62 @@ def main(argv=None):
             value = profile_author.cli(args)
             print(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2))
             return 0
+        if args.command == 'hosted':
+            from . import hosted_policy, hosted_qualify, hosted_runner
+            act = args.hosted_action
+            if act == 'freeze':
+                prof, meta = hosted_policy.freeze_hosted_profile(store.read_json(args.spec))
+                if args.output is not None:
+                    store.put_json(args.output, prof)
+                    value = {**meta, 'written': str(args.output)}
+                else:
+                    value = prof
+            elif act == 'plan':
+                value = hosted_runner.plan_hosted(store.read_json(args.profile))
+            elif act == 'qualify':
+                value = hosted_qualify.qualify_hosted_provider(
+                    store.read_json(args.profile),
+                    run_tool_correlation=args.with_tools,
+                )
+            elif act == 'run':
+                value = hosted_runner.run_hosted(store.read_json(args.profile))
+            elif act == 'status':
+                value = hosted_runner.status_hosted(args.campaign)
+            elif act == 'resume':
+                value = hosted_runner.resume_hosted(args.campaign)
+            elif act == 'report':
+                value = hosted_runner.report_hosted(args.campaign, reviews=args.reviews)
+            elif act == 'validate':
+                value = hosted_runner.validate_hosted_campaign(args.campaign)
+            elif act == 'export':
+                value = hosted_runner.export_hosted_public(args.campaign)
+            elif act == 'unresolved':
+                value = hosted_runner.unresolved_hosted(args.campaign)
+            elif act == 'reconcile':
+                usage_obj = store.read_json(args.usage_json) if args.usage_json is not None else None
+                value = hosted_runner.reconcile_hosted(
+                    args.campaign,
+                    reservation_id=args.reservation_id,
+                    reconciled_by=args.reconciled_by,
+                    note=args.note,
+                    provider_confirmed_usd=args.confirmed_usd,
+                    usage=usage_obj,
+                    zero_charge=bool(args.zero_charge),
+                )
+            elif act == 'observe-balance':
+                value = hosted_runner.observe_hosted_balance(
+                    args.campaign,
+                    observed_balance_usd=args.balance_usd,
+                    observed_by=args.observed_by,
+                    note=args.note,
+                )
+            else:
+                raise policy.CheckError(f'hosted.action: unsupported action {act!r}')
+            print(json.dumps(value, ensure_ascii=False, sort_keys=True,
+                             indent=None if getattr(args, 'json', False) else 2))
+            if act == 'validate':
+                return 0 if value.get('verified') else 2
+            return 130 if act in ('run', 'resume') and value.get('state') == 'INTERRUPTED' else 0
         if args.command == 'validate':
             from . import release_validation
             if args.section is not None:

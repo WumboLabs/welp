@@ -509,14 +509,34 @@ before each generation intent. Planning does not guarantee that future tool
 histories will fit. The section remains `NOT_RUN`; website synchronization,
 testing handback and any live execution require separate approval.
 
-## v1.9.2 operational release (Current Operational Stable)
+## v1.11.0 operational release (Current Operational Stable)
+
+Introduces independent **WELP Hosted API** evaluation (`hosted-baseline/1`,
+`hosted-practical-context/1`, `hosted-tool-correlation/1`,
+`hosted-core-equivalent-budgets/1`) backed by authentic private commercial API
+qualification, matched synthetic provider testing, exact `Decimal` expenditure
+accounting with contractual pre-dispatch reservations, offline manifest and SSE
+replay, and public-safe held export verification, while preserving local
+`model-baseline/6` and `tool-use-advanced/2` defaults, explicit
+`model-baseline-text/2`, ATT86 native tool correlation, and historical local
+cohort qualification/replay unchanged. Immediate rollback is `v1.10.0`
+(`4a776a1fa9d60844a40da78dc31735af617b9dda`).
+
+## v1.10.0 operational release (Previous Stable / Rollback)
+
+Adopts turn-aware `model-baseline/6` and `tool-use-advanced/2` defaults,
+`/5`-aligned explicit `model-baseline-text/2` with non-tool
+`capability-witness/2` advancement, and 15-case `qualitative-qualification-v2.json`
++ required `task_review_definitions_sha256` on new imports; preserves explicit
+`/2`–`/5`, `tool-use-advanced/1`, `text/1`, and historical replay (`708/708`
+software checks, ATT93 formal qualification `ready: true`).
+
+## v1.9.2 operational release
 
 Maintenance release adding generic capability-selected `context-meter-tokens/1`
 single-route token-ID metering and hashed `deployment_identity` verification;
 preserves llama.cpp `/props`, `context-meter/1`, Strata `context-meter-paired/1`,
-Core `/5` ordinary default, and historical replay. Stable is pinned to
-`v1.9.2` (`d2c4247053770faf2dd56bc25a3ebd55261f8645`); `v1.9.1` is the immediate
-rollback. See [`tmp/maya-compatibility-release/REPORT.md`](../../../tmp/maya-compatibility-release/REPORT.md).
+Core `/5` ordinary default, and historical replay (`d2c4247053770faf2dd56bc25a3ebd55261f8645`).
 
 ## v1.9.1 operational release
 

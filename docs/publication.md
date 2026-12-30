@@ -14,6 +14,18 @@ as published on the website without event-specific live verification.
 Section-specific privacy, licensing, evidence integrity and acceptance gates
 still apply. Unaccepted results remain `NOT_FOR_PUBLICATION`.
 
+> **Hosted API evaluation family (`WELP v1.11.0`, `hosted-baseline/1`):** `hosted-baseline/1`
+> (`evaluation_family: "Hosted API"`) is an explicitly selectable, independent
+> evaluation family whose denominators (`58` capability identities + `2` separate
+> client-observed API performance workloads), client-observed API timings,
+> pricing schedules, derived expenditure estimates, and `UNKNOWN` backend
+> properties must never be merged into shared rankings or aggregates with local
+> `model-baseline/*` or `model-baseline-text/*` records. Synthetic tests
+> (`SYNTHETIC_HOSTED_TEST`) always remain `NOT_FOR_PUBLICATION`, and authentic
+> Hosted exports remain held (`NOT_FOR_PUBLICATION`) unless separately reviewed,
+> scientifically accepted, and authorized for public Hosted API registry/website
+> presentation; see [`docs/hosted-api.md`](hosted-api.md).
+
 ## Four layers
 
 | Layer | Authority and use |
