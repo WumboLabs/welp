@@ -390,8 +390,19 @@ def validate_authorization(auth: Any, evidence_kind: str, *, field: str = "autho
     if auth.get("allow_operational_estimate_bounds") is not None:
         if not isinstance(auth["allow_operational_estimate_bounds"], bool):
             _fail(f"{field}.allow_operational_estimate_bounds", "boolean required")
+        if evidence_kind == "HOSTED_API" and credit_only and auth["allow_operational_estimate_bounds"] is True:
+            _fail(
+                f"{field}.allow_operational_estimate_bounds",
+                "credit-only HOSTED_API forbids heuristic operational-estimate bounds; "
+                "contractual or verified maximum exposure is required",
+            )
     if auth.get("provider_enforced_request_max_usd") is not None:
         parse_decimal(auth["provider_enforced_request_max_usd"], f"{field}.provider_enforced_request_max_usd", allow_zero=False)
+        if evidence_kind == "HOSTED_API" and not prepaid["verified"]:
+            _fail(
+                f"{field}.provider_enforced_request_max_usd",
+                "provider_enforced_request_max_usd requires verified provider_prepaid_enforcement",
+            )
     if auth.get("minimum_starting_credit_usd") is not None:
         min_start = parse_decimal(auth["minimum_starting_credit_usd"], f"{field}.minimum_starting_credit_usd", allow_zero=False)
         if credit < min_start:
@@ -402,6 +413,11 @@ def validate_authorization(auth: Any, evidence_kind: str, *, field: str = "autho
     if auth.get("use_contractual_reservation") is not None:
         if not isinstance(auth["use_contractual_reservation"], bool):
             _fail(f"{field}.use_contractual_reservation", "boolean required")
+        if evidence_kind == "HOSTED_API" and credit_only and auth["use_contractual_reservation"] is False:
+            _fail(
+                f"{field}.use_contractual_reservation",
+                "credit-only HOSTED_API requires contractual pre-dispatch reservation; cannot be disabled",
+            )
 
 
 def validate_hosted_profile(profile: Any, *, canaries: tuple[str, ...] = ()) -> None:
@@ -565,8 +581,8 @@ def validate_hosted_profile(profile: Any, *, canaries: tuple[str, ...] = ()) -> 
         if not _is_int(budgets.get("max_reasoning_tokens")) or budgets["max_reasoning_tokens"] < 1:
             _fail("budgets.max_reasoning_tokens", "positive integer bound required for separate_rate reasoning billing")
     validate_authorization(profile.get("authorization"), ek)
-    # Fail closed on strict HOSTED_API credit-only if no contractual/provider input ceiling exists
-    # and operator has not explicitly documented operational-estimate risk acceptance.
+    # Fail closed on strict HOSTED_API credit-only if no contractual/provider input ceiling exists.
+    # No operational-estimate override can bypass strict credit-only contractual enforcement.
     if ek == "HOSTED_API" and profile["authorization"]["credit_only_required"]:
         has_contractual_input = (
             profile["pricing"].get("documented_combined_context_tokens") is not None
@@ -575,11 +591,11 @@ def validate_hosted_profile(profile: Any, *, canaries: tuple[str, ...] = ()) -> 
                 and (profile["model"].get("advertised_context_tokens") or {}).get("provenance") in ("PROVIDER_REPORTED", "INDEPENDENTLY_VERIFIED"))
             or profile["authorization"].get("provider_enforced_request_max_usd") is not None
         )
-        if not has_contractual_input and not profile["authorization"].get("allow_operational_estimate_bounds", False):
+        if not has_contractual_input:
             _fail(
                 "authorization",
-                "credit-only HOSTED_API requires a documented contractual input ceiling, "
-                "provider-enforced per-request cap, or explicit allow_operational_estimate_bounds=true",
+                "credit-only HOSTED_API requires a documented contractual input ceiling or "
+                "verified provider-enforced per-request cap (UNKNOWN_MAXIMUM_EXPOSURE fails closed)",
             )
 
     # Credentials declaration (reference only, never secret value)

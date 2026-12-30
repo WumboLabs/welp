@@ -427,8 +427,13 @@ def _derive_enforcement_bound_class(
             return bases[0], "ledger_reservations", bases, True
         return "MIXED_RESERVATION_BOUNDS", "ledger_reservations", bases, False
 
+    strict_credit_hosted = (
+        evidence_kind == "HOSTED_API" and bool(authorization.get("credit_only_required"))
+    )
     use_contractual = authorization.get("use_contractual_reservation")
-    if use_contractual is None:
+    if strict_credit_hosted:
+        use_contractual = True
+    elif use_contractual is None:
         if evidence_kind is not None:
             use_contractual = (evidence_kind == "HOSTED_API")
         else:
@@ -455,7 +460,7 @@ def _derive_enforcement_bound_class(
             )
         if has_doc_cap:
             return "DOCUMENTED_CONTRACTUAL_LIMIT", "profile_contract", ["DOCUMENTED_CONTRACTUAL_LIMIT"], True
-        if authorization.get("allow_operational_estimate_bounds", False):
+        if not strict_credit_hosted and authorization.get("allow_operational_estimate_bounds", False):
             return "CONSERVATIVE_OPERATIONAL_ESTIMATE", "profile_contract", ["CONSERVATIVE_OPERATIONAL_ESTIMATE"], True
         return "UNKNOWN_MAXIMUM_EXPOSURE", "profile_contract", ["UNKNOWN_MAXIMUM_EXPOSURE"], True
 
@@ -708,6 +713,8 @@ class ExpenditureLedger:
         self.ledger_path = self.dir / "ledger.jsonl"
         self.state_path = self.dir / "state.json"
         self.quarantine_path = self.dir / "corrupt-tail-recovery.json"
+        self.auth_snapshot_path = self.dir / "authorization-snapshot.json"
+        self.pricing_snapshot_path = self.dir / "pricing-snapshot.json"
         self.profile = profile
         self.campaign_id = profile["campaign_id"]
         self.pricing = profile["pricing"]
@@ -728,10 +735,12 @@ class ExpenditureLedger:
             self.pool_lock_path = self.pool_dir / "pool.lock"
             self.pool_ledger_path = self.pool_dir / "pool-ledger.jsonl"
             self.pool_quarantine_path = self.pool_dir / "pool-corrupt-tail-recovery.json"
+            self.pool_policy_path = self.pool_dir / "pool-policy.json"
         else:
             self.pool_lock_path = None
             self.pool_ledger_path = None
             self.pool_quarantine_path = None
+            self.pool_policy_path = None
 
     def _with_locks(self, fn):
         """Acquire locks in deterministic order: optional shared pool lock -> campaign lock."""
@@ -946,23 +955,35 @@ class ExpenditureLedger:
             provider_enforced_request_max_usd=self.authorization.get("provider_enforced_request_max_usd"),
             extra_billable_worst_case=extra_billable_worst_case,
         )
-        # Stage A: Strict HOSTED_API credit-only pre-dispatch authorization MUST reserve
-        # the defensible contractual/verified maximum exposure, never a byte heuristic alone!
-        use_contractual = self.authorization.get("use_contractual_reservation")
-        if use_contractual is None:
-            use_contractual = (self.evidence_kind == "HOSTED_API")
-
-        if (
-            self.evidence_kind == "HOSTED_API"
-            and self.authorization["credit_only_required"]
-            and wc["contractual_bound_class"] == "UNKNOWN_MAXIMUM_EXPOSURE"
-            and not self.authorization.get("allow_operational_estimate_bounds", False)
-        ):
-            _fail(
-                "budget.unknown_maximum_exposure",
-                "cannot dispatch under strict credit-only HOSTED_API authorization without "
-                "a documented contractual ceiling, authoritative counter, or explicit operational-bound allowance",
-            )
+        # Stage A/B (ATT111.1): Strict HOSTED_API credit-only pre-dispatch authorization
+        # MUST ALWAYS reserve the defensible contractual/verified maximum exposure.
+        # Conflicting weaker options (use_contractual_reservation=False,
+        # allow_operational_estimate_bounds=True) and UNKNOWN_MAXIMUM_EXPOSURE always fail closed.
+        strict_credit_hosted = (
+            self.evidence_kind == "HOSTED_API" and bool(self.authorization["credit_only_required"])
+        )
+        if strict_credit_hosted:
+            if self.authorization.get("use_contractual_reservation") is False:
+                _fail(
+                    "authorization.use_contractual_reservation",
+                    "credit-only HOSTED_API requires contractual pre-dispatch reservation; cannot be disabled",
+                )
+            if self.authorization.get("allow_operational_estimate_bounds") is True:
+                _fail(
+                    "authorization.allow_operational_estimate_bounds",
+                    "credit-only HOSTED_API forbids heuristic operational-estimate bounds",
+                )
+            if wc["contractual_bound_class"] == "UNKNOWN_MAXIMUM_EXPOSURE":
+                _fail(
+                    "budget.unknown_maximum_exposure",
+                    "cannot dispatch under strict credit-only HOSTED_API authorization without "
+                    "a documented contractual ceiling, authoritative counter, or verified provider cap",
+                )
+            use_contractual = True
+        else:
+            use_contractual = self.authorization.get("use_contractual_reservation")
+            if use_contractual is None:
+                use_contractual = (self.evidence_kind == "HOSTED_API")
 
         op_usd = _d(wc["operational_reserve_usd"], "budget.operational_reserve_usd")
         if use_contractual and wc["contractual_ceiling_usd"] is not None:
@@ -985,6 +1006,20 @@ class ExpenditureLedger:
             )
 
         def _op():
+            # Enforce immutable authorization & pricing binding across the life of this ledger.
+            if self.auth_snapshot_path.is_file():
+                saved_auth = json.loads(self.auth_snapshot_path.read_text(encoding="utf-8"))
+                if policy.digest(saved_auth) != policy.digest(self.authorization):
+                    _fail("budget.authorization_drift", "authorization cannot be modified on an active ledger")
+            else:
+                _atomic_write_json(self.auth_snapshot_path, self.authorization)
+            if self.pricing_snapshot_path.is_file():
+                saved_pricing = json.loads(self.pricing_snapshot_path.read_text(encoding="utf-8"))
+                if policy.digest(saved_pricing) != policy.digest(self.pricing):
+                    _fail("budget.pricing_drift", "pricing schedule cannot be modified on an active ledger")
+            else:
+                _atomic_write_json(self.pricing_snapshot_path, self.pricing)
+
             st = reconstruct_ledger(self.ledger_path, self.authorization, self.pricing)
             if reservation_id in st["reservations"]:
                 _fail("budget.duplicate_reservation", f"reservation_id {reservation_id!r} already exists")
@@ -998,8 +1033,27 @@ class ExpenditureLedger:
                     f"exceeds spendable limit ${st['spendable_limit_usd']} "
                     f"(remaining=${st['remaining_spendable_usd']}, protected_reserve=${self.authorization['protected_reserve_usd']})",
                 )
-            # Shared multi-campaign credit pool check!
+            # Shared multi-campaign credit pool check (enforces consistent protected reserve & allowance)!
             if self.pool_ledger_path is not None:
+                cur_credit = _d(self.authorization["credit_allowance_usd"], "authorization.credit_allowance_usd")
+                cur_reserve = _d(self.authorization["protected_reserve_usd"], "authorization.protected_reserve_usd")
+                if self.pool_policy_path is not None and self.pool_policy_path.is_file():
+                    ppol = json.loads(self.pool_policy_path.read_text(encoding="utf-8"))
+                    saved_credit = _d(ppol["credit_allowance_usd"], "pool_policy.credit_allowance_usd")
+                    saved_reserve = _d(ppol["protected_reserve_usd"], "pool_policy.protected_reserve_usd")
+                    if cur_credit > saved_credit or cur_reserve < saved_reserve:
+                        _fail(
+                            "budget.pool_policy_conflict",
+                            f"campaign credit_allowance_usd=${format_usd(cur_credit)} / "
+                            f"protected_reserve_usd=${format_usd(cur_reserve)} weakens shared pool "
+                            f"limits (credit<=${format_usd(saved_credit)}, reserve>=${format_usd(saved_reserve)})",
+                        )
+                elif self.pool_policy_path is not None:
+                    _atomic_write_json(self.pool_policy_path, {
+                        "credit_allowance_usd": format_usd(cur_credit),
+                        "protected_reserve_usd": format_usd(cur_reserve),
+                        "created_by_campaign_id": self.campaign_id,
+                    })
                 pst = reconstruct_credit_pool(self.pool_ledger_path, self.authorization)
                 pool_rem = _d(pst["pool_remaining_spendable_usd"])
                 if reserve_usd > pool_rem:

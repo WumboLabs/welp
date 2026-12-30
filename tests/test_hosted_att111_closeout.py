@@ -362,6 +362,15 @@ class HostedATT111CloseoutTests(unittest.TestCase):
         self.assertEqual(verdict["reversed_feedback_state"], "NOT_TESTED")
         self.assertEqual(verdict["id_swap_counterfactual_state"], "NOT_TESTED")
 
+        # Fenced JSON helper distinguishes semantic association from strict bare-JSON compliance
+        fenced = '```json\n{"Oslo": "saffron-47", "Rome": "cobalt-93"}\n```'
+        ok_strict, _ = hosted_tools._parse_exact_json_map(fenced, hosted_tools.OPAQUE_PAIR_CODES)
+        ok_sem, parsed_sem, used_fence = hosted_tools._parse_fenced_json_map(fenced, hosted_tools.OPAQUE_PAIR_CODES)
+        self.assertFalse(ok_strict)
+        self.assertTrue(ok_sem)
+        self.assertTrue(used_fence)
+        self.assertEqual(parsed_sem, hosted_tools.OPAQUE_PAIR_CODES)
+
     # --- Stage D3/D4/D5 & Synthetic Isolation + Replay Tamper Check ---
 
     def test_stage_d_end_to_end_reporting_and_tamper_detection(self):

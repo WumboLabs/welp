@@ -509,7 +509,22 @@ before each generation intent. Planning does not guarantee that future tool
 histories will fit. The section remains `NOT_RUN`; website synchronization,
 testing handback and any live execution require separate approval.
 
-## v1.11.0 operational release (Current Operational Stable)
+## v1.11.1 operational release (Current Operational Stable)
+
+Maintenance release hardening strict credit-only `HOSTED_API` financial
+authorization (rejecting `use_contractual_reservation: false`,
+`allow_operational_estimate_bounds: true`, unverified
+`provider_enforced_request_max_usd`, and `UNKNOWN_MAXIMUM_EXPOSURE` fail-closed;
+binding frozen `authorization`/`pricing` immutably across qualification, active
+ledgers, and resume; enforcing shared credit-pool `pool-policy.json` reserve
+protection) and separating semantic tool association from bare-JSON format
+compliance in `run_parallel_tool_diagnostic()`, while preserving all
+methodologies (`model-baseline/6`, `model-baseline-text/2`, `hosted-baseline/1`,
+`tool-use-advanced/2`), ATT86 native qualification, ATT93 formal release
+qualification, and historical replay unchanged. Immediate rollback is `v1.11.0`
+(`974b3ca13451dc62114ae30475fc1eefe05bc792`).
+
+## v1.11.0 operational release (Previous Stable / Rollback)
 
 Introduces independent **WELP Hosted API** evaluation (`hosted-baseline/1`,
 `hosted-practical-context/1`, `hosted-tool-correlation/1`,
@@ -519,10 +534,9 @@ accounting with contractual pre-dispatch reservations, offline manifest and SSE
 replay, and public-safe held export verification, while preserving local
 `model-baseline/6` and `tool-use-advanced/2` defaults, explicit
 `model-baseline-text/2`, ATT86 native tool correlation, and historical local
-cohort qualification/replay unchanged. Immediate rollback is `v1.10.0`
-(`4a776a1fa9d60844a40da78dc31735af617b9dda`).
+cohort qualification/replay unchanged (`974b3ca13451dc62114ae30475fc1eefe05bc792`).
 
-## v1.10.0 operational release (Previous Stable / Rollback)
+## v1.10.0 operational release
 
 Adopts turn-aware `model-baseline/6` and `tool-use-advanced/2` defaults,
 `/5`-aligned explicit `model-baseline-text/2` with non-tool

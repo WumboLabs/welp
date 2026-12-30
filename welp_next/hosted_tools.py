@@ -148,6 +148,26 @@ def _parse_exact_json_map(content: Any, expected: dict[str, str]) -> tuple[bool,
     return (isinstance(parsed, dict) and parsed == expected), parsed
 
 
+def _parse_fenced_json_map(content: Any, expected: dict[str, str]) -> tuple[bool, Any, bool]:
+    """Diagnostic-only check separating semantic mapping from strict bare-JSON format.
+
+    Returns ``(semantic_match, parsed, used_markdown_fence)``. Never used to pass
+    strict bare-JSON qualification; preserves separate format-violation reporting.
+    """
+    if not isinstance(content, str) or not content.strip():
+        return False, None, False
+    text = content.strip()
+    m = re.match(r"^```(?:json)?\s*\n(.*?)\n```\s*$", text, re.S | re.I)
+    if not m:
+        ok, parsed = _parse_exact_json_map(text, expected)
+        return ok, parsed, False
+    try:
+        parsed = json.loads(m.group(1).strip())
+    except json.JSONDecodeError:
+        return False, None, True
+    return (isinstance(parsed, dict) and parsed == expected), parsed, True
+
+
 def evaluate_tool_correlation_evidence(record: dict) -> dict:
     """Pure offline evaluator for hosted-tool-correlation/1 qualification receipts.
 
@@ -519,12 +539,15 @@ def run_parallel_tool_diagnostic(
                 if ex_rev.get("ok") and ex_rev.get("envelope"):
                     cm = ex_rev["envelope"]["choices"][0]["message"]
                     ok_j, parsed = _parse_exact_json_map(cm.get("content"), OPAQUE_PAIR_CODES)
+                    sem_ok, sem_parsed, fenced = _parse_fenced_json_map(cm.get("content"), OPAQUE_PAIR_CODES)
                     rev_rec["continuation_exact"] = ok_j
+                    rev_rec["semantic_association_exact"] = sem_ok
+                    rev_rec["used_markdown_fence"] = fenced
                     rev_rec["response_has_tool_calls"] = bool(cm.get("tool_calls"))
-                    rev_rec["parsed_answer"] = parsed
+                    rev_rec["parsed_answer"] = parsed if ok_j else sem_parsed
                 case_out["reversed_feedback"] = rev_rec
 
-                if rev_rec["continuation_exact"]:
+                if rev_rec.get("continuation_exact") or rev_rec.get("semantic_association_exact"):
                     swapped = {
                         first_city: OPAQUE_PAIR_CODES[second_city],
                         second_city: OPAQUE_PAIR_CODES[first_city],
@@ -555,9 +578,12 @@ def run_parallel_tool_diagnostic(
                     if ex_cf.get("ok") and ex_cf.get("envelope"):
                         cm = ex_cf["envelope"]["choices"][0]["message"]
                         ok_j, parsed = _parse_exact_json_map(cm.get("content"), swapped)
+                        sem_ok, sem_parsed, fenced = _parse_fenced_json_map(cm.get("content"), swapped)
                         cf_rec["continuation_exact"] = ok_j
+                        cf_rec["semantic_association_exact"] = sem_ok
+                        cf_rec["used_markdown_fence"] = fenced
                         cf_rec["response_has_tool_calls"] = bool(cm.get("tool_calls"))
-                        cf_rec["parsed_answer"] = parsed
+                        cf_rec["parsed_answer"] = parsed if ok_j else sem_parsed
                     case_out["id_swap_counterfactual"] = cf_rec
         results[case_name] = case_out
 

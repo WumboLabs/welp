@@ -290,6 +290,13 @@ def run_hosted(
     qual = store.read_json(qpath)
     if not qual_check["baseline_admissible"]:
         _fail("hosted.admission", "provider technical qualification is not baseline_admissible")
+    qprof_path = qdir / "profile.json"
+    if qprof_path.is_file():
+        qprof = store.read_json(qprof_path)
+        if policy.digest(qprof.get("authorization")) != policy.digest(profile["authorization"]):
+            _fail("hosted.authorization_drift", "profile authorization differs from qualification profile")
+        if policy.digest(qprof.get("pricing")) != policy.digest(profile["pricing"]):
+            _fail("hosted.pricing_drift", "profile pricing differs from qualification profile")
 
     sdir = _section_dir(croot)
     if (sdir / "manifest.json").exists():

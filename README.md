@@ -2,12 +2,12 @@
 
 Development, test preparation, and documentation were AI-assisted. Published evaluation claims are tied to retained evidence and documented review. Paths containing `$HOME` are relative to the operator's home directory.
 
-**Current Public Source Release & Operational Stable:** [`v1.11.0`](https://github.com/WumboLabs/welp/releases/tag/v1.11.0) (`worktrees/stable`; immediate rollback: [`v1.10.0`](https://github.com/WumboLabs/welp/releases/tag/v1.10.0) at `4a776a1fa9d60844a40da78dc31735af617b9dda`).
+**Current Public Source Release & Operational Stable:** [`v1.11.1`](https://github.com/WumboLabs/welp/releases/tag/v1.11.1) (`worktrees/stable`; immediate rollback: [`v1.11.0`](https://github.com/WumboLabs/welp/releases/tag/v1.11.0) at `974b3ca13451dc62114ae30475fc1eefe05bc792`).
 **Canonical workspace:** `$HOME/Projects/ai/welp` (`worktrees/development` for engineering development).
 
 - **Normative scientific specification:** [`SPEC.md`](SPEC.md)
 - **Operating authorization & safety:** [`AGENTS.md`](AGENTS.md)
-- **Historical release records (`v1.0.0`–`v1.10.0`):** [`docs/release-history.md`](docs/release-history.md)
+- **Historical release records (`v1.0.0`–`v1.11.0`):** [`docs/release-history.md`](docs/release-history.md)
 - **Release validation, publication & hosted API guides:** [`docs/release-validation.md`](docs/release-validation.md), [`docs/publication.md`](docs/publication.md), [`docs/core-provenance.md`](docs/core-provenance.md), [`docs/hosted-api.md`](docs/hosted-api.md)
 
 ## Practical Operator Guide
@@ -383,7 +383,7 @@ robustness study remain private.
 
 Source selection lives in the canonical workspace `$HOME/Projects/ai/welp`:
 the repository metadata is `$HOME/Projects/ai/welp/.git`, with linked
-worktrees `worktrees/stable` (pinned Operational Stable `v1.11.0`,
+worktrees `worktrees/stable` (pinned Operational Stable `v1.11.1`,
 detached and locked) and
 `worktrees/development` (the local Development branch). The workspace root holds
 the living README/SPEC/docs (linked to the Development worktree), `launch/`, profiles and `tmp/` evidence,

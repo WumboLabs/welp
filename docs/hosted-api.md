@@ -1,6 +1,6 @@
 # WELP Hosted API Evaluation (`hosted-baseline/1`)
 
-> **Status: Operational Stable (`WELP v1.11.0`).** `WELP v1.11.0` releases **WELP Hosted API** (`hosted-baseline/1`) as an explicitly selectable, independent evaluation family alongside Ordinary Model/Core (`model-baseline/6`, default) and Text Core (`model-baseline-text/2`). Hosted Advanced section execution runners and Hosted Agentic remain future scope beyond `hosted-baseline/1`.
+> **Status: Operational Stable (`WELP v1.11.1`).** `WELP v1.11.0` introduced **WELP Hosted API** (`hosted-baseline/1`) as an explicitly selectable, independent evaluation family alongside Ordinary Model/Core (`model-baseline/6`, default) and Text Core (`model-baseline-text/2`), and `WELP v1.11.1` hardens strict credit-only contractual financial enforcement and immutable authorization/shared-pool binding. Hosted Advanced section execution runners and Hosted Agentic remain future scope beyond `hosted-baseline/1`.
 
 ## 1. Scientific Subject and Methodology Boundaries
 
@@ -42,10 +42,10 @@ WELP explicitly distinguishes **eight bound and usage classes** and never repres
 - `OBSERVED_USAGE` / `PROVIDER_REPORTED_USAGE`: post-response metered usage.
 - `PLANNING_ESTIMATE`: approximate planning expectation.
 - `CONSERVATIVE_OPERATIONAL_ESTIMATE`: `UTF-8 request bytes + 256` operational pacing reserve + full requested completion/reasoning caps (`guaranteed_upper_bound: false`, because opaque providers may inject hidden system prompts, chat templates, tool schema expansion, or custom tokenization).
-- `DOCUMENTED_CONTRACTUAL_LIMIT`: ceiling derived from a provider-documented combined context window (`pricing.documented_combined_context_tokens`, solved at the exact global worst-case `(input, output)` allocation) or separate maximum input window (`pricing.documented_max_input_tokens`) + completion/reasoning caps and fee floors. On strict `HOSTED_API` runs (`authorization.use_contractual_reservation: true`, default), `ExpenditureLedger.reserve()` enforces this contractual ceiling pre-dispatch against both `per_request_max_usd` and remaining spendable balance, then releases the unused reserve delta upon verified `settle()` for sequential reuse.
+- `DOCUMENTED_CONTRACTUAL_LIMIT`: ceiling derived from a provider-documented combined context window (`pricing.documented_combined_context_tokens`, solved at the exact global worst-case `(input, output)` allocation) or separate maximum input window (`pricing.documented_max_input_tokens`) + completion/reasoning caps and fee floors. On strict credit-only `HOSTED_API` profiles (`credit_only_required: true`), contractual pre-dispatch reservation is **mandatory** (`use_contractual_reservation: false` and `allow_operational_estimate_bounds: true` are rejected fail-closed across profile validation, planning, qualification, execution, and `ExpenditureLedger.reserve()`); unused reserve is released upon verified `settle()` for sequential reuse.
 - `INDEPENDENTLY_VERIFIED_BOUND`: authoritative provider token-counting endpoint bound.
-- `PROVIDER_ENFORCED_LIMIT`: verified provider-side prepaid hard cap or per-request spend ceiling.
-- `UNKNOWN_MAXIMUM_EXPOSURE`: no contractual ceiling or counting endpoint exists; strict credit-only `HOSTED_API` profiles fail closed unless an explicit bound or operator-documented risk acceptance is declared.
+- `PROVIDER_ENFORCED_LIMIT`: verified provider-side prepaid hard cap or verified per-request spend ceiling (`provider_enforced_request_max_usd` requires `provider_prepaid_enforcement.verified: true` on `HOSTED_API`).
+- `UNKNOWN_MAXIMUM_EXPOSURE`: no contractual ceiling, counting endpoint, or verified provider cap exists; strict credit-only `HOSTED_API` profiles **always fail closed** with no heuristic override. Frozen `authorization` and `pricing` snapshots are enforced immutably across qualification, active ledger reservations, and resume.
 
 **Four independent expenditure protections (never conflated):**
 1. **Account credit protection (`provider_prepaid_enforcement` + `minimum_starting_credit_usd`):** prevents overdraft/debt beyond prepaid balance and enforces the verified starting credit floor; does **not** independently enforce a smaller `campaign_max_usd` or `per_request_max_usd`.

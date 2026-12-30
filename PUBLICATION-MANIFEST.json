@@ -1,6 +1,6 @@
 {
   "schema": "welp-public-source-manifest/1",
-  "release": "WELP v1.11.0",
+  "release": "WELP v1.11.1",
   "legacy_reference_commit": "228dfe6cd0785470d7e4f778f0e3f08ca413bbc7",
   "license": "Apache-2.0",
   "files": [
@@ -32,13 +32,13 @@
       "path": "README.md",
       "bytes": 98005,
       "mode": 420,
-      "sha256": "5efc8aae25616400d30e4c19debb488539b105706fddf01f5f5ad8f23ee020d1"
+      "sha256": "46c3f02472120ceb98a8f3464cab956c5299228b7d14089c88dd82a137734d82"
     },
     {
       "path": "SPEC.md",
-      "bytes": 223067,
+      "bytes": 223562,
       "mode": 420,
-      "sha256": "1be55007e813833bf24d8dcf72af5164e105a4545a3d7c7e15506191193b09e2"
+      "sha256": "6f70e1157d81ee0c357e597fbcc5069eb17d69ea714ee9392467da20e574b493"
     },
     {
       "path": "docs/core-provenance.md",
@@ -48,9 +48,9 @@
     },
     {
       "path": "docs/hosted-api.md",
-      "bytes": 18296,
+      "bytes": 18754,
       "mode": 420,
-      "sha256": "96832ae90a28b6cbdf98f4ab0f277b2fa4e27e2bb62112b91230381c372f3089"
+      "sha256": "f3ad7be60777234475f7ac9e3ed54646898703e9173ab7a9f889e04a96ef30eb"
     },
     {
       "path": "docs/publication.md",
@@ -60,15 +60,15 @@
     },
     {
       "path": "docs/release-history.md",
-      "bytes": 5735,
+      "bytes": 6575,
       "mode": 420,
-      "sha256": "585870968fb70e7892bf0ee746593916efceb41ee673ec5e2401d894b9c69c97"
+      "sha256": "fe717f50dca768bc4e643d9490fceee3bc064bec961f18e49799e85ddbb55157"
     },
     {
       "path": "docs/release-validation.md",
-      "bytes": 35547,
+      "bytes": 36398,
       "mode": 420,
-      "sha256": "43be87b40abd5a7c395232e65862f640e4c89ef5c5ff4c38ce847cf2c280a728"
+      "sha256": "1043bf1b900e2582043bc6b74982cec12a6ca5b3bc587a4fd91e9af171110acf"
     },
     {
       "path": "fixtures/agentic/calibration/manifest.json",
@@ -924,9 +924,9 @@
     },
     {
       "path": "tests/test_hosted_att111_closeout.py",
-      "bytes": 23637,
+      "bytes": 24200,
       "mode": 420,
-      "sha256": "f456b4a56941a5bdd30163fc1f319080ac2c5d5b3eda63800e5d6085841a6f3a"
+      "sha256": "a4706e710652a5ab41f292318b889545d53e040d01d6943adf5ff0d325bd8bd8"
     },
     {
       "path": "tests/test_hosted_budget.py",
@@ -945,6 +945,12 @@
       "bytes": 14092,
       "mode": 420,
       "sha256": "a29bf2d075cec88d05b89bd60f4722f4ca11d2c263dbb355bef033e4985443c6"
+    },
+    {
+      "path": "tests/test_hosted_financial_enforcement.py",
+      "bytes": 24501,
+      "mode": 420,
+      "sha256": "daa1f4708df5d222957d8fbd08419dbdca4087234bfbb2fe6ae2bba612c15e23"
     },
     {
       "path": "tests/test_hosted_integrity_and_recovery.py",
@@ -1242,9 +1248,9 @@
     },
     {
       "path": "welp_next/hosted_budget.py",
-      "bytes": 73064,
+      "bytes": 76813,
       "mode": 420,
-      "sha256": "ff04546d4e38fe933b7926e25614036138afe308b50a8178ef5ff42c9a20afdf"
+      "sha256": "5442b295f740de04c27468bbe8b8739a425540130cbb53da86f1fbb0385ee91b"
     },
     {
       "path": "welp_next/hosted_context.py",
@@ -1254,9 +1260,9 @@
     },
     {
       "path": "welp_next/hosted_policy.py",
-      "bytes": 46088,
+      "bytes": 46951,
       "mode": 420,
-      "sha256": "0ee8c3be072e11c646a4570870a14885eba864b9264e8e4b2ea2473c37deb34a"
+      "sha256": "862aa02b6a45d456c13a07f3054c407d6f2d423655a368e9504210b82d4f4468"
     },
     {
       "path": "welp_next/hosted_qualify.py",
@@ -1266,15 +1272,15 @@
     },
     {
       "path": "welp_next/hosted_runner.py",
-      "bytes": 88202,
+      "bytes": 88700,
       "mode": 420,
-      "sha256": "bbea0e8fceff35008fd7962096cc02a9f6acb34e46e0a2a8f9ffdb4a8db8e105"
+      "sha256": "14dc44c75696516b1e7245f2fca42b91fbc4c8a35731ca856048586581c7435b"
     },
     {
       "path": "welp_next/hosted_tools.py",
-      "bytes": 28460,
+      "bytes": 29886,
       "mode": 420,
-      "sha256": "f901322bb60b6f149149f7b3112b8d89b60b1cca863eab38fe588674d6ebdb76"
+      "sha256": "9b7adbeb2988f5672a9756d93b921258711081506b09f14b66a13c85e064421b"
     },
     {
       "path": "welp_next/hosted_transport.py",

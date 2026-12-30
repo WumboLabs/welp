@@ -2,13 +2,13 @@
 
 **Authority:** This document is the single normative design and scientific
 specification for WELP. Practical operator usage lives in [`README.md`](README.md);
-historical release records (`v1.0.0`–`v1.10.0`) live in
+historical release records (`v1.0.0`–`v1.11.0`) live in
 [`docs/release-history.md`](docs/release-history.md); operating authorization and
 safety live in [`AGENTS.md`](AGENTS.md).
 
 **Workspace & defaults:** Canonical Git metadata lives at
 `$HOME/Projects/ai/welp/.git` with linked worktrees `worktrees/stable`
-(pinned Operational Stable `v1.11.0`; previous Stable rollback `v1.10.0` at `4a776a1fa9d60844a40da78dc31735af617b9dda`)
+(pinned Operational Stable `v1.11.1`; previous Stable rollback `v1.11.0` at `974b3ca13451dc62114ae30475fc1eefe05bc792`)
 and `worktrees/development`. Campaign storage defaults to sibling `local-llm/`
 (selectable via `WELP_WORKSPACE_ROOT`). Ordinary Core campaigns default to
 `model-baseline/6` and Advanced Tool Use defaults to `tool-use-advanced/2`
@@ -16,7 +16,7 @@ and `worktrees/development`. Campaign storage defaults to sibling `local-llm/`
 `model-baseline-text/2`, and historical `model-baseline-text/1` pins and replay
 remain explicitly selectable and unchanged. **WELP Hosted API**
 (`hosted-baseline/1`, `hosted-practical-context/1`,
-`hosted-tool-correlation/1`, adopted in `v1.11.0`; see
+`hosted-tool-correlation/1`, adopted in `v1.11.0` and hardened in `v1.11.1`; see
 [`docs/hosted-api.md`](docs/hosted-api.md) and §11.6) is an explicitly
 selectable independent evaluation family for remotely hosted commercial and
 open-weight inference APIs (no automatic fallback from local admission).
@@ -3201,7 +3201,13 @@ family alongside Ordinary Model/Core (`model-baseline/6`) and Text Core
   provider-confirmed billing (`$0` means unconfirmed, not zero spend), derived
   remaining credit lower bounds, and contractual pre-dispatch reservations
   (`DOCUMENTED_CONTRACTUAL_LIMIT` / `PROVIDER_ENFORCED_LIMIT`) from operational
-  byte-count heuristics.
+  byte-count heuristics. As hardened in `v1.11.1`, strict credit-only `HOSTED_API`
+  profiles reject `use_contractual_reservation: false`,
+  `allow_operational_estimate_bounds: true`, unverified
+  `provider_enforced_request_max_usd`, and `UNKNOWN_MAXIMUM_EXPOSURE` fail-closed
+  across validation, planning, qualification, active ledger reservations, shared
+  credit pools, and resume, and bind frozen `authorization` and `pricing`
+  immutably across qualification, active ledgers, and resume.
 - **Capability qualification & evidence replay:** `welp_next/hosted_qualify.py`
   supports matched technical reasoning-control contrast (`INCONCLUSIVE` when
   controls do not distinguish arms) and `welp_next/hosted_tools.py` supports
