@@ -187,6 +187,97 @@ def observed_inventory(source_root=None, fixtures_root=None):
     return observed
 
 
+def _canonical_inventory_tree(root):
+    """Walk ``root`` for portable implementation identity (ATT116 Stage A4).
+
+    Excludes transient Python bytecode caches (``__pycache__`` directories and
+    ``.pyc``/``.pyo`` files) from BOTH source and fixtures without inserting
+    volatile directory markers, and normalizes regular-file permissions to the
+    meaningful executable bit (``executable: bool(mode & 0o111)``) so a clean
+    Git checkout, an imported Development checkout, an extracted public archive,
+    and a read-only ``0444``/``0555`` execution copy yield identical digests
+    while still detecting any real content, symlink, or executable-bit change.
+    """
+    entries = {}
+    complete = True
+    root_error = None
+    stack = [(Path(root), '')]
+    while stack:
+        current, prefix = stack.pop()
+        try:
+            with os.scandir(current) as listing:
+                children = sorted(listing, key=lambda e: e.name)
+        except OSError as exc:
+            complete = False
+            if prefix:
+                entries[prefix] = {'type': 'unreadable_directory', 'error': str(exc)}
+            else:
+                root_error = str(exc)
+            continue
+        for entry in children:
+            if len(entries) >= INVENTORY_MAX_FILES:
+                entries['__inventory_truncated__'] = True
+                return entries, False, root_error
+            rel = prefix + entry.name
+            try:
+                if entry.is_symlink():
+                    entries[rel] = {'type': 'symlink', 'target': os.readlink(entry.path)}
+                elif entry.is_dir(follow_symlinks=False):
+                    if entry.name == '__pycache__':
+                        continue
+                    stack.append((Path(entry.path), rel + '/'))
+                elif entry.is_file(follow_symlinks=False):
+                    if entry.name.endswith(('.pyc', '.pyo')):
+                        continue
+                    st = entry.stat(follow_symlinks=False)
+                    sha, error = _inventory_file_sha(entry.path)
+                    record = {
+                        'bytes': st.st_size,
+                        'sha256': sha,
+                        'executable': bool(st.st_mode & 0o111),
+                    }
+                    if error is not None:
+                        record['error'] = error
+                        complete = False
+                    entries[rel] = record
+                else:
+                    entries[rel] = {
+                        'type': 'special',
+                        'executable': bool(entry.stat(follow_symlinks=False).st_mode & 0o111),
+                    }
+            except OSError as exc:
+                entries[rel] = {'type': 'entry_error', 'error': str(exc)}
+                complete = False
+    return entries, complete, root_error
+
+
+def canonical_implementation_inventory(source_root=None, fixtures_root=None):
+    """Portable, bytecode-cache- and write-bit-invariant implementation identity (ATT116 Stage A4).
+
+    Preserves ``observed_inventory()`` unchanged for historical local replay and
+    recorded ``excluded_bytecode_cache`` audit contracts while giving prospective
+    releases and Hosted attribution a stable identity across clean checkouts,
+    imported Development checkouts, extracted archives, and read-only copies.
+    """
+    source_root = Path(source_root or SOURCE_ROOT)
+    fixtures_root = Path(fixtures_root or FIXTURES_ROOT)
+    out = {
+        'basis': 'canonical_bytecode_excluded/1',
+        'source_root': str(source_root),
+        'fixtures_root': str(fixtures_root),
+    }
+    for name, root in (('source', source_root), ('fixtures', fixtures_root)):
+        entries, complete, root_error = _canonical_inventory_tree(root)
+        out[name] = {
+            'complete': complete,
+            'entries': entries,
+            'snapshot_sha256': policy.digest(entries),
+        }
+        if root_error is not None:
+            out[name]['error'] = root_error
+    return out
+
+
 def execution_provenance(profile):
     """Capture builder for a NEW dispatch.
 

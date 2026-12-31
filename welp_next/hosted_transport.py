@@ -570,6 +570,11 @@ class HostedTransport:
         self.chat_path = profile["provider"]["chat_completions_path"]
         self.pricing = profile["pricing"]
         self.credentials = credential_provider or CredentialProvider()
+        if self.evidence_kind == "HOSTED_API" and inprocess_handler is not None:
+            _fail(
+                "transport.evidence_kind",
+                "inprocess_handler is forbidden for HOSTED_API; synthetic in-process transport is restricted to SYNTHETIC_HOSTED_TEST",
+            )
         self.inprocess_handler = inprocess_handler
         self.user_agent = user_agent
         self._opener = urllib.request.build_opener(
@@ -629,19 +634,35 @@ class HostedTransport:
 
         try:
             if self.origin.startswith("inprocess://"):
+                if self.evidence_kind == "HOSTED_API":
+                    _fail("transport.evidence_kind", "inprocess:// origin is forbidden for HOSTED_API")
                 if self.inprocess_handler is None:
                     _fail("transport.inprocess", "inprocess_handler required for inprocess:// origin")
                 resp_info = self.inprocess_handler(url, req_headers, body_bytes, float(timeout_seconds))
-                return self._consume_inprocess(resp_info, secret=secret, stream=stream,
-                                               started_utc=started_utc, t0=t0,
-                                               request_sha256=req_sha)
-            return self._consume_http(url, req_headers, body_bytes, timeout_seconds=float(timeout_seconds),
-                                      secret=secret, stream=stream, started_utc=started_utc, t0=t0)
+                rec = self._consume_inprocess(resp_info, secret=secret, stream=stream,
+                                              started_utc=started_utc, t0=t0,
+                                              request_sha256=req_sha)
+                rec["transport_mode"] = "inprocess"
+                rec["synthetic_transport"] = True
+                return rec
+            rec = self._consume_http(url, req_headers, body_bytes, timeout_seconds=float(timeout_seconds),
+                                     secret=secret, stream=stream, started_utc=started_utc, t0=t0)
+            is_https = self.origin.startswith("https://")
+            rec.setdefault("transport_mode", "https_network" if is_https else "http_loopback")
+            rec.setdefault("synthetic_transport", not is_https)
+            return rec
         except Exception as exc:
             elapsed = round(time.monotonic() - t0, 6)
-            return self._classify_exception(exc, secret=secret, started_utc=started_utc,
-                                            elapsed=elapsed,
-                                            request_sha256=req_sha)
+            rec = self._classify_exception(exc, secret=secret, started_utc=started_utc,
+                                           elapsed=elapsed,
+                                           request_sha256=req_sha)
+            is_https = self.origin.startswith("https://")
+            rec.setdefault(
+                "transport_mode",
+                "inprocess" if self.origin.startswith("inprocess://") else ("https_network" if is_https else "http_loopback"),
+            )
+            rec.setdefault("synthetic_transport", not is_https)
+            return rec
 
     def _consume_inprocess(
         self,

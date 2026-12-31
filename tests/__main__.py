@@ -44,9 +44,15 @@ INTEGRATION_MODULES = frozenset({
     "test_harness_correction",
     "test_helicopterbench",
     "test_helicopterbench_v3",
+    "test_hosted_advanced_coding",
     "test_hosted_att111_closeout",
+    "test_hosted_att113_1_integrity",
+    "test_hosted_att114_reasoning_long_context",
+    "test_hosted_att115_preflight_integrity",
+    "test_hosted_att116_release_integrity",
     "test_hosted_campaign_e2e",
     "test_hosted_integrity_and_recovery",
+    "test_hosted_publication",
     "test_interrupt_resume",
     "test_lean_admission",
     "test_llamacpp_meter_bridge",
@@ -95,6 +101,7 @@ def _run_module(module: str, verbose: bool) -> dict:
     if existing:
         parts.append(existing)
     env["PYTHONPATH"] = os.pathsep.join(parts)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     argv = [sys.executable, "-B", "-m", "unittest", module]
     if verbose:
         argv.append("-v")

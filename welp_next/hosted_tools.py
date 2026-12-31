@@ -439,6 +439,100 @@ def run_hosted_tool_correlation(
     return {**raw_record, "verdict": verdict}
 
 
+def classify_parallel_tool_diagnostic_stages(case_out: dict[str, Any]) -> dict[str, Any]:
+    """Classify the 9 distinct diagnostic stages for a parallel tool case without overclaiming causation (Stage I).
+
+    Separates:
+    1. single_call_generation
+    2. paired_same_function_generation
+    3. feedback_submission
+    4. observable_feedback_consumption
+    5. semantic_association
+    6. id_only_discrimination
+    7. continuation_correctness
+    8. formatting_compliance
+    9. provider_causation
+    """
+    emitted = int(case_out.get("emitted_call_count") or 0)
+    pair_valid = bool(case_out.get("pair_valid"))
+    rev = case_out.get("reversed_feedback") or {}
+    cf = case_out.get("id_swap_counterfactual") or {}
+
+    single_stage = "OBSERVED" if emitted >= 1 else "FAILED"
+    paired_stage = "OBSERVED" if pair_valid else ("RESTRICTED_BY_NEGATIVE_CONTROL" if not (case_out.get("controls") or {}).get("parallel_tool_calls", True) and emitted <= 1 else "FAILED")
+    fb_sub = "SUBMITTED" if rev.get("attempted") else "NOT_ATTEMPTED"
+
+    if not rev.get("attempted"):
+        fb_cons = "NOT_ATTEMPTED"
+        sem_assoc = "NOT_ATTEMPTED"
+        cont_corr = "NOT_ATTEMPTED"
+        fmt_comp = "NOT_ATTEMPTED"
+    else:
+        has_tools = bool(rev.get("response_has_tool_calls"))
+        cont_exact = bool(rev.get("continuation_exact"))
+        sem_exact = bool(rev.get("semantic_association_exact"))
+        fenced = bool(rev.get("used_markdown_fence"))
+        parsed = rev.get("parsed_answer")
+
+        if cont_exact or sem_exact or (parsed is not None and not has_tools):
+            fb_cons = "CONSUMED_FINAL_ANSWER"
+        elif has_tools:
+            # Duplicate/re-emitted tool calls with no final answer: proves failure to produce
+            # required continuation, NOT whether provider stripped feedback or model ignored IDs.
+            fb_cons = "NO_FINAL_ANSWER_DUPLICATE_TOOL_CALLS"
+        else:
+            fb_cons = "NO_FINAL_ANSWER_OTHER"
+
+        if cont_exact or sem_exact:
+            sem_assoc = "EXACT"
+        elif fb_cons == "CONSUMED_FINAL_ANSWER" and parsed is not None:
+            sem_assoc = "MISMATCH"
+        else:
+            sem_assoc = "UNESTABLISHED"
+
+        cont_corr = "EXACT" if cont_exact else "FAILED"
+        if cont_exact:
+            fmt_comp = "EXACT_BARE_JSON"
+        elif sem_exact and fenced:
+            fmt_comp = "MARKDOWN_FENCED_JSON"
+        else:
+            fmt_comp = "NON_JSON_OR_MISSING"
+
+    if not cf.get("attempted"):
+        id_disc = "NOT_TESTED"
+    elif cf.get("continuation_exact") or cf.get("semantic_association_exact"):
+        id_disc = "ESTABLISHED"
+    elif cf.get("response_has_tool_calls") or cf.get("parsed_answer") is None:
+        id_disc = "UNESTABLISHED"
+    else:
+        id_disc = "FAILED"
+
+    if pair_valid and cont_corr == "EXACT" and id_disc == "ESTABLISHED" and cf.get("continuation_exact"):
+        overall_case = "QUALIFIED"
+    elif not pair_valid:
+        overall_case = "INCONCLUSIVE"
+    else:
+        overall_case = "UNSUPPORTED"
+
+    return {
+        "single_call_generation": single_stage,
+        "paired_same_function_generation": paired_stage,
+        "feedback_submission": fb_sub,
+        "observable_feedback_consumption": fb_cons,
+        "semantic_association": sem_assoc,
+        "id_only_discrimination": id_disc,
+        "continuation_correctness": cont_corr,
+        "formatting_compliance": fmt_comp,
+        "provider_causation": "UNKNOWN_OPAQUE_HOSTED_BACKEND",
+        "causation_guardrail": (
+            "A duplicate-call or missing-answer response demonstrates failure to provide the "
+            "required continuation; it does not independently establish provider feedback stripping, "
+            "identifier removal, or intrinsic model inability to distinguish IDs."
+        ),
+        "case_disposition": overall_case,
+    }
+
+
 def run_parallel_tool_diagnostic(
     profile: dict,
     dispatch_fn,
@@ -585,6 +679,7 @@ def run_parallel_tool_diagnostic(
                         cf_rec["response_has_tool_calls"] = bool(cm.get("tool_calls"))
                         cf_rec["parsed_answer"] = parsed if ok_j else sem_parsed
                     case_out["id_swap_counterfactual"] = cf_rec
+        case_out["diagnostic_stages"] = classify_parallel_tool_diagnostic_stages(case_out)
         results[case_name] = case_out
 
     qualified_cases = [
@@ -594,15 +689,31 @@ def run_parallel_tool_diagnostic(
         and r["reversed_feedback"].get("continuation_exact")
         and r["id_swap_counterfactual"].get("continuation_exact")
     ]
+    any_pair_failed_feedback = any(
+        r["controls"]["parallel_tool_calls"]
+        and r["pair_valid"]
+        and r["reversed_feedback"].get("attempted")
+        and not r["reversed_feedback"].get("continuation_exact")
+        for r in results.values()
+    )
+    overall_association_state = (
+        "QUALIFIED" if qualified_cases else
+        "UNSUPPORTED" if any_pair_failed_feedback else
+        "INCONCLUSIVE"
+    )
     return {
         "contract": CONTRACT_VERSION,
         "evidence_basis": "HOSTED_BEHAVIORAL_ONLY",
         "native_render_verified": False,
+        "overall_tool_result_association": overall_association_state,
+        "hosted_advanced_tool_use_eligibility": (
+            "ELIGIBLE_SUBJECT_TO_BASELINE_PROXIES" if qualified_cases else "NOT_ELIGIBLE"
+        ),
         "cases": results,
         "qualified_cases": qualified_cases,
         "provider_causation_note": (
-            "Observed call counts and model reasoning text do not independently "
-            "establish hidden provider prompts or grammar restrictions."
+            "Observed call counts, duplicate tool calls, and model reasoning text do not independently "
+            "establish hidden provider prompts, feedback stripping, identifier removal, or grammar restrictions."
         ),
     }
 

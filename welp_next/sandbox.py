@@ -69,8 +69,25 @@ import tempfile
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-SCRATCH_ROOT = Path(os.environ.get("WELP_SCRATCH_ROOT", PROJECT_ROOT / "tmp"))
-WORKSPACE_ROOT = SCRATCH_ROOT / "m2-model-baseline" / "sandbox"
+_DEFAULT_SCRATCH_ROOT = Path(os.environ.get("WELP_SCRATCH_ROOT", PROJECT_ROOT / "tmp"))
+SCRATCH_ROOT = _DEFAULT_SCRATCH_ROOT
+_DEFAULT_WORKSPACE_ROOT = _DEFAULT_SCRATCH_ROOT / "m2-model-baseline" / "sandbox"
+WORKSPACE_ROOT = _DEFAULT_WORKSPACE_ROOT
+
+
+def scratch_root() -> Path:
+    """Resolve effective scratch root dynamically from WELP_SCRATCH_ROOT."""
+    raw = os.environ.get("WELP_SCRATCH_ROOT")
+    if raw is not None and raw.strip():
+        return Path(raw)
+    return PROJECT_ROOT / "tmp"
+
+
+def workspace_root() -> Path:
+    """Resolve effective sandbox workspace root, honoring explicit monkeypatches."""
+    if WORKSPACE_ROOT != _DEFAULT_WORKSPACE_ROOT:
+        return Path(WORKSPACE_ROOT)
+    return scratch_root() / "m2-model-baseline" / "sandbox"
 
 # Fail-closed bound: any larger requested timeout is a caller defect, not a
 # clamp target. The task budget owner passes its own value.
@@ -570,6 +587,107 @@ def bwrap_usable() -> tuple[bool, str | None]:
     return True, None
 
 
+def _path_is_within(candidate: Path, root: Path) -> bool:
+    try:
+        candidate.resolve(strict=False).relative_to(root.resolve(strict=False))
+        return True
+    except ValueError:
+        return False
+
+
+def coding_sandbox_readiness(
+    *,
+    protected_roots: tuple[Path, ...] = (),
+) -> tuple[bool, str | None, dict]:
+    """Pre-dispatch readiness probe for isolated coding oracle execution (ATT116 Stage A2).
+
+    Verifies BOTH bwrap usability AND actual workspace creation/write/cleanup
+    in the resolved scratch directory (never relying solely on permission bits
+    or os.access, and never modifying protected source or campaign evidence).
+    """
+    ws = workspace_root()
+    details = {
+        "bwrap_path": shutil.which("bwrap"),
+        "scratch_root": str(scratch_root()),
+        "workspace_root": str(ws),
+        "env_welp_scratch_root": os.environ.get("WELP_SCRATCH_ROOT"),
+        "probe_created_and_removed": False,
+    }
+    ok, reason = bwrap_usable()
+    if not ok:
+        return (
+            False,
+            f"isolated coding sandbox unavailable ({reason}); install/enable bubblewrap (bwrap)",
+            details,
+        )
+
+    # Reject symlinks or regular files occupying the configured scratch/workspace path.
+    for p in (scratch_root(), ws):
+        try:
+            st = os.lstat(p)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            return (
+                False,
+                f"coding sandbox scratch path {p} is unreadable ({exc}); "
+                "set WELP_SCRATCH_ROOT=/path/to/writable/scratch",
+                details,
+            )
+        if not os.path.isdir(p) or os.path.islink(p):
+            return (
+                False,
+                f"coding sandbox scratch path {p} must be a real writable directory, not a file or symlink; "
+                "set WELP_SCRATCH_ROOT=/path/to/writable/scratch",
+                details,
+            )
+
+    # Never allow scratch workspace inside protected scientific evidence roots.
+    for prot in protected_roots:
+        if prot is not None and _path_is_within(ws, Path(prot)):
+            return (
+                False,
+                f"coding sandbox workspace {ws} falls inside protected evidence root {prot}; "
+                "set WELP_SCRATCH_ROOT=/path/to/writable/scratch outside protected evidence",
+                details,
+            )
+
+    # Actually prove directory + O_CREAT|O_EXCL|O_NOFOLLOW regular-file write & cleanup.
+    probe_dir: Path | None = None
+    try:
+        ws.mkdir(parents=True, exist_ok=True)
+        probe_dir = Path(tempfile.mkdtemp(prefix="preflight-", dir=ws))
+        probe_file = probe_dir / "probe.tmp"
+        fd = os.open(probe_file, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            os.write(fd, b"welp-sandbox-preflight\n")
+            os.lseek(fd, 0, os.SEEK_SET)
+            if os.read(fd, 64) != b"welp-sandbox-preflight\n":
+                return (
+                    False,
+                    f"coding sandbox scratch readback failed in {ws}; "
+                    "set WELP_SCRATCH_ROOT=/path/to/writable/scratch",
+                    details,
+                )
+        finally:
+            os.close(fd)
+        probe_file.unlink()
+        probe_dir.rmdir()
+        probe_dir = None
+        details["probe_created_and_removed"] = True
+    except OSError as exc:
+        if probe_dir is not None:
+            shutil.rmtree(probe_dir, ignore_errors=True)
+        return (
+            False,
+            f"coding sandbox scratch workspace {ws} is not writable ({exc}); "
+            "when executing from a read-only WELP checkout or release archive, "
+            "set WELP_SCRATCH_ROOT=/path/to/writable/scratch",
+            details,
+        )
+    return True, None, details
+
+
 def _read_capped(fd: int, limit: int = _MAX_CAPTURE_BYTES, *, rewind=True) -> tuple[str, bool]:
     """Read at most ``limit + 1`` bytes, rewinding regular captures only."""
     if rewind:
@@ -597,9 +715,10 @@ def _run_files(files: dict[str, str], inner_argv: list[str],
             or not 0 < timeout_seconds <= MAX_TIMEOUT_SECONDS):
         raise ValueError(
             f"timeout_seconds must be in (0, {MAX_TIMEOUT_SECONDS}], got {timeout_seconds!r}")
-    WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
-    workdir = Path(tempfile.mkdtemp(prefix="run-", dir=WORKSPACE_ROOT))
-    capdir = Path(tempfile.mkdtemp(prefix="run-cap-", dir=WORKSPACE_ROOT))
+    ws = workspace_root()
+    ws.mkdir(parents=True, exist_ok=True)
+    workdir = Path(tempfile.mkdtemp(prefix="run-", dir=ws))
+    capdir = Path(tempfile.mkdtemp(prefix="run-cap-", dir=ws))
     host_timeout = timeout_seconds + _TIMEOUT_KILL_GRACE_SECONDS + _HOST_STARTUP_GRACE_SECONDS
     fd_out = fd_err = ctl_r = ctl_w = None
     try:
@@ -687,10 +806,11 @@ def _run_isolated_oracle(
             or not 0 < timeout_seconds <= MAX_TIMEOUT_SECONDS):
         raise ValueError(
             f"timeout_seconds must be in (0, {MAX_TIMEOUT_SECONDS}], got {timeout_seconds!r}")
-    WORKSPACE_ROOT.mkdir(parents=True, exist_ok=True)
-    workdir = Path(tempfile.mkdtemp(prefix="run-", dir=WORKSPACE_ROOT))
-    trusted_dir = Path(tempfile.mkdtemp(prefix="run-trusted-", dir=WORKSPACE_ROOT))
-    capdir = Path(tempfile.mkdtemp(prefix="run-cap-", dir=WORKSPACE_ROOT))
+    ws = workspace_root()
+    ws.mkdir(parents=True, exist_ok=True)
+    workdir = Path(tempfile.mkdtemp(prefix="run-", dir=ws))
+    trusted_dir = Path(tempfile.mkdtemp(prefix="run-trusted-", dir=ws))
+    capdir = Path(tempfile.mkdtemp(prefix="run-cap-", dir=ws))
     host_timeout = timeout_seconds + _TIMEOUT_KILL_GRACE_SECONDS + _HOST_STARTUP_GRACE_SECONDS
     fd_out = fd_err = ctl_r = ctl_w = req_r = req_w = resp_r = resp_w = None
     proc = None

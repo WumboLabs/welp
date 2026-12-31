@@ -116,12 +116,173 @@ def parser():
         if hname == 'qualify':
             hsub.add_argument('--with-tools', action='store_true', default=None,
                               help='explicitly run hosted-tool-correlation/1 probes')
-    for hname in ('status', 'resume', 'report', 'validate', 'export', 'unresolved'):
+    for hname in ('status', 'resume', 'report', 'validate', 'unresolved'):
         hsub = hosted_sub.add_parser(hname)
         hsub.add_argument('--campaign', required=True, type=Path)
         hsub.add_argument('--json', action='store_true')
         if hname == 'report':
             hsub.add_argument('--reviews', type=Path, default=None)
+    hosted_adv_choices = (
+        'hosted-advanced-coding',
+        'hosted-advanced-reasoning',
+        'hosted-advanced-long-context',
+    )
+    hosted_all_choices = ('hosted-baseline',) + hosted_adv_choices
+    h_exp = hosted_sub.add_parser(
+        'export',
+        description='Generate a verified Hosted public-safe derivative (held by default; PUBLICATION_READY only with full bound authority)')
+    h_exp.add_argument('--campaign', required=True, type=Path)
+    h_exp.add_argument('--section', default='hosted-baseline', choices=hosted_all_choices)
+    h_exp.add_argument('--source-baseline', type=Path, default=None)
+    h_exp.add_argument('--source-acceptance', type=Path, default=None)
+    h_exp.add_argument('--source-review-source', type=Path, default=None)
+    h_exp.add_argument('--combined-spec', type=Path, default=None,
+                       help='optional JSON spec selecting combined multi-section Hosted baseline + Advanced sections')
+    h_exp.add_argument('--combined-disclosure', type=Path, default=None)
+    h_exp.add_argument('--combined-authorization-source', type=Path, default=None)
+    h_exp.add_argument('--combined-rights-record', type=Path, default=None)
+    h_exp.add_argument('--acceptance', type=Path, default=None)
+    h_exp.add_argument('--review-source', type=Path, default=None)
+    h_exp.add_argument('--disclosure', type=Path, default=None)
+    h_exp.add_argument('--authorization-source', type=Path, default=None)
+    h_exp.add_argument('--rights-record', type=Path, default=None)
+    h_exp.add_argument('--hold-authority-record', type=Path, default=None)
+    h_exp.add_argument('--scope-json', type=Path, default=None)
+    h_exp.add_argument('--supplemental-json', type=Path, default=None)
+    h_exp.add_argument('-o', '--output', type=Path, default=None)
+    h_exp.add_argument('--json', action='store_true')
+    h_disp = hosted_sub.add_parser(
+        'disposition',
+        description='Inspect six-axis Hosted scientific acceptance and publication disposition')
+    h_disp.add_argument('--campaign', required=True, type=Path)
+    h_disp.add_argument('--acceptance', type=Path, default=None)
+    h_disp.add_argument('--review-source', type=Path, default=None)
+    h_disp.add_argument('--disclosure', type=Path, default=None)
+    h_disp.add_argument('--authorization-source', type=Path, default=None)
+    h_disp.add_argument('--rights-record', type=Path, default=None)
+    h_disp.add_argument('--supplemental-json', type=Path, default=None)
+    h_disp.add_argument('--json', action='store_true')
+    h_aprep = hosted_sub.add_parser(
+        'accept-prepare',
+        description='Prepare an evidence-bound welp-hosted-scientific-acceptance/1 receipt draft')
+    h_aprep.add_argument('--campaign', required=True, type=Path)
+    h_aprep.add_argument('--section', default='hosted-baseline', choices=hosted_all_choices)
+    h_aprep.add_argument('--source-baseline', type=Path, default=None)
+    h_aprep.add_argument('--source-acceptance', type=Path, default=None)
+    h_aprep.add_argument('--source-review-source', type=Path, default=None)
+    h_aprep.add_argument('--reviewed-at', required=True)
+    h_aprep.add_argument('--basis', required=True)
+    h_aprep.add_argument('--review-source', required=True, type=Path)
+    h_aprep.add_argument('--limitation', action='append', default=[])
+    h_aprep.add_argument('-o', '--output', type=Path, default=None)
+    h_aprep.add_argument('--json', action='store_true')
+    h_aval = hosted_sub.add_parser(
+        'accept-validate',
+        description='Independently validate a Hosted scientific acceptance receipt against replayed evidence')
+    h_aval.add_argument('--campaign', required=True, type=Path)
+    h_aval.add_argument('--section', default='hosted-baseline', choices=hosted_all_choices)
+    h_aval.add_argument('--source-baseline', type=Path, default=None)
+    h_aval.add_argument('--source-acceptance', type=Path, default=None)
+    h_aval.add_argument('--source-review-source', type=Path, default=None)
+    h_aval.add_argument('--acceptance', required=True, type=Path)
+    h_aval.add_argument('--review-source', required=True, type=Path)
+    h_aval.add_argument('--json', action='store_true')
+    h_dprep = hosted_sub.add_parser(
+        'disclosure-prepare',
+        description='Prepare an inspectable held Hosted preview and disclosure draft bound to exact derivative_content_sha256')
+    h_dprep.add_argument('--campaign', required=True, type=Path)
+    h_dprep.add_argument('--section', default='hosted-baseline', choices=hosted_all_choices)
+    h_dprep.add_argument('--combined-spec', type=Path, default=None,
+                         help='optional JSON spec for combined multi-section disclosure preview preparation')
+    h_dprep.add_argument('--source-baseline', type=Path, default=None)
+    h_dprep.add_argument('--source-acceptance', type=Path, default=None)
+    h_dprep.add_argument('--source-review-source', type=Path, default=None)
+    h_dprep.add_argument('--acceptance', type=Path, default=None)
+    h_dprep.add_argument('--review-source', type=Path, default=None)
+    h_dprep.add_argument('--rights-record', required=True, type=Path)
+    h_dprep.add_argument('--rights-review-json', required=True, type=Path)
+    h_dprep.add_argument('--original-hold-json', required=True, type=Path)
+    h_dprep.add_argument('--scope-json', type=Path, default=None)
+    h_dprep.add_argument('--supplemental-json', type=Path, default=None)
+    h_dprep.add_argument('--authorized-at', default=None)
+    h_dprep.add_argument('--authorization-basis', default=None)
+    h_dprep.add_argument('--authorization-source', type=Path, default=None)
+    h_dprep.add_argument('--preview-out', type=Path, default=None)
+    h_dprep.add_argument('--draft-out', type=Path, default=None)
+    h_dprep.add_argument('--json', action='store_true')
+    h_dval = hosted_sub.add_parser(
+        'disclosure-validate',
+        description='Independently validate a Hosted disclosure authorization chain')
+    h_dval.add_argument('--campaign', required=True, type=Path)
+    h_dval.add_argument('--section', default='hosted-baseline', choices=hosted_all_choices)
+    h_dval.add_argument('--combined-spec', type=Path, default=None,
+                        help='optional JSON spec for combined multi-section disclosure validation')
+    h_dval.add_argument('--source-baseline', type=Path, default=None)
+    h_dval.add_argument('--source-acceptance', type=Path, default=None)
+    h_dval.add_argument('--source-review-source', type=Path, default=None)
+    h_dval.add_argument('--acceptance', type=Path, default=None)
+    h_dval.add_argument('--review-source', type=Path, default=None)
+    h_dval.add_argument('--disclosure', required=True, type=Path)
+    h_dval.add_argument('--authorization-source', required=True, type=Path)
+    h_dval.add_argument('--rights-record', required=True, type=Path)
+    h_dval.add_argument('--hold-authority-record', type=Path, default=None)
+    h_dval.add_argument('--scope-json', type=Path, default=None)
+    h_dval.add_argument('--supplemental-json', type=Path, default=None)
+    h_dval.add_argument('--json', action='store_true')
+    h_vder = hosted_sub.add_parser(
+        'verify-derivative',
+        description='Independently verify a saved Hosted derivative against replayed evidence')
+    h_vder.add_argument('--campaign', required=True, type=Path)
+    h_vder.add_argument('--section', default='hosted-baseline', choices=hosted_all_choices)
+    h_vder.add_argument('--source-baseline', type=Path, default=None)
+    h_vder.add_argument('--source-acceptance', type=Path, default=None)
+    h_vder.add_argument('--source-review-source', type=Path, default=None)
+    h_vder.add_argument('--combined-spec', type=Path, default=None,
+                        help='optional JSON spec matching combined multi-section Hosted verification')
+    h_vder.add_argument('--combined-disclosure', type=Path, default=None)
+    h_vder.add_argument('--combined-authorization-source', type=Path, default=None)
+    h_vder.add_argument('--combined-rights-record', type=Path, default=None)
+    h_vder.add_argument('--derivative', required=True, type=Path)
+    h_vder.add_argument('--acceptance', type=Path, default=None)
+    h_vder.add_argument('--review-source', type=Path, default=None)
+    h_vder.add_argument('--disclosure', type=Path, default=None)
+    h_vder.add_argument('--authorization-source', type=Path, default=None)
+    h_vder.add_argument('--rights-record', type=Path, default=None)
+    h_vder.add_argument('--hold-authority-record', type=Path, default=None)
+    h_vder.add_argument('--scope-json', type=Path, default=None)
+    h_vder.add_argument('--supplemental-json', type=Path, default=None)
+    h_vder.add_argument('--json', action='store_true')
+    for haname in ('advanced-plan', 'advanced-run'):
+        hasub = hosted_sub.add_parser(haname, description=f'Hosted Advanced {haname.split("-")[1]} (coding, reasoning, long-context)')
+        hasub.add_argument('--profile', required=True, type=Path)
+        hasub.add_argument('--source-baseline', required=True, type=Path)
+        hasub.add_argument('--section', default='hosted-advanced-coding', choices=hosted_adv_choices)
+        hasub.add_argument('--source-acceptance', type=Path, default=None)
+        hasub.add_argument('--source-review-source', type=Path, default=None)
+        hasub.add_argument('--json', action='store_true')
+    h_psuite = hosted_sub.add_parser('advanced-plan-suite', description='Consolidated offline multi-section Hosted Advanced suite planner')
+    h_psuite.add_argument('--suite-spec', required=True, type=Path)
+    h_psuite.add_argument('--source-baseline', required=True, type=Path)
+    h_psuite.add_argument('--source-acceptance', type=Path, default=None)
+    h_psuite.add_argument('--source-review-source', type=Path, default=None)
+    h_psuite.add_argument('--with-continuity-probe', action='store_true')
+    h_psuite.add_argument('--json', action='store_true')
+    h_arex = hosted_sub.add_parser('advanced-review-export', description='Export anonymous blinded 15-case v2 review packets for a Hosted Advanced section')
+    h_arex.add_argument('--campaign', required=True, type=Path)
+    h_arex.add_argument('--section', required=True, choices=hosted_adv_choices)
+    h_arex.add_argument('-o', '--output', required=True, type=Path)
+    h_arex.add_argument('--json', action='store_true')
+    for haname in ('advanced-resume', 'advanced-status', 'advanced-report', 'advanced-validate'):
+        hasub = hosted_sub.add_parser(haname, description=f'Hosted Advanced {haname.split("-")[1]}')
+        hasub.add_argument('--campaign', required=True, type=Path)
+        hasub.add_argument('--section', default='hosted-advanced-coding', choices=hosted_adv_choices)
+        if haname == 'advanced-report':
+            hasub.add_argument('--reviews', type=Path, default=None)
+        if haname in ('advanced-resume', 'advanced-validate'):
+            hasub.add_argument('--source-baseline', required=(haname == 'advanced-resume'), type=Path, default=None)
+            hasub.add_argument('--source-acceptance', type=Path, default=None)
+            hasub.add_argument('--source-review-source', type=Path, default=None)
+        hasub.add_argument('--json', action='store_true')
     h_rec = hosted_sub.add_parser('reconcile', description='Reconcile an unresolved hosted reservation')
     h_rec.add_argument('--campaign', required=True, type=Path)
     h_rec.add_argument('--reservation-id', required=True)
@@ -164,7 +325,7 @@ def main(argv=None):
             print(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2))
             return 0
         if args.command == 'hosted':
-            from . import hosted_policy, hosted_qualify, hosted_runner
+            from . import hosted_policy, hosted_publication, hosted_qualify, hosted_runner
             act = args.hosted_action
             if act == 'freeze':
                 prof, meta = hosted_policy.freeze_hosted_profile(store.read_json(args.spec))
@@ -191,7 +352,372 @@ def main(argv=None):
             elif act == 'validate':
                 value = hosted_runner.validate_hosted_campaign(args.campaign)
             elif act == 'export':
-                value = hosted_runner.export_hosted_public(args.campaign)
+                if args.combined_spec is not None:
+                    cspec = store.read_json(args.combined_spec)
+                    adv_specs = []
+                    for item in (cspec.get('advanced_sections') or []):
+                        entry = dict(item)
+                        if entry.get('acceptance_path'):
+                            entry['acceptance'] = store.read_json(Path(entry['acceptance_path']))
+                        if entry.get('disclosure_path'):
+                            entry['disclosure'] = store.read_json(Path(entry['disclosure_path']))
+                        adv_specs.append(entry)
+                    c_disc = (
+                        store.read_json(args.combined_disclosure)
+                        if args.combined_disclosure is not None
+                        else (store.read_json(Path(cspec['combined_disclosure_path'])) if cspec.get('combined_disclosure_path') else None)
+                    )
+                    c_asrc = args.combined_authorization_source or (
+                        Path(cspec['combined_authorization_source']) if cspec.get('combined_authorization_source') else None
+                    )
+                    c_rrec = args.combined_rights_record or (
+                        Path(cspec['combined_rights_record']) if cspec.get('combined_rights_record') else None
+                    )
+                    value = hosted_publication.export_hosted_combined_derivative(
+                        args.campaign,
+                        include_baseline=bool(cspec.get('include_baseline', True)),
+                        baseline_acceptance=store.read_json(args.acceptance) if args.acceptance is not None else None,
+                        baseline_review_source=args.review_source,
+                        baseline_disclosure=store.read_json(args.disclosure) if args.disclosure is not None else None,
+                        baseline_authorization_source=args.authorization_source,
+                        baseline_rights_record=args.rights_record,
+                        baseline_hold_authority_record=args.hold_authority_record,
+                        baseline_scope=store.read_json(args.scope_json) if args.scope_json is not None else None,
+                        supplemental_evidence=store.read_json(args.supplemental_json) if args.supplemental_json is not None else None,
+                        advanced_sections=adv_specs,
+                        combined_disclosure=c_disc,
+                        combined_authorization_source=c_asrc,
+                        combined_rights_record=c_rrec,
+                        destination=args.output,
+                    )
+                elif args.section != 'hosted-baseline':
+                    value = hosted_publication.export_hosted_advanced_derivative(
+                        args.campaign,
+                        section=args.section,
+                        acceptance=store.read_json(args.acceptance) if args.acceptance is not None else None,
+                        review_source=args.review_source,
+                        disclosure=store.read_json(args.disclosure) if args.disclosure is not None else None,
+                        authorization_source=args.authorization_source,
+                        rights_record=args.rights_record,
+                        hold_authority_record=args.hold_authority_record,
+                        disclosure_scope=store.read_json(args.scope_json) if args.scope_json is not None else None,
+                        destination=args.output,
+                        source_baseline_campaign=args.source_baseline,
+                        source_acceptance=store.read_json(args.source_acceptance) if args.source_acceptance is not None else None,
+                        source_review_source=args.source_review_source,
+                    )
+                else:
+                    value = hosted_publication.export_hosted_derivative(
+                        args.campaign,
+                        acceptance=store.read_json(args.acceptance) if args.acceptance is not None else None,
+                        review_source=args.review_source,
+                        disclosure=store.read_json(args.disclosure) if args.disclosure is not None else None,
+                        authorization_source=args.authorization_source,
+                        rights_record=args.rights_record,
+                        hold_authority_record=args.hold_authority_record,
+                        disclosure_scope=store.read_json(args.scope_json) if args.scope_json is not None else None,
+                        supplemental_evidence=store.read_json(args.supplemental_json) if args.supplemental_json is not None else None,
+                        destination=args.output,
+                    )
+            elif act == 'disposition':
+                value = hosted_publication.inspect_hosted_disposition(
+                    args.campaign,
+                    acceptance=store.read_json(args.acceptance) if args.acceptance is not None else None,
+                    review_source=args.review_source,
+                    disclosure=store.read_json(args.disclosure) if args.disclosure is not None else None,
+                    authorization_source=args.authorization_source,
+                    rights_record=args.rights_record,
+                    supplemental_evidence=store.read_json(args.supplemental_json) if args.supplemental_json is not None else None,
+                )
+            elif act == 'accept-prepare':
+                if args.section != 'hosted-baseline':
+                    value = hosted_publication.prepare_hosted_advanced_acceptance_receipt(
+                        args.campaign,
+                        section=args.section,
+                        reviewed_at=args.reviewed_at,
+                        basis=args.basis,
+                        review_source=args.review_source,
+                        limitations=args.limitation,
+                        source_baseline_campaign=args.source_baseline,
+                        source_acceptance=store.read_json(args.source_acceptance) if args.source_acceptance is not None else None,
+                        source_review_source=args.source_review_source,
+                    )
+                else:
+                    value = hosted_publication.prepare_hosted_acceptance_receipt(
+                        args.campaign,
+                        reviewed_at=args.reviewed_at,
+                        basis=args.basis,
+                        review_source=args.review_source,
+                        limitations=args.limitation,
+                    )
+                if args.output is not None:
+                    dest = args.output.resolve()
+                    if dest.is_relative_to(args.campaign.resolve()):
+                        raise policy.CheckError('hosted.acceptance.output: receipt must be written outside campaign_root')
+                    store.put_json(args.output, value)
+                    value = {
+                        'written': str(args.output),
+                        'schema': value['schema'],
+                        'campaign_id': value['campaign_id'],
+                        'acceptance_receipt_sha256': policy.digest(value),
+                    }
+            elif act == 'accept-validate':
+                if args.section != 'hosted-baseline':
+                    value = hosted_publication.validate_hosted_advanced_acceptance(
+                        args.campaign,
+                        store.read_json(args.acceptance),
+                        args.review_source,
+                        section=args.section,
+                        source_baseline_campaign=args.source_baseline,
+                        source_acceptance=store.read_json(args.source_acceptance) if args.source_acceptance is not None else None,
+                        source_review_source=args.source_review_source,
+                    )
+                else:
+                    value = hosted_publication.validate_hosted_acceptance(
+                        args.campaign,
+                        store.read_json(args.acceptance),
+                        args.review_source,
+                    )
+            elif act == 'disclosure-prepare':
+                if args.combined_spec is not None:
+                    cspec = store.read_json(args.combined_spec)
+                    adv_specs = []
+                    for item in (cspec.get('advanced_sections') or []):
+                        entry = dict(item)
+                        if entry.get('acceptance_path'):
+                            entry['acceptance'] = store.read_json(Path(entry['acceptance_path']))
+                        adv_specs.append(entry)
+                    value = hosted_publication.prepare_hosted_combined_disclosure_preview(
+                        args.campaign,
+                        include_baseline=bool(cspec.get('include_baseline', True)),
+                        baseline_acceptance=store.read_json(args.acceptance) if args.acceptance is not None else None,
+                        baseline_review_source=args.review_source,
+                        baseline_scope=store.read_json(args.scope_json) if args.scope_json is not None else None,
+                        supplemental_evidence=store.read_json(args.supplemental_json) if args.supplemental_json is not None else None,
+                        advanced_sections=adv_specs,
+                        rights_record=args.rights_record,
+                        rights_review=store.read_json(args.rights_review_json),
+                        original_hold=store.read_json(args.original_hold_json),
+                        authorized_at=args.authorized_at,
+                        authorization_basis=args.authorization_basis,
+                        authorization_source=args.authorization_source,
+                        preview_out=args.preview_out,
+                        draft_out=args.draft_out,
+                    )
+                elif args.section != 'hosted-baseline':
+                    if args.acceptance is None or args.review_source is None:
+                        raise policy.CheckError('hosted.disclosure_prepare: --acceptance and --review-source required')
+                    value = hosted_publication.prepare_hosted_advanced_disclosure_preview(
+                        args.campaign,
+                        section=args.section,
+                        acceptance=store.read_json(args.acceptance),
+                        review_source=args.review_source,
+                        rights_record=args.rights_record,
+                        rights_review=store.read_json(args.rights_review_json),
+                        original_hold=store.read_json(args.original_hold_json),
+                        disclosure_scope=store.read_json(args.scope_json) if args.scope_json is not None else None,
+                        authorized_at=args.authorized_at,
+                        authorization_basis=args.authorization_basis,
+                        authorization_source=args.authorization_source,
+                        preview_out=args.preview_out,
+                        draft_out=args.draft_out,
+                        source_baseline_campaign=args.source_baseline,
+                        source_acceptance=store.read_json(args.source_acceptance) if args.source_acceptance is not None else None,
+                        source_review_source=args.source_review_source,
+                    )
+                else:
+                    if args.acceptance is None or args.review_source is None:
+                        raise policy.CheckError('hosted.disclosure_prepare: --acceptance and --review-source required')
+                    value = hosted_publication.prepare_hosted_disclosure_preview(
+                        args.campaign,
+                        acceptance=store.read_json(args.acceptance),
+                        review_source=args.review_source,
+                        rights_record=args.rights_record,
+                        rights_review=store.read_json(args.rights_review_json),
+                        original_hold=store.read_json(args.original_hold_json),
+                        disclosure_scope=store.read_json(args.scope_json) if args.scope_json is not None else None,
+                        supplemental_evidence=store.read_json(args.supplemental_json) if args.supplemental_json is not None else None,
+                        authorized_at=args.authorized_at,
+                        authorization_basis=args.authorization_basis,
+                        authorization_source=args.authorization_source,
+                        preview_out=args.preview_out,
+                        draft_out=args.draft_out,
+                    )
+            elif act == 'disclosure-validate':
+                if args.combined_spec is not None:
+                    cspec = store.read_json(args.combined_spec)
+                    adv_specs = []
+                    for item in (cspec.get('advanced_sections') or []):
+                        entry = dict(item)
+                        if entry.get('acceptance_path'):
+                            entry['acceptance'] = store.read_json(Path(entry['acceptance_path']))
+                        adv_specs.append(entry)
+                    value = hosted_publication.validate_hosted_combined_disclosure(
+                        args.campaign,
+                        include_baseline=bool(cspec.get('include_baseline', True)),
+                        baseline_acceptance=store.read_json(args.acceptance) if args.acceptance is not None else None,
+                        baseline_review_source=args.review_source,
+                        baseline_scope=store.read_json(args.scope_json) if args.scope_json is not None else None,
+                        supplemental_evidence=store.read_json(args.supplemental_json) if args.supplemental_json is not None else None,
+                        advanced_sections=adv_specs,
+                        combined_disclosure=store.read_json(args.disclosure),
+                        combined_authorization_source=args.authorization_source,
+                        combined_rights_record=args.rights_record,
+                    )
+                elif args.section != 'hosted-baseline':
+                    if args.acceptance is None or args.review_source is None:
+                        raise policy.CheckError('hosted.disclosure_validate: --acceptance and --review-source required')
+                    value = hosted_publication.validate_hosted_advanced_disclosure(
+                        args.campaign,
+                        store.read_json(args.acceptance),
+                        args.review_source,
+                        store.read_json(args.disclosure),
+                        args.authorization_source,
+                        args.rights_record,
+                        section=args.section,
+                        hold_authority_record=args.hold_authority_record,
+                        source_baseline_campaign=args.source_baseline,
+                        source_acceptance=store.read_json(args.source_acceptance) if args.source_acceptance is not None else None,
+                        source_review_source=args.source_review_source,
+                    )
+                else:
+                    if args.acceptance is None or args.review_source is None:
+                        raise policy.CheckError('hosted.disclosure_validate: --acceptance and --review-source required')
+                    value = hosted_publication.validate_hosted_disclosure(
+                        args.campaign,
+                        store.read_json(args.acceptance),
+                        args.review_source,
+                        store.read_json(args.disclosure),
+                        args.authorization_source,
+                        args.rights_record,
+                        hold_authority_record=args.hold_authority_record,
+                        supplemental_evidence=store.read_json(args.supplemental_json) if args.supplemental_json is not None else None,
+                    )
+            elif act == 'verify-derivative':
+                if args.combined_spec is not None:
+                    cspec = store.read_json(args.combined_spec)
+                    adv_specs = []
+                    for item in (cspec.get('advanced_sections') or []):
+                        entry = dict(item)
+                        if entry.get('acceptance_path'):
+                            entry['acceptance'] = store.read_json(Path(entry['acceptance_path']))
+                        if entry.get('disclosure_path'):
+                            entry['disclosure'] = store.read_json(Path(entry['disclosure_path']))
+                        adv_specs.append(entry)
+                    c_disc = (
+                        store.read_json(args.combined_disclosure)
+                        if args.combined_disclosure is not None
+                        else (store.read_json(Path(cspec['combined_disclosure_path'])) if cspec.get('combined_disclosure_path') else None)
+                    )
+                    c_asrc = args.combined_authorization_source or (
+                        Path(cspec['combined_authorization_source']) if cspec.get('combined_authorization_source') else None
+                    )
+                    c_rrec = args.combined_rights_record or (
+                        Path(cspec['combined_rights_record']) if cspec.get('combined_rights_record') else None
+                    )
+                    value = hosted_publication.verify_hosted_combined_derivative(
+                        args.campaign,
+                        args.derivative,
+                        include_baseline=bool(cspec.get('include_baseline', True)),
+                        baseline_acceptance=store.read_json(args.acceptance) if args.acceptance is not None else None,
+                        baseline_review_source=args.review_source,
+                        baseline_disclosure=store.read_json(args.disclosure) if args.disclosure is not None else None,
+                        baseline_authorization_source=args.authorization_source,
+                        baseline_rights_record=args.rights_record,
+                        baseline_hold_authority_record=args.hold_authority_record,
+                        baseline_scope=store.read_json(args.scope_json) if getattr(args, 'scope_json', None) is not None else None,
+                        supplemental_evidence=store.read_json(args.supplemental_json) if args.supplemental_json is not None else None,
+                        advanced_sections=adv_specs,
+                        combined_disclosure=c_disc,
+                        combined_authorization_source=c_asrc,
+                        combined_rights_record=c_rrec,
+                    )
+                elif args.section != 'hosted-baseline':
+                    value = hosted_publication.verify_hosted_advanced_derivative(
+                        args.campaign,
+                        args.derivative,
+                        section=args.section,
+                        acceptance=store.read_json(args.acceptance) if args.acceptance is not None else None,
+                        review_source=args.review_source,
+                        disclosure=store.read_json(args.disclosure) if args.disclosure is not None else None,
+                        authorization_source=args.authorization_source,
+                        rights_record=args.rights_record,
+                        source_baseline_campaign=args.source_baseline,
+                        source_acceptance=store.read_json(args.source_acceptance) if args.source_acceptance is not None else None,
+                        source_review_source=args.source_review_source,
+                    )
+                else:
+                    value = hosted_publication.verify_hosted_derivative(
+                        args.campaign,
+                        args.derivative,
+                        acceptance=store.read_json(args.acceptance) if args.acceptance is not None else None,
+                        review_source=args.review_source,
+                        disclosure=store.read_json(args.disclosure) if args.disclosure is not None else None,
+                        authorization_source=args.authorization_source,
+                        rights_record=args.rights_record,
+                        hold_authority_record=args.hold_authority_record,
+                        supplemental_evidence=store.read_json(args.supplemental_json) if args.supplemental_json is not None else None,
+                    )
+            elif act == 'advanced-plan':
+                from . import hosted_advanced
+                value = hosted_advanced.plan_hosted_advanced(
+                    store.read_json(args.profile),
+                    section=args.section,
+                    source_baseline_campaign=args.source_baseline,
+                    source_acceptance=store.read_json(args.source_acceptance) if args.source_acceptance is not None else None,
+                    source_review_source=args.source_review_source,
+                )
+            elif act == 'advanced-run':
+                from . import hosted_advanced
+                value = hosted_advanced.run_hosted_advanced(
+                    store.read_json(args.profile),
+                    section=args.section,
+                    source_baseline_campaign=args.source_baseline,
+                    source_acceptance=store.read_json(args.source_acceptance) if args.source_acceptance is not None else None,
+                    source_review_source=args.source_review_source,
+                )
+            elif act == 'advanced-resume':
+                from . import hosted_advanced
+                value = hosted_advanced.resume_hosted_advanced(
+                    args.campaign,
+                    section=args.section,
+                    source_baseline_campaign=args.source_baseline,
+                    source_acceptance=store.read_json(args.source_acceptance) if args.source_acceptance is not None else None,
+                    source_review_source=args.source_review_source,
+                )
+            elif act == 'advanced-status':
+                from . import hosted_advanced
+                value = hosted_advanced.status_hosted_advanced(args.campaign, section=args.section)
+            elif act == 'advanced-plan-suite':
+                from . import hosted_advanced
+                sspec = store.read_json(args.suite_spec)
+                sec_profs = {sec: store.read_json(Path(ppath)) for sec, ppath in (sspec.get('sections') or {}).items()}
+                value = hosted_advanced.plan_hosted_advanced_suite(
+                    sec_profs,
+                    source_baseline_campaign=args.source_baseline,
+                    source_acceptance=store.read_json(args.source_acceptance) if args.source_acceptance is not None else None,
+                    source_review_source=args.source_review_source,
+                    include_shared_continuity_probe=bool(args.with_continuity_probe or sspec.get('include_shared_continuity_probe')),
+                )
+            elif act == 'advanced-review-export':
+                from . import hosted_advanced
+                value = hosted_advanced.export_hosted_advanced_reviews(
+                    args.campaign, args.output, section=args.section
+                )
+            elif act == 'advanced-report':
+                from . import hosted_advanced
+                value = hosted_advanced.report_hosted_advanced(
+                    args.campaign, section=args.section, reviews=args.reviews
+                )
+            elif act == 'advanced-validate':
+                from . import hosted_advanced
+                value = hosted_advanced.validate_hosted_advanced(
+                    args.campaign,
+                    section=args.section,
+                    source_baseline_campaign=args.source_baseline,
+                    source_acceptance=store.read_json(args.source_acceptance) if args.source_acceptance is not None else None,
+                    source_review_source=args.source_review_source,
+                )
             elif act == 'unresolved':
                 value = hosted_runner.unresolved_hosted(args.campaign)
             elif act == 'reconcile':
@@ -216,9 +742,9 @@ def main(argv=None):
                 raise policy.CheckError(f'hosted.action: unsupported action {act!r}')
             print(json.dumps(value, ensure_ascii=False, sort_keys=True,
                              indent=None if getattr(args, 'json', False) else 2))
-            if act == 'validate':
+            if act in ('validate', 'accept-validate', 'disclosure-validate', 'verify-derivative', 'advanced-validate'):
                 return 0 if value.get('verified') else 2
-            return 130 if act in ('run', 'resume') and value.get('state') == 'INTERRUPTED' else 0
+            return 130 if act in ('run', 'resume', 'advanced-run', 'advanced-resume') and value.get('state') == 'INTERRUPTED' else 0
         if args.command == 'validate':
             from . import release_validation
             if args.section is not None:

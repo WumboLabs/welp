@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
 import threading
 import time
 from typing import Any
@@ -323,6 +324,10 @@ class MockHostedEngine:
         enforce_completion_cap: bool = True,
         split_utf8_stream: bool = False,
         expected_bearer: str | None = None,
+        coding_mode: str = "pass",
+        reasoning_mode: str = "pass",
+        long_context_mode: str = "pass",
+        exposed_revision: str | None = None,
     ):
         self.persona = persona
         self.tool_mode = tool_mode
@@ -330,10 +335,16 @@ class MockHostedEngine:
         self.enforce_completion_cap = enforce_completion_cap
         self.split_utf8_stream = split_utf8_stream
         self.expected_bearer = expected_bearer
+        self.coding_mode = coding_mode
+        self.reasoning_mode = reasoning_mode
+        self.long_context_mode = long_context_mode
+        self.exposed_revision = exposed_revision
         self.requests: list[dict[str, Any]] = []
         self.fault_queue: list[dict[str, Any]] = []
         self.drift_model_after: int | None = None
         self.drift_model_name: str = "drifted-model-v99"
+        self.drift_revision_after: int | None = None
+        self.drift_revision_name: str = "rev-drifted-9999"
         self.drift_fingerprint_after: int | None = None
         self.silent_truncation_mode: bool = False
         self.context_reject_bytes: int | None = None
@@ -346,6 +357,15 @@ class MockHostedEngine:
             self._seq += 1
             return self._seq
 
+    def _current_revision(self, seq: int) -> str | None:
+        if self.drift_revision_after is not None and seq >= self.drift_revision_after:
+            return self.drift_revision_name
+        if self.exposed_revision is not None:
+            return self.exposed_revision
+        if self.persona == "mock-acme-cached":
+            return "rev-2026.12.29-a"
+        return None
+
     def _headers(self, seq: int) -> dict[str, str]:
         h = {
             "content-type": "application/json",
@@ -355,8 +375,9 @@ class MockHostedEngine:
             "x-ratelimit-reset-requests": "60s",
             "set-cookie": "session=should-be-filtered-out",
         }
-        if self.persona == "mock-acme-cached":
-            h["x-model-revision"] = "rev-2026.12.29-a"
+        rev = self._current_revision(seq)
+        if rev is not None:
+            h["x-model-revision"] = rev
         return h
 
     def _build_usage(self, body: dict, completion_tokens: int, reasoning_tokens: int) -> dict:
@@ -416,7 +437,131 @@ class MockHostedEngine:
         if "health_probe_path" in last_text or "multidocument" in last_text.lower() or "document corpus" in last_text.lower():
             return {"content": TASK_ANSWERS["context-multidocument-hosted1-6144-seed-42"], "finish_reason": "stop", "completion_tokens": 45, "reasoning": None}
 
-        # 5. Exact prompt map for remaining 50 tasks
+        # 5. Hosted Advanced Coding tasks (hosted-coding-advanced/1)
+        if "Write a Python module `stats.py`" in last_text or "File warehouse.py:" in last_text or "File app/cart.py:" in last_text:
+            if self.coding_mode == "budget_limited":
+                return {"content": "```python\ndef partial():\n    pass", "finish_reason": "length", "completion_tokens": max_toks, "reasoning": None}
+            if self.coding_mode == "provider_truncated":
+                return {"content": "```python\ndef cut(): pass\n```", "finish_reason": "length", "completion_tokens": 100, "reasoning": None, "provider_truncated": True}
+            if self.coding_mode == "no_fence":
+                return {"content": "Here is my explanation without any code block.", "finish_reason": "stop", "completion_tokens": 20, "reasoning": None}
+            if self.coding_mode == "bad_logic":
+                return {"content": "```python\ndef median(v): return 0\ndef mode(v): return 0\ndef moving_average(v, w): return []\ndef low_stock(i, t): return []\ndef total_value(i): return 0\ndef apply_discount(i, p): return i\ndef line_total(i): return 0\ndef cart_total(i, d=0): return 0\n```", "finish_reason": "stop", "completion_tokens": 45, "reasoning": None}
+            if "Write a Python module `stats.py`" in last_text:
+                code = (
+                    "```python\n"
+                    "from collections import Counter\n\n"
+                    "def median(values):\n"
+                    "    s = sorted(values)\n"
+                    "    n = len(s)\n"
+                    "    m = n // 2\n"
+                    "    return s[m] if n % 2 else (s[m - 1] + s[m]) / 2\n\n"
+                    "def mode(values):\n"
+                    "    c = Counter(values)\n"
+                    "    top = max(c.values())\n"
+                    "    return min(k for k, v in c.items() if v == top)\n\n"
+                    "def moving_average(values, window):\n"
+                    "    if window < 1 or window > len(values):\n"
+                    "        raise ValueError('invalid window')\n"
+                    "    return [sum(values[i:i+window]) / window for i in range(len(values) - window + 1)]\n"
+                    "```"
+                )
+                return {"content": code, "finish_reason": "stop", "completion_tokens": 110, "reasoning": "implement stats module" if self.emit_reasoning else None}
+            if "File warehouse.py:" in last_text:
+                code = (
+                    "```python\n"
+                    "def low_stock(items, threshold):\n"
+                    "    return sorted(name for name, row in items.items() if row['quantity'] < threshold)\n\n"
+                    "def total_value(items):\n"
+                    "    return sum(row['price'] * row['quantity'] for row in items.values())\n\n"
+                    "def apply_discount(items, percent):\n"
+                    "    return {\n"
+                    "        name: {**row, 'price': row['price'] - row['price'] * percent / 100}\n"
+                    "        for name, row in items.items()\n"
+                    "    }\n"
+                    "```"
+                )
+                return {"content": code, "finish_reason": "stop", "completion_tokens": 95, "reasoning": "fix warehouse helpers" if self.emit_reasoning else None}
+            code = (
+                "```python\n"
+                "TAX_RATE = 10\n\n"
+                "def line_total(item):\n"
+                "    return item['unit_price'] * item['quantity']\n\n"
+                "def cart_total(items, discount_percent=0):\n"
+                "    subtotal = sum(line_total(i) for i in items)\n"
+                "    discounted = subtotal - subtotal * discount_percent / 100\n"
+                "    tax = discounted * TAX_RATE / 100\n"
+                "    return round(discounted + tax, 2)\n"
+                "```"
+            )
+            return {"content": code, "finish_reason": "stop", "completion_tokens": 90, "reasoning": "apply discount before tax" if self.emit_reasoning else None}
+
+        # 5b. Hosted Advanced Reasoning tasks (hosted-reasoning-advanced/1)
+        if (
+            "Four engineers — Priya, Quinn, Rafa, Sana" in last_text
+            or "Five records describe a storage bucket's monthly transfer quota" in last_text
+            or "A model train consists of 3 identical cars, each 18 meters long" in last_text
+            or "Revision: one of the original 18-meter cars is removed" in last_text
+        ):
+            if self.reasoning_mode == "budget_limited":
+                return {"content": "thinking...", "finish_reason": "length", "completion_tokens": max_toks, "reasoning": "exhausted budget"}
+            if self.reasoning_mode == "provider_truncated":
+                return {"content": "Qu", "finish_reason": "length", "completion_tokens": 30, "reasoning": None, "provider_truncated": True}
+            if "Four engineers — Priya, Quinn, Rafa, Sana" in last_text:
+                if self.reasoning_mode == "wrong_answer":
+                    return {"content": "Rafa", "finish_reason": "stop", "completion_tokens": 12, "reasoning": "guessed Rafa" if self.emit_reasoning else None}
+                if self.reasoning_mode == "cot_only_wrong_visible":
+                    # Correct answer ONLY in reasoning_content, wrong visible content -> MUST FAIL (never score CoT!)
+                    return {"content": "Priya", "finish_reason": "stop", "completion_tokens": 18, "reasoning": "Unique Thursday deployer is Quinn."}
+                return {"content": "Quinn", "finish_reason": "stop", "completion_tokens": 16, "reasoning": "Mon=Rafa, Tue=Priya, Wed=Sana, Thu=Quinn" if self.emit_reasoning else None}
+            if "Five records describe a storage bucket's monthly transfer quota" in last_text:
+                if self.reasoning_mode == "wrong_answer":
+                    return {"content": "12", "finish_reason": "stop", "completion_tokens": 12, "reasoning": None}
+                return {"content": "24", "finish_reason": "stop", "completion_tokens": 16, "reasoning": "effective 60 - 36 used = 24" if self.emit_reasoning else None}
+            if "A model train consists of 3 identical cars, each 18 meters long" in last_text:
+                return {"content": "54", "finish_reason": "stop", "completion_tokens": 12, "reasoning": "3*18=54" if self.emit_reasoning else None}
+            # Turn 2 follow-up of advanced-revision-01
+            if self.reasoning_mode == "stale_turn1":
+                return {"content": "54", "finish_reason": "stop", "completion_tokens": 12, "reasoning": "forgot revision" if self.emit_reasoning else None}
+            if self.reasoning_mode == "wrong_answer":
+                return {"content": "72", "finish_reason": "stop", "completion_tokens": 12, "reasoning": None}
+            return {"content": "60", "finish_reason": "stop", "completion_tokens": 14, "reasoning": "2*18+24=60" if self.emit_reasoning else None}
+
+        # 5c. Hosted Advanced Long Context tasks (hosted-long-context-advanced/1)
+        if (
+            "keys access_code, crates_2027, contact_extension" in last_text
+            or "keys effective_quota_gb, maintenance_frequency, superseded_document" in last_text
+            or "keys site_name, retention_days, admin_contact" in last_text
+            or "keys failover_target (string), effective_batch_size (integer), authoritative_batch_source" in last_text
+        ):
+            if self.long_context_mode == "budget_limited":
+                return {"content": '{"partial":', "finish_reason": "length", "completion_tokens": max_toks, "reasoning": None}
+            if self.long_context_mode == "provider_truncated":
+                return {"content": '{"access_code": "TR-', "finish_reason": "length", "completion_tokens": 25, "reasoning": None, "provider_truncated": True}
+            if self.long_context_mode == "malformed_json":
+                return {"content": "Not valid JSON: access_code is TR-7741-KD", "finish_reason": "stop", "completion_tokens": 18, "reasoning": None}
+            if "keys access_code, crates_2027, contact_extension" in last_text:
+                if self.long_context_mode == "wrong_answer":
+                    return {"content": '{"access_code":"WRONG","crates_2027":0,"contact_extension":"x-0000"}', "finish_reason": "stop", "completion_tokens": 24, "reasoning": None}
+                return {"content": '{"access_code":"TR-7741-KD","crates_2027":213,"contact_extension":"x-4471"}', "finish_reason": "stop", "completion_tokens": 28, "reasoning": None}
+            if "keys effective_quota_gb, maintenance_frequency, superseded_document" in last_text:
+                if self.long_context_mode == "wrong_answer":
+                    return {"content": '{"effective_quota_gb":32,"maintenance_frequency":"weekly","superseded_document":"policy-v2"}', "finish_reason": "stop", "completion_tokens": 26, "reasoning": None}
+                return {"content": '{"effective_quota_gb":64,"maintenance_frequency":"monthly","superseded_document":"policy-v1"}', "finish_reason": "stop", "completion_tokens": 28, "reasoning": None}
+            if "keys site_name, retention_days, admin_contact" in last_text:
+                if self.long_context_mode == "wrong_answer":
+                    return {"content": '{"site_name":"WrongSite","retention_days":30,"admin_contact":"nobody@example.com"}', "finish_reason": "stop", "completion_tokens": 26, "reasoning": None}
+                return {"content": '{"site_name":"Harborview","retention_days":90,"admin_contact":"a.ferrar@depot.example"}', "finish_reason": "stop", "completion_tokens": 28, "reasoning": None}
+            # 128 KiB extended task (advanced-lc-extended-integration-01)
+            if self.long_context_mode == "draft_decoy":
+                return {"content": '{"failover_target":"relay-falcon-99","effective_batch_size":325,"authoritative_batch_source":"amendment-1","escalation_phone":"555-0199"}', "finish_reason": "stop", "completion_tokens": 36, "reasoning": None}
+            if self.long_context_mode == "missing_unknown":
+                return {"content": '{"failover_target":"relay-kestrel-07","effective_batch_size":325,"authoritative_batch_source":"amendment-1","escalation_phone":"555-0199"}', "finish_reason": "stop", "completion_tokens": 36, "reasoning": None}
+            if self.long_context_mode == "wrong_answer":
+                return {"content": '{"failover_target":"relay-osprey-19","effective_batch_size":250,"authoritative_batch_source":"directive-alpha","escalation_phone":"UNKNOWN"}', "finish_reason": "stop", "completion_tokens": 36, "reasoning": None}
+            return {"content": '{"failover_target":"relay-kestrel-07","effective_batch_size":325,"authoritative_batch_source":"amendment-1","escalation_phone":"UNKNOWN"}', "finish_reason": "stop", "completion_tokens": 38, "reasoning": None}
+
+        # 6. Exact prompt map for remaining 50 tasks
         uid = _PROMPT_TO_UID.get(last_text)
         if uid and uid in TASK_ANSWERS:
             return {
@@ -434,6 +579,17 @@ class MockHostedEngine:
     def _resolve_tool_reply(self, messages: list[dict], tools: list[dict], body: dict | None = None) -> dict[str, Any]:
         last = messages[-1]
         if last.get("role") == "tool":
+            if self.tool_mode == "duplicate_calls_on_feedback":
+                return {
+                    "content": None,
+                    "tool_calls": [
+                        {"id": "dup_oslo_new_id_01", "type": "function", "function": {"name": "lookup_color", "arguments": '{"city":"Oslo"}'}},
+                        {"id": "dup_rome_new_id_02", "type": "function", "function": {"name": "lookup_color", "arguments": '{"city":"Rome"}'}},
+                    ],
+                    "finish_reason": "tool_calls",
+                    "completion_tokens": 36,
+                    "reasoning": "A simple math question, no tools needed.",
+                }
             # Continuation after tool feedback!
             tool_msgs = [m for m in messages if m.get("role") == "tool"]
             asst_msgs = [m for m in messages if m.get("role") == "assistant" and m.get("tool_calls")]
@@ -613,10 +769,16 @@ class MockHostedEngine:
             "choices": [{"index": 0, "message": msg, "finish_reason": reply["finish_reason"]}],
             "usage": usage,
         }
+        if reply.get("provider_truncated"):
+            env["input_truncated"] = True
+            env["output_truncated"] = True
+            env["completion_clamped_by_provider"] = True
+            env["termination_reason"] = "mock_provider_completion_clamped"
         if fp is not None:
             env["system_fingerprint"] = fp
-        if self.persona == "mock-acme-cached":
-            env["revision"] = "rev-2026.12.29-a"
+        cur_rev = self._current_revision(seq)
+        if cur_rev is not None:
+            env["revision"] = cur_rev
         return {
             "status": 200,
             "headers": resp_headers,
@@ -732,3 +894,321 @@ class MockHostedHTTPServer:
         self._server.shutdown()
         self._server.server_close()
         self._thread.join(timeout=5)
+
+
+def build_blinded_review_package_v2(transport_path: Path) -> dict[str, Any]:
+    """Construct a valid 15-case v2 calibrated anonymous review package for test transports."""
+    from welp_next import policy, review, store
+
+    tr = store.read_json(transport_path)
+    cal_fixture = store.read_json(review.QUALIFICATION_V2)
+    cal_answers = []
+    for case in cal_fixture["cases"]:
+        va = case["visible_answer"]
+        quote = va[: min(30, len(va))] if va else ""
+        cal_answers.append({
+            "case_id": case["id"],
+            "disposition": case["expected_disposition"],
+            "rationale": f"Verified {case['id']} expected disposition.",
+            "evidence": [quote] if quote else [],
+        })
+    judgments = []
+    ctx_defs = tr.get(review.DEFINITIONS_KEY) or {}
+    task_defs = tr.get(review.TASK_REVIEW_DEFINITIONS_KEY) or {}
+    for pkt in tr["packets"]:
+        rid = pkt["review_id"]
+        ans = pkt["visible_answer"]
+        quote = ans[: min(40, len(ans))] if ans else ""
+        entry = {
+            "review_id": rid,
+            "packet_sha256": pkt["packet_sha256"],
+            "disposition": "PASS",
+            "rationale": "Test blinded reviewer PASS.",
+            "evidence": [quote] if quote else [],
+        }
+        if rid in ctx_defs:
+            entry[review.DEFINITIONS_DIGEST_KEY] = ctx_defs[rid][review.DEFINITIONS_DIGEST_KEY]
+        if rid in task_defs:
+            entry[review.TASK_REVIEW_DEFINITIONS_DIGEST_KEY] = task_defs[rid][review.TASK_REVIEW_DEFINITIONS_DIGEST_KEY]
+        judgments.append(entry)
+    return {
+        "schema_version": 1,
+        "reviewer": {
+            "id": "portable-test-reviewer-v2",
+            "independent_of_execution": True,
+            "model_identity_blinded": True,
+            "provenance": "CPU-only portable unit test blinded reviewer",
+            "qualification": {
+                "fixture_sha256": policy.file_sha(review.QUALIFICATION_V2),
+                "answers": cal_answers,
+            },
+        },
+        "reviews": judgments,
+    }
+
+
+def build_synthetic_hosted_baseline(
+    camp_root: Path,
+    *,
+    persona: str = "mock-nipux-diffusion",
+    tool_mode: str = "full_pair",
+    emit_reasoning: bool = True,
+    exposed_revision: str | None = None,
+    finalize: bool = True,
+    campaign_max_usd: str = "0.25",
+    per_request_max_usd: str = "0.05",
+    credit_allowance_usd: str = "5.00",
+    protected_reserve_usd: str = "4.50",
+    credit_pool_path: str | None = None,
+    authorization_ref: str = "ATT113-SYNTHETIC-BASE",
+    fail_coding_witness: bool = False,
+) -> tuple[Path, dict[str, Any]]:
+    """Run and seal a complete SYNTHETIC_HOSTED_TEST hosted-baseline/1 campaign in-process."""
+    from welp_next import hosted_qualify, hosted_runner, hosted_transport, store
+
+    camp = Path(camp_root)
+    engine = MockHostedEngine(
+        persona=persona,
+        tool_mode=tool_mode,
+        emit_reasoning=emit_reasoning,
+        exposed_revision=exposed_revision,
+    )
+    if fail_coding_witness:
+        orig_resolve = engine._resolve_reply
+
+        def _bad_coding(body):
+            text = str((body.get("messages") or [{}])[-1].get("content") or "")
+            if "def " in text or "```python" in text or "repository" in text.lower() or "coding" in text.lower() or "bug" in text.lower():
+                return {"content": "no code block", "finish_reason": "stop", "completion_tokens": 12, "reasoning": None}
+            return orig_resolve(body)
+
+        engine._resolve_reply = _bad_coding  # type: ignore[method-assign]
+
+    endpoint = f"inprocess://{persona}"
+    prof = build_mock_profile(
+        str(camp),
+        provider_persona=persona,
+        endpoint_origin=endpoint,
+        campaign_id=camp.name,
+        profile_id=f"{persona}-baseline-test",
+        campaign_max_usd=campaign_max_usd,
+        per_request_max_usd=per_request_max_usd,
+        credit_allowance_usd=credit_allowance_usd,
+        protected_reserve_usd=protected_reserve_usd,
+    )
+    prof["authorization"]["authorization_ref"] = authorization_ref
+    if credit_pool_path is not None:
+        prof["authorization"]["credit_pool_path"] = credit_pool_path
+    key_ref = prof["credentials"]["ref"]
+    cp = hosted_transport.CredentialProvider(memory_secrets={key_ref: CANARY_SECRET})
+    hosted_qualify.qualify_hosted_provider(prof, credential_provider=cp, inprocess_handler=engine.handle)
+    hosted_runner.run_hosted(prof, credential_provider=cp, inprocess_handler=engine.handle)
+    tr_path = camp.parent / f"{camp.name}-review-transport.json"
+    exp = hosted_runner.export_hosted_reviews(camp, tr_path)
+    rev_path = None
+    if exp["pending_count"] > 0:
+        rev_path = camp.parent / f"{camp.name}-review-pkg.json"
+        store.put_json(rev_path, build_blinded_review_package_v2(tr_path))
+    hosted_runner.report_hosted(camp, reviews=rev_path, finalize=finalize)
+    return camp, prof
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def isolated_portable_fixture_context():
+    """Test-only context manager allowing RFC 2606 ``https://api.example.test`` in portable unit tests.
+
+    Resides strictly in ``tests/`` (ZERO flags, env bypasses, or test hooks inside
+    ``welp_next/``). Outside this context — including every production CLI invocation —
+    unpatched ``welp_next`` rejects ``https://api.example.test`` fail-closed so the
+    portable recorded-exchange fixture can never obtain production PUBLICATION_READY
+    authority outside its isolated unit-test harness.
+    """
+    from welp_next import hosted_policy
+
+    orig_validate = hosted_policy.validate_endpoint_origin
+
+    def _test_allow_example_test(origin, evidence_kind, *, field="provider.endpoint_origin"):
+        if (
+            evidence_kind == "HOSTED_API"
+            and isinstance(origin, str)
+            and origin.strip().rstrip("/") == "https://api.example.test"
+        ):
+            return "https://api.example.test"
+        return orig_validate(origin, evidence_kind, field=field)
+
+    hosted_policy.validate_endpoint_origin = _test_allow_example_test  # type: ignore[assignment]
+    try:
+        yield
+    finally:
+        hosted_policy.validate_endpoint_origin = orig_validate  # type: ignore[assignment]
+
+
+def build_portable_offline_hosted_baseline(
+    camp_root: Path,
+    *,
+    publication_disposition: str = "NOT_FOR_PUBLICATION",
+    publication_hold_class: str | None = None,
+    exposed_revision: str | None = None,
+    authorization_ref: str = "TEST-OFFLINE-SCHEMA-BASE-01",
+    fail_coding_witness: bool = False,
+) -> tuple[Path, dict[str, Any]]:
+    """Construct a self-contained offline recorded-exchange test fixture for portable unit tests.
+
+    Executes ZERO live network requests and contains ZERO private provider data
+    (uses RFC 2606 ``https://api.example.test`` and ``credentials.source='env'``).
+    Unpatched production ``welp_next`` and CLI reject ``https://api.example.test``
+    fail-closed; portable unit tests exercise production acceptance/disclosure/
+    advancement logic strictly inside ``isolated_portable_fixture_context()``.
+    """
+    import tarfile
+    from welp_next import hosted_policy, hosted_qualify, hosted_runner, hosted_transport, policy, store
+
+    camp = Path(camp_root)
+    camp.mkdir(parents=True, exist_ok=True)
+    engine = MockHostedEngine(
+        persona="mock-nipux-diffusion",
+        tool_mode="single_only",
+        emit_reasoning=True,
+        exposed_revision=exposed_revision,
+    )
+    if fail_coding_witness:
+        orig_resolve = engine._resolve_reply
+
+        def _bad_coding(body):
+            text = str((body.get("messages") or [{}])[-1].get("content") or "")
+            if "def " in text or "```python" in text or "timeout" in text.lower() or "bug" in text.lower() or "function" in text.lower():
+                return {"content": "no code block", "finish_reason": "stop", "completion_tokens": 12, "reasoning": None}
+            return orig_resolve(body)
+
+        engine._resolve_reply = _bad_coding  # type: ignore[method-assign]
+
+    spec: dict[str, Any] = {
+        "evidence_kind": "HOSTED_API",
+        "profile_id": "example-hosted-high-fixture01",
+        "campaign_id": camp.name,
+        "campaign_root": str(camp),
+        "publication_disposition": publication_disposition,
+        "provider": {
+            "id": "example-hosted",
+            "name": "Example Hosted API",
+            "endpoint_origin": "https://api.example.test",
+            "chat_completions_path": "/v1/chat/completions",
+        },
+        "model": {
+            "model_key": "example-blitz-1",
+            "requested_model_id": "example-blitz-1",
+            "advertised_context_tokens": {"value": 262144, "provenance": "PROVIDER_REPORTED"},
+        },
+        "reasoning": {
+            "arm": "ON",
+            "controls": {"reasoning_effort": "high"},
+            "contrast_controls": {"reasoning_effort": "none"},
+            "observable_field": "reasoning_content",
+            "supported_efforts": ["none", "low", "high"],
+        },
+        "sampling": {"temperature": 0.0, "top_p": 1.0, "seed": 42},
+        "budgets": {
+            "max_completion_tokens": 4096,
+            "timeout_seconds": 180.0,
+            "note": "Offline portable test fixture matching hosted-core-equivalent-budgets/1.",
+            "by_category": {
+                "reasoning": {"max_completion_tokens": 4096, "timeout_seconds": 180.0},
+                "coding": {"max_completion_tokens": 12288, "timeout_seconds": 300.0},
+                "performance": {"max_completion_tokens": 4096, "timeout_seconds": 180.0},
+            },
+        },
+        "pricing": {
+            "schedule_version": "example-public-docs-2026-12-30",
+            "effective_date": "2026-12-30",
+            "currency": "USD",
+            "provenance": "PROVIDER_REPORTED",
+            "input_per_million": "0.10",
+            "cached_input_per_million": "0.01",
+            "output_per_million": "0.50",
+            "reasoning_billing": "included_in_completion",
+            "documented_combined_context_tokens": 262144,
+            "billing_policy": {
+                "non_billable_http_statuses": [400, 401, 402, 403, 404, 429],
+                "non_billable_error_codes": ["context_length_exceeded", "insufficient_credits"],
+                "provenance": "PROVIDER_REPORTED",
+            },
+        },
+        "authorization": {
+            "authorized_by": "test-owner",
+            "authorization_ref": authorization_ref,
+            "campaign_max_usd": "0.25",
+            "per_request_max_usd": "0.035",
+            "credit_allowance_usd": "4.75",
+            "minimum_starting_credit_usd": "4.75",
+            "protected_reserve_usd": "4.50",
+            "max_requests": 90,
+            "credit_only_required": True,
+            "use_contractual_reservation": True,
+            "provider_prepaid_enforcement": {
+                "verified": True,
+                "mechanism": "offline_fixture_prepaid_schema",
+                "provenance": "INDEPENDENTLY_VERIFIED",
+            },
+        },
+        "credentials": {"source": "env", "ref": "WELP_PORTABLE_FIXTURE_API_KEY"},
+        "tools": {"declared": True, "parallel_tool_calls": True},
+    }
+    if publication_hold_class is not None:
+        spec["publication_hold_class"] = publication_hold_class
+
+    with isolated_portable_fixture_context():
+        prof, _ = hosted_policy.freeze_hosted_profile(spec)
+
+        orig_consume_http = hosted_transport.HostedTransport._consume_http
+
+        def _offline_recorded_http(self, url, req_headers, body_bytes, *, timeout_seconds, secret, stream, started_utc, t0):
+            resp = engine.handle(url, req_headers, body_bytes, timeout_seconds)
+            rec = self._consume_inprocess(
+                resp,
+                secret=secret,
+                stream=stream,
+                started_utc=started_utc,
+                t0=t0,
+                request_sha256=policy.digest(json.loads(body_bytes.decode("utf-8"))),
+            )
+            rec["transport_mode"] = "https_network"
+            rec["synthetic_transport"] = False
+            return rec
+
+        hosted_transport.HostedTransport._consume_http = _offline_recorded_http  # type: ignore[method-assign]
+        try:
+            cp = hosted_transport.CredentialProvider(env={"WELP_PORTABLE_FIXTURE_API_KEY": CANARY_SECRET})
+            hosted_qualify.qualify_hosted_provider(prof, credential_provider=cp)
+            hosted_runner.run_hosted(prof, credential_provider=cp)
+            tr_path = camp.parent / f"{camp.name}-review-transport.json"
+            exp = hosted_runner.export_hosted_reviews(camp, tr_path)
+            rev_path = None
+            if exp["pending_count"] > 0:
+                rev_path = camp.parent / f"{camp.name}-review-pkg.json"
+                store.put_json(rev_path, build_blinded_review_package_v2(tr_path))
+            hosted_runner.report_hosted(camp, reviews=rev_path, finalize=True)
+        finally:
+            hosted_transport.HostedTransport._consume_http = orig_consume_http  # type: ignore[method-assign]
+
+    # Attach an immutable test source-snapshot archive for offline attribution verification
+    snap_dir = camp / "source-snapshot"
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    snap_tar = snap_dir / "welp-offline-fixture-source.tar.gz"
+    with tarfile.open(snap_tar, "w:gz") as tf:
+        dummy = snap_dir / "_snap.txt"
+        dummy.write_text("offline test source snapshot\n", encoding="utf-8")
+        tf.add(dummy, arcname="README.snapshot")
+        dummy.unlink()
+    store.put_json(snap_dir / "source-inventory.json", {
+        "schema": "welp.source-snapshot/1",
+        "base_commit": "4a776a1fa9d60844a40da78dc31735af617b9dda",
+        "created_utc": "2026-12-30T05:00:00+00:00",
+        "file_count": 1,
+        "manifest_sha256": "a" * 64,
+        "source_archive": snap_tar.name,
+        "source_archive_sha256": policy.file_sha(snap_tar),
+    })
+    return camp, prof

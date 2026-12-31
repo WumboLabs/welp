@@ -40,6 +40,7 @@ from . import hosted_policy, policy
 ONE_MILLION = Decimal("1000000")
 USD_QUANT = Decimal("0.000000000001")  # 1e-12 USD exact precision
 PROTOCOL_INPUT_OVERHEAD_MARGIN = 256
+SUITE_POOL_POLICY_SCHEMA = "welp.hosted-suite-pool-policy/1"
 
 
 def _now() -> str:
@@ -591,12 +592,126 @@ def _quarantine_incomplete_tail(ledger_path: Path, quarantine_path: Path) -> dic
         return record
 
 
-def reconstruct_credit_pool(pool_ledger_path: Path, authorization: dict) -> dict:
-    """Reconstruct shared multi-campaign credit pool totals from pool-ledger.jsonl."""
+def initialize_shared_suite_pool(
+    pool_dir: Path,
+    *,
+    suite_authorization_ref: str,
+    suite_max_usd: str,
+    per_request_max_usd: str,
+    max_requests: int,
+    credit_allowance_usd: str,
+    protected_reserve_usd: str,
+    minimum_starting_credit_usd: str | None = None,
+    forbidden_authorization_refs: tuple[str, ...] | list[str] = (),
+) -> dict:
+    """Atomically initialize an immutable shared suite financial authorization pool (ATT115 Stage A3).
+
+    Binds one combined monetary ceiling (``suite_max_usd``), one per-request cap
+    (``per_request_max_usd``), one shared billable request ceiling
+    (``max_requests``), one credit allowance + protected reserve, and one
+    ``suite_authorization_ref`` into BOTH ``pool-policy.json`` and an immutable
+    ``pool_init`` genesis event in ``pool-ledger.jsonl``. Refuses re-initializing
+    an existing pool with altered limits (preventing state rollback or limit
+    inflation across independently created continuation campaigns).
+    """
+    if not isinstance(suite_authorization_ref, str) or not suite_authorization_ref.strip():
+        _fail("budget.suite_pool", "non-empty suite_authorization_ref required")
+    norm_ref = suite_authorization_ref.strip()
+    forb = {str(x).strip().lower() for x in forbidden_authorization_refs if str(x).strip()}
+    if norm_ref.lower() in forb:
+        _fail(
+            "budget.suite_pool",
+            f"suite_authorization_ref {norm_ref!r} matches a forbidden/expired historical authorization",
+        )
+    s_max = _d(suite_max_usd, "suite_pool.suite_max_usd", allow_zero=False)
+    req_max = _d(per_request_max_usd, "suite_pool.per_request_max_usd", allow_zero=False)
+    credit = _d(credit_allowance_usd, "suite_pool.credit_allowance_usd", allow_zero=False)
+    reserve = _d(protected_reserve_usd, "suite_pool.protected_reserve_usd", allow_zero=True)
+    if req_max > s_max:
+        _fail("budget.suite_pool", "per_request_max_usd cannot exceed suite_max_usd")
+    if reserve >= credit:
+        _fail("budget.suite_pool", "protected_reserve_usd must be strictly less than credit_allowance_usd")
+    if s_max > (credit - reserve):
+        _fail(
+            "budget.suite_pool",
+            f"suite_max_usd (${format_usd(s_max)}) exceeds available credit above protected reserve (${format_usd(credit - reserve)})",
+        )
+    if not _is_nonneg_int(max_requests) or max_requests < 1:
+        _fail("budget.suite_pool", "positive integer max_requests required")
+    min_start = (
+        format_usd(_d(minimum_starting_credit_usd, "suite_pool.minimum_starting_credit_usd", allow_zero=False))
+        if minimum_starting_credit_usd is not None else format_usd(credit)
+    )
+
+    pdir = hosted_policy.validate_credit_pool_path(str(pool_dir), field="budget.suite_pool.pool_dir")
+    pdir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(pdir, 0o700)
+    except OSError:
+        pass
+    lock_path = pdir / "pool.lock"
+    ledger_path = pdir / "pool-ledger.jsonl"
+    policy_path = pdir / "pool-policy.json"
+
+    pol_body = {
+        "schema": SUITE_POOL_POLICY_SCHEMA,
+        "suite_authorization_ref": norm_ref,
+        "suite_max_usd": format_usd(s_max),
+        "per_request_max_usd": format_usd(req_max),
+        "max_requests": int(max_requests),
+        "credit_allowance_usd": format_usd(credit),
+        "protected_reserve_usd": format_usd(reserve),
+        "minimum_starting_credit_usd": min_start,
+        "forbidden_authorization_refs": sorted(forb),
+    }
+    pol_sha = policy.digest(pol_body)
+    full_pol = {**pol_body, "policy_sha256": pol_sha}
+
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    try:
+        if policy_path.is_file():
+            existing = json.loads(policy_path.read_text(encoding="utf-8"))
+            if existing.get("policy_sha256") != pol_sha:
+                _fail(
+                    "budget.suite_pool",
+                    "existing shared suite pool policy differs; cannot overwrite or inflate active suite authorization",
+                )
+            return existing
+        if ledger_path.is_file() and ledger_path.read_text(encoding="utf-8").strip():
+            _fail(
+                "budget.suite_pool",
+                "pool-ledger.jsonl already has events without matching pool-policy.json; refusing rollback/re-init",
+            )
+        _atomic_write_json(policy_path, full_pol)
+        _fsync_append_jsonl(ledger_path, {
+            "event": "pool_init",
+            "utc": _now(),
+            "policy": pol_body,
+            "policy_sha256": pol_sha,
+        })
+        return full_pol
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
+def reconstruct_credit_pool(
+    pool_ledger_path: Path,
+    authorization: dict,
+    *,
+    pool_policy: dict | None = None,
+) -> dict:
+    """Reconstruct shared multi-campaign credit pool totals & suite limits from pool-ledger.jsonl."""
     credit = _d(authorization["credit_allowance_usd"], "authorization.credit_allowance_usd")
     protected = _d(authorization["protected_reserve_usd"], "authorization.protected_reserve_usd")
     entries: dict[str, dict] = {}
     observed_balances: list[dict] = []
+    genesis_policy: dict | None = None
+    genesis_sha: str | None = None
+    first_event_seen = False
 
     if pool_ledger_path.is_file():
         for lineno, raw_line in enumerate(pool_ledger_path.read_text(encoding="utf-8").splitlines(), 1):
@@ -607,6 +722,20 @@ def reconstruct_credit_pool(pool_ledger_path: Path, authorization: dict) -> dict
             except json.JSONDecodeError as exc:
                 _fail("budget.pool_ledger", f"corrupt JSON on line {lineno}: {exc}")
             kind = ev.get("event")
+            if kind == "pool_init":
+                if genesis_policy is not None:
+                    _fail("budget.pool_ledger", f"duplicate pool_init event on line {lineno}")
+                if first_event_seen:
+                    _fail("budget.pool_ledger", f"pool_init genesis event must appear first (found on line {lineno})")
+                pol = ev.get("policy")
+                psha = ev.get("policy_sha256")
+                if not isinstance(pol, dict) or policy.digest(pol) != psha:
+                    _fail("budget.pool_ledger", f"corrupt pool_init policy digest on line {lineno}")
+                genesis_policy = pol
+                genesis_sha = psha
+                first_event_seen = True
+                continue
+            first_event_seen = True
             if kind == "external_balance_observation":
                 bal = _d(ev.get("observed_balance_usd"), f"pool[{lineno}].observed_balance_usd")
                 observed_balances.append({
@@ -659,36 +788,188 @@ def reconstruct_credit_pool(pool_ledger_path: Path, authorization: dict) -> dict
             else:
                 _fail("budget.pool_ledger", f"unknown event {kind!r} on line {lineno}")
 
+    # Cross-check supplied/on-disk pool_policy against immutable pool_init genesis event (ATT116 Stage A3)
+    disk_pol_path = pool_ledger_path.parent / "pool-policy.json"
+    checked_pol = pool_policy
+    if checked_pol is None and disk_pol_path.is_file():
+        try:
+            checked_pol = json.loads(disk_pol_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            _fail("budget.pool_policy_tampered", f"unreadable pool-policy.json: {exc}")
+
+    # An initialized suite pool (schema == SUITE_POOL_POLICY_SCHEMA) MUST have a matching pool_init genesis event!
+    if isinstance(checked_pol, dict) and checked_pol.get("schema") == SUITE_POOL_POLICY_SCHEMA:
+        if not pool_ledger_path.is_file():
+            _fail(
+                "budget.pool_ledger_missing_genesis",
+                "pool-ledger.jsonl is missing for initialized suite pool (pool-policy.json exists without genesis ledger)",
+            )
+        if genesis_sha is None:
+            _fail(
+                "budget.pool_ledger_missing_genesis",
+                "pool-ledger.jsonl is missing required pool_init genesis event for initialized suite pool",
+            )
+        pol_body_cmp = {k: v for k, v in checked_pol.items() if k != "policy_sha256"}
+        if checked_pol.get("policy_sha256") != genesis_sha or policy.digest(pol_body_cmp) != genesis_sha:
+            _fail(
+                "budget.pool_policy_tampered",
+                "pool-policy.json disagrees with immutable pool_init genesis digest in pool-ledger.jsonl",
+            )
+
+    eff_pol = genesis_policy
+    if pool_policy is not None:
+        if genesis_sha is not None:
+            pol_body_cmp = {k: v for k, v in pool_policy.items() if k != "policy_sha256"}
+            if pool_policy.get("policy_sha256") != genesis_sha or policy.digest(pol_body_cmp) != genesis_sha:
+                _fail(
+                    "budget.pool_policy_tampered",
+                    "pool-policy.json disagrees with immutable pool_init genesis digest in pool-ledger.jsonl",
+                )
+        if eff_pol is None:
+            eff_pol = pool_policy
+    elif genesis_sha is not None:
+        if not disk_pol_path.is_file():
+            _fail("budget.pool_policy_tampered", "pool-policy.json missing for initialized suite pool")
+        disk_pol = json.loads(disk_pol_path.read_text(encoding="utf-8"))
+        disk_body_cmp = {k: v for k, v in disk_pol.items() if k != "policy_sha256"}
+        if disk_pol.get("policy_sha256") != genesis_sha or policy.digest(disk_body_cmp) != genesis_sha:
+            _fail("budget.pool_policy_tampered", "on-disk pool-policy.json disagrees with immutable pool_init digest")
+    elif eff_pol is None and checked_pol is not None:
+        eff_pol = checked_pol
+
+    if eff_pol is not None:
+        if eff_pol.get("credit_allowance_usd") is not None:
+            credit = min(credit, _d(eff_pol["credit_allowance_usd"], "pool_policy.credit_allowance_usd"))
+        if eff_pol.get("protected_reserve_usd") is not None:
+            protected = max(protected, _d(eff_pol["protected_reserve_usd"], "pool_policy.protected_reserve_usd"))
+
+    suite_max_usd_dec: Decimal | None = None
+    suite_per_req_dec: Decimal | None = None
+    suite_max_req: int | None = None
+    suite_auth_ref: str | None = None
+    if eff_pol is not None:
+        if eff_pol.get("suite_max_usd") is not None:
+            suite_max_usd_dec = _d(eff_pol["suite_max_usd"], "pool_policy.suite_max_usd")
+        if eff_pol.get("per_request_max_usd") is not None:
+            suite_per_req_dec = _d(eff_pol["per_request_max_usd"], "pool_policy.per_request_max_usd")
+        if eff_pol.get("max_requests") is not None:
+            suite_max_req = int(eff_pol["max_requests"])
+        if eff_pol.get("suite_authorization_ref") is not None:
+            suite_auth_ref = str(eff_pol["suite_authorization_ref"])
+
     settled = sum((_d(r["settled_usd"]) for r in entries.values() if r["status"] in ("SETTLED", "RECONCILED")), Decimal("0"))
     outstanding = sum((_d(r["reserved_usd"]) for r in entries.values() if r["status"] in ("RESERVED", "DISPATCHED")), Decimal("0"))
     unresolved = sum((_d(r["reserved_usd"]) for r in entries.values() if r["status"] == "UNRESOLVED"), Decimal("0"))
     committed = settled + outstanding + unresolved
 
-    # Account for external balance tightening (e.g., external spend outside WELP)
     effective_pool_ceiling = credit - protected
+    if suite_max_usd_dec is not None:
+        effective_pool_ceiling = min(effective_pool_ceiling, suite_max_usd_dec)
+
     if observed_balances:
         latest = observed_balances[-1]
         obs_bal = _d(latest["observed_balance_usd"])
         committed_at_obs = _d(latest["committed_at_observation_usd"])
-        # Remaining spendable cannot exceed (observed_balance - protected) - (new spend since observation)
         spend_since_obs = max(Decimal("0"), committed - committed_at_obs)
         remaining_from_obs = obs_bal - protected - spend_since_obs
         remaining_pool = min(effective_pool_ceiling - committed, remaining_from_obs)
     else:
         remaining_pool = effective_pool_ceiling - committed
 
+    req_count = len(entries)
+    rem_requests = (suite_max_req - req_count) if suite_max_req is not None else None
+    unresolved_ids = sorted(k for k, r in entries.items() if r["status"] == "UNRESOLVED")
+    participants = sorted({str(r["campaign_id"]) for r in entries.values() if r.get("campaign_id")})
+
     return {
         "currency": "USD",
+        "policy_sha256": genesis_sha,
+        "suite_authorization_ref": suite_auth_ref,
+        "suite_max_usd": format_usd(suite_max_usd_dec) if suite_max_usd_dec is not None else None,
+        "suite_per_request_max_usd": format_usd(suite_per_req_dec) if suite_per_req_dec is not None else None,
+        "pool_max_requests": suite_max_req,
+        "pool_request_count": req_count,
+        "pool_remaining_requests": rem_requests,
         "credit_allowance_usd": format_usd(credit),
         "protected_reserve_usd": format_usd(protected),
         "pool_spendable_limit_usd": format_usd(effective_pool_ceiling),
         "pool_settled_usd": format_usd(settled),
         "pool_outstanding_reserved_usd": format_usd(outstanding),
         "pool_unresolved_usd": format_usd(unresolved),
+        "pool_unresolved_ids": unresolved_ids,
         "pool_committed_usd": format_usd(committed),
         "pool_remaining_spendable_usd": format_usd(remaining_pool),
+        "participants": participants,
         "observed_balances": observed_balances,
         "entries": entries,
+    }
+
+
+def verify_campaign_pool_consistency(
+    campaign_id: str,
+    campaign_ledger_path: Path,
+    pool_ledger_path: Path,
+    authorization: dict,
+    pricing: dict,
+    *,
+    pool_policy: dict | None = None,
+) -> dict:
+    """Verify bidirectional consistency between a campaign ledger and its shared credit pool (ATT116 Stage A3).
+
+    Detects:
+    - A campaign settlement or reservation missing from ``pool-ledger.jsonl``.
+    - A shared pool entry for ``campaign_id`` missing from the campaign's ``ledger.jsonl``.
+    - Status or amount discrepancies between the two ledgers for the same ``reservation_id``.
+    """
+    camp_st = reconstruct_ledger(campaign_ledger_path, authorization, pricing)
+    pool_st = reconstruct_credit_pool(pool_ledger_path, authorization, pool_policy=pool_policy)
+    camp_res = camp_st.get("reservations") or {}
+    is_probe_ledger = any(str(k).startswith("continuity-probe-") for k in camp_res)
+    pool_for_camp = {
+        rec["reservation_id"]: rec
+        for rec in (pool_st.get("entries") or {}).values()
+        if rec.get("campaign_id") == campaign_id
+        and (is_probe_ledger or not str(rec.get("reservation_id", "")).startswith("continuity-probe-"))
+    }
+
+    missing_in_pool = sorted(set(camp_res) - set(pool_for_camp))
+    if missing_in_pool:
+        _fail(
+            "budget.pool_campaign_mismatch",
+            f"shared pool ledger is missing {len(missing_in_pool)} reservation(s) recorded in campaign "
+            f"{campaign_id!r}: {missing_in_pool[:5]}",
+        )
+    missing_in_campaign = sorted(set(pool_for_camp) - set(camp_res))
+    if missing_in_campaign:
+        _fail(
+            "budget.pool_campaign_mismatch",
+            f"campaign ledger {campaign_id!r} is missing {len(missing_in_campaign)} reservation(s) "
+            f"recorded in shared pool ledger: {missing_in_campaign[:5]}",
+        )
+    for rid, crec in camp_res.items():
+        prec = pool_for_camp[rid]
+        if crec.get("status") != prec.get("status"):
+            _fail(
+                "budget.pool_campaign_mismatch",
+                f"status mismatch on {campaign_id}::{rid}: campaign={crec.get('status')!r} != pool={prec.get('status')!r}",
+            )
+        if _d(crec["reserved_usd"]) != _d(prec["reserved_usd"]):
+            _fail(
+                "budget.pool_campaign_mismatch",
+                f"reserved_usd mismatch on {campaign_id}::{rid}: campaign={crec['reserved_usd']} != pool={prec['reserved_usd']}",
+            )
+        if crec.get("status") in ("SETTLED", "RECONCILED"):
+            if _d(crec["settled_usd"]) != _d(prec["settled_usd"]):
+                _fail(
+                    "budget.pool_campaign_mismatch",
+                    f"settled_usd mismatch on {campaign_id}::{rid}: campaign={crec['settled_usd']} != pool={prec['settled_usd']}",
+                )
+    return {
+        "consistent": True,
+        "campaign_id": campaign_id,
+        "checked_reservations": len(camp_res),
+        "campaign_settled_usd": camp_st["settled_usd"],
+        "pool_settled_usd": pool_st["pool_settled_usd"],
     }
 
 
@@ -725,7 +1006,10 @@ class ExpenditureLedger:
         self.max_requests = int(self.authorization["max_requests"])
 
         pool_raw = self.authorization.get("credit_pool_path")
-        self.pool_dir = Path(pool_raw) if pool_raw else None
+        self.pool_dir = (
+            hosted_policy.validate_credit_pool_path(pool_raw, field="authorization.credit_pool_path")
+            if pool_raw else None
+        )
         if self.pool_dir is not None:
             self.pool_dir.mkdir(parents=True, exist_ok=True)
             try:
@@ -864,24 +1148,53 @@ class ExpenditureLedger:
         return self._with_locks(_op)
 
     def _find_retained_exchange(self, evidence_root: Path | None, reservation_id: str, unit_id: str | None) -> dict | None:
+        """Scan ALL attempt directories for a retained complete exchange matching reservation_id.
+
+        Supports crash recovery both when ``financial.json`` was written and when the
+        process crashed after storing ``exchange.json`` + ``usage.json`` + ``response.json``
+        but before settlement or ``financial.json`` creation.
+        """
         if evidence_root is None or not unit_id:
             return None
-        edir = Path(evidence_root) / unit_id / "0001"
-        if not edir.is_dir():
+        udir = Path(evidence_root) / unit_id
+        if not udir.is_dir():
             return None
-        for fpath in sorted(edir.glob("*financial.json")):
-            try:
-                fin = json.loads(fpath.read_text(encoding="utf-8"))
-            except Exception:
-                continue
-            if fin.get("reservation_id") == reservation_id:
+        attempt_dirs = sorted(p for p in udir.iterdir() if p.is_dir())
+        for edir in attempt_dirs:
+            # 1. Match directly via *exchange.json carrying reservation_id (covers pre-settlement crashes!)
+            for ex_path in sorted(edir.glob("*exchange.json")):
+                try:
+                    ex = json.loads(ex_path.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                if ex.get("reservation_id") != reservation_id:
+                    continue
+                prefix = ex_path.name[:-len("exchange.json")]
+                us_path = edir / f"{prefix}usage.json"
+                if us_path.is_file():
+                    try:
+                        us = json.loads(us_path.read_text(encoding="utf-8"))
+                    except Exception:
+                        continue
+                    return {**ex, "usage": us, "attempt_id": edir.name}
+            # 2. Fallback: match via *financial.json (backward compatible with hosted-baseline/1)
+            for fpath in sorted(edir.glob("*financial.json")):
+                try:
+                    fin = json.loads(fpath.read_text(encoding="utf-8"))
+                except Exception:
+                    continue
+                if fin.get("reservation_id") != reservation_id:
+                    continue
                 prefix = fpath.name[:-len("financial.json")]
                 ex_path = edir / f"{prefix}exchange.json"
                 us_path = edir / f"{prefix}usage.json"
                 if ex_path.is_file() and us_path.is_file():
-                    ex = json.loads(ex_path.read_text(encoding="utf-8"))
-                    us = json.loads(us_path.read_text(encoding="utf-8"))
-                    return {**ex, "usage": us}
+                    try:
+                        ex = json.loads(ex_path.read_text(encoding="utf-8"))
+                        us = json.loads(us_path.read_text(encoding="utf-8"))
+                    except Exception:
+                        continue
+                    return {**ex, "usage": us, "attempt_id": edir.name}
         return None
 
     def record_external_balance_observation(
@@ -1033,10 +1346,14 @@ class ExpenditureLedger:
                     f"exceeds spendable limit ${st['spendable_limit_usd']} "
                     f"(remaining=${st['remaining_spendable_usd']}, protected_reserve=${self.authorization['protected_reserve_usd']})",
                 )
-            # Shared multi-campaign credit pool check (enforces consistent protected reserve & allowance)!
+            # Shared multi-campaign credit & suite authorization pool check (ATT115 Stage A3)!
             if self.pool_ledger_path is not None:
                 cur_credit = _d(self.authorization["credit_allowance_usd"], "authorization.credit_allowance_usd")
                 cur_reserve = _d(self.authorization["protected_reserve_usd"], "authorization.protected_reserve_usd")
+                cur_camp_max = _d(self.authorization["campaign_max_usd"], "authorization.campaign_max_usd")
+                cur_per_req = self.per_request_max
+                cur_max_req = self.max_requests
+                ppol = None
                 if self.pool_policy_path is not None and self.pool_policy_path.is_file():
                     ppol = json.loads(self.pool_policy_path.read_text(encoding="utf-8"))
                     saved_credit = _d(ppol["credit_allowance_usd"], "pool_policy.credit_allowance_usd")
@@ -1048,20 +1365,72 @@ class ExpenditureLedger:
                             f"protected_reserve_usd=${format_usd(cur_reserve)} weakens shared pool "
                             f"limits (credit<=${format_usd(saved_credit)}, reserve>=${format_usd(saved_reserve)})",
                         )
+                    if ppol.get("suite_max_usd") is not None:
+                        saved_smax = _d(ppol["suite_max_usd"], "pool_policy.suite_max_usd")
+                        if cur_camp_max > saved_smax:
+                            _fail(
+                                "budget.pool_policy_conflict",
+                                f"campaign_max_usd (${format_usd(cur_camp_max)}) exceeds shared suite_max_usd (${format_usd(saved_smax)})",
+                            )
+                    if ppol.get("per_request_max_usd") is not None:
+                        saved_pr = _d(ppol["per_request_max_usd"], "pool_policy.per_request_max_usd")
+                        if cur_per_req > saved_pr or reserve_usd > saved_pr:
+                            _fail(
+                                "budget.pool_per_request_max_usd",
+                                f"per-request cap/reserve (${format_usd(max(cur_per_req, reserve_usd))}) exceeds shared suite per_request_max_usd (${format_usd(saved_pr)})",
+                            )
+                    if ppol.get("max_requests") is not None:
+                        saved_mreq = int(ppol["max_requests"])
+                        if cur_max_req > saved_mreq:
+                            _fail(
+                                "budget.pool_policy_conflict",
+                                f"campaign max_requests ({cur_max_req}) exceeds shared suite max_requests ({saved_mreq})",
+                            )
+                    if ppol.get("suite_authorization_ref"):
+                        expected_sref = str(ppol["suite_authorization_ref"]).strip()
+                        got_sref = str(
+                            self.authorization.get("suite_authorization_ref")
+                            or self.authorization.get("authorization_ref")
+                            or ""
+                        ).strip()
+                        if got_sref != expected_sref:
+                            _fail(
+                                "budget.pool_authorization_ref_mismatch",
+                                f"campaign suite_authorization_ref {got_sref!r} does not match shared suite pool authorization {expected_sref!r}",
+                            )
+                    forb_refs = {str(x).strip().lower() for x in (ppol.get("forbidden_authorization_refs") or [])}
+                    if str(self.authorization.get("authorization_ref") or "").strip().lower() in forb_refs:
+                        _fail(
+                            "budget.pool_forbidden_authorization_ref",
+                            f"campaign authorization_ref {self.authorization.get('authorization_ref')!r} is forbidden/expired by shared suite policy",
+                        )
                 elif self.pool_policy_path is not None:
                     _atomic_write_json(self.pool_policy_path, {
                         "credit_allowance_usd": format_usd(cur_credit),
                         "protected_reserve_usd": format_usd(cur_reserve),
                         "created_by_campaign_id": self.campaign_id,
                     })
-                pst = reconstruct_credit_pool(self.pool_ledger_path, self.authorization)
+                pst = reconstruct_credit_pool(self.pool_ledger_path, self.authorization, pool_policy=ppol)
+                verify_campaign_pool_consistency(
+                    self.campaign_id,
+                    self.ledger_path,
+                    self.pool_ledger_path,
+                    self.authorization,
+                    self.pricing,
+                    pool_policy=ppol,
+                )
+                if pst["pool_max_requests"] is not None and pst["pool_request_count"] >= pst["pool_max_requests"]:
+                    _fail(
+                        "budget.pool_max_requests_exceeded",
+                        f"shared suite max_requests ({pst['pool_max_requests']}) exhausted across participants {pst['participants']}",
+                    )
                 pool_rem = _d(pst["pool_remaining_spendable_usd"])
                 if reserve_usd > pool_rem:
                     _fail(
                         "budget.pool_limit_exceeded",
                         f"shared credit pool remaining ${pst['pool_remaining_spendable_usd']} "
-                        f"(pool_committed=${pst['pool_committed_usd']}, protected_reserve=${pst['protected_reserve_usd']}) "
-                        f"cannot cover reserve ${reserve_usd_str}",
+                        f"(pool_committed=${pst['pool_committed_usd']}, suite_max=${pst['suite_max_usd']}, "
+                        f"protected_reserve=${pst['protected_reserve_usd']}) cannot cover reserve ${reserve_usd_str}",
                     )
 
             event = {

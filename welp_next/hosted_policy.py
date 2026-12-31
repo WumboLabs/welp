@@ -139,6 +139,16 @@ HOSTED_PUBLICATION_DISPOSITIONS = (
     "PRIVATE_PENDING_REVIEW",
     "PUBLIC_ELIGIBLE_PENDING_ACCEPTANCE",
 )
+HOSTED_PUBLICATION_HOLD_CLASSES = (
+    "DEFAULT_DEVELOPMENT_HOLD",
+    "PENDING_SCIENTIFIC_REVIEW",
+    "DISCRETIONARY_OWNER_HOLD",
+    "QUALIFICATION_PRIVATE_HOLD",
+    "BINDING_EXTERNAL_RESTRICTION",
+    "IRREVOCABLE_PRIVATE_RESTRICTION",
+    "SYNTHETIC_EXCLUSION",
+    "AMBIGUOUS_AUTHORITY",
+)
 
 # Pinned canonical digest for the 60-identity hosted-baseline/1 fixture.
 # Superseded ATT109 preliminary digest (prior to pinning Core-equivalent completion
@@ -175,6 +185,69 @@ _EXTERNAL_PRIVATE_DATA_RE = re.compile(
 
 def _fail(field: str, message: str) -> None:
     raise policy.CheckError(f"{field}: {message}", field=field)
+
+
+def validate_credit_pool_path(raw_path: Any, *, field: str = "authorization.credit_pool_path") -> Path:
+    """Validate shared credit-pool directory semantics using actual filesystem checks (ATT116 Stage A3).
+
+    Accepts a directory path (existing or not-yet-created) and fails closed if
+    the path (or an existing ancestor) is a regular file, symlink, or other
+    non-directory inode — e.g. when a caller accidentally passes
+    ``.../pool-ledger.jsonl`` instead of the shared pool directory. Never uses
+    a brittle filename-suffix-only rule.
+    """
+    import os as _os
+    from pathlib import Path as _Path
+    import stat as _stat
+
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        _fail(field, "non-empty filesystem directory path string or null required")
+    p = _Path(raw_path.strip())
+    # Check target path itself first (without following symlinks)
+    try:
+        st = _os.lstat(p)
+    except FileNotFoundError:
+        st = None
+    except NotADirectoryError as exc:
+        _fail(
+            field,
+            f"credit_pool_path {raw_path!r} has a non-directory parent component ({exc}); "
+            "pass the shared credit-pool directory path, not a file path",
+        )
+    except OSError as exc:
+        _fail(field, f"credit_pool_path {raw_path!r} cannot be inspected ({exc})")
+
+    if st is not None:
+        if _stat.S_ISLNK(st.st_mode):
+            _fail(
+                field,
+                f"credit_pool_path {raw_path!r} must be a real directory, not a symlink",
+            )
+        if not _stat.S_ISDIR(st.st_mode):
+            _fail(
+                field,
+                f"credit_pool_path {raw_path!r} must reference the shared credit-pool directory, "
+                "not an existing file (pass the containing pool directory rather than pool-ledger.jsonl)",
+            )
+    else:
+        # Walk up to nearest existing ancestor to reject non-directory parents cleanly
+        anc = p.parent
+        while anc != anc.parent:
+            try:
+                ast = _os.lstat(anc)
+            except FileNotFoundError:
+                anc = anc.parent
+                continue
+            except OSError as exc:
+                _fail(field, f"credit_pool_path ancestor {str(anc)!r} unreadable ({exc})")
+            if not _stat.S_ISDIR(ast.st_mode):
+                _fail(
+                    field,
+                    f"credit_pool_path {raw_path!r} has non-directory ancestor {str(anc)!r}; "
+                    "pass a valid shared credit-pool directory path",
+                )
+            break
+    return p
 
 
 def _is_int(value: Any) -> bool:
@@ -268,11 +341,15 @@ def validate_endpoint_origin(origin: Any, evidence_kind: str, *, field: str = "p
                 _fail(field, "loopback synthetic test endpoint requires an explicit port")
             return origin
         _fail(field, "SYNTHETIC_HOSTED_TEST is restricted strictly to inprocess:// or http://127.0.0.1:<port>")
-    # Real HOSTED_API requires HTTPS to a non-private, non-loopback host.
+    # Real HOSTED_API requires HTTPS to a non-private, non-loopback, non-reserved host.
     if parsed.scheme != "https":
         _fail(field, "HOSTED_API requires https:// endpoint origin")
-    if host.lower() in ("localhost",) or host.lower().endswith(".local"):
-        _fail(field, "HOSTED_API forbids local/private hostnames")
+    lhost = host.lower().rstrip(".")
+    if (
+        lhost in ("localhost", "example", "test", "invalid", "local", "internal")
+        or lhost.endswith((".local", ".localhost", ".test", ".invalid", ".example", ".internal"))
+    ):
+        _fail(field, "HOSTED_API forbids local, private, or RFC 2606/6761 reserved test hostnames")
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
@@ -385,8 +462,10 @@ def validate_authorization(auth: Any, evidence_kind: str, *, field: str = "autho
             "credit-only HOSTED_API execution requires verified provider-side prepaid/hard-cap enforcement",
         )
     if auth.get("credit_pool_path") is not None:
-        if not isinstance(auth["credit_pool_path"], str) or not auth["credit_pool_path"].strip():
-            _fail(f"{field}.credit_pool_path", "non-empty filesystem path string or null required")
+        validate_credit_pool_path(auth["credit_pool_path"], field=f"{field}.credit_pool_path")
+    if auth.get("suite_authorization_ref") is not None:
+        if not isinstance(auth["suite_authorization_ref"], str) or not auth["suite_authorization_ref"].strip():
+            _fail(f"{field}.suite_authorization_ref", "non-empty string or null required")
     if auth.get("allow_operational_estimate_bounds") is not None:
         if not isinstance(auth["allow_operational_estimate_bounds"], bool):
             _fail(f"{field}.allow_operational_estimate_bounds", "boolean required")
@@ -604,6 +683,11 @@ def validate_hosted_profile(profile: Any, *, canaries: tuple[str, ...] = ()) -> 
         _fail("credentials", "object {source, ref} required")
     if creds.get("source") not in HOSTED_CREDENTIAL_SOURCES:
         _fail("credentials.source", f"must be one of {HOSTED_CREDENTIAL_SOURCES}")
+    if ek == "HOSTED_API" and creds.get("source") == "memory_provider":
+        _fail(
+            "credentials.source",
+            "HOSTED_API forbids test-only 'memory_provider' credentials; use 'env' or 'file'",
+        )
     if not isinstance(creds.get("ref"), str) or not creds["ref"].strip():
         _fail("credentials.ref", "non-empty credential reference required")
 
@@ -629,6 +713,12 @@ def validate_hosted_profile(profile: Any, *, canaries: tuple[str, ...] = ()) -> 
         _fail("publication_disposition", f"must be one of {HOSTED_PUBLICATION_DISPOSITIONS}")
     if ek == "SYNTHETIC_HOSTED_TEST" and pub != "NOT_FOR_PUBLICATION":
         _fail("publication_disposition", "SYNTHETIC_HOSTED_TEST must remain NOT_FOR_PUBLICATION")
+    hold_cls = profile.get("publication_hold_class")
+    if hold_cls is not None:
+        if hold_cls not in HOSTED_PUBLICATION_HOLD_CLASSES:
+            _fail("publication_hold_class", f"must be one of {HOSTED_PUBLICATION_HOLD_CLASSES}")
+        if ek == "SYNTHETIC_HOSTED_TEST" and hold_cls != "SYNTHETIC_EXCLUSION":
+            _fail("publication_hold_class", "SYNTHETIC_HOSTED_TEST hold class must be 'SYNTHETIC_EXCLUSION'")
 
 
 def freeze_hosted_profile(spec: dict) -> tuple[dict, dict]:
@@ -709,6 +799,46 @@ def freeze_hosted_profile(spec: dict) -> tuple[dict, dict]:
         "profile_revision": policy.digest(prof),
     }
     return prof, meta
+
+
+def verify_hosted_exchange_provenance(
+    profile: dict[str, Any],
+    exchange: dict[str, Any],
+    *,
+    field: str = "hosted.exchange",
+) -> None:
+    """Enforce structural transport-vs-evidence_kind provenance consistency.
+
+    - For ``HOSTED_API``: forbids synthetic/inprocess/loopback transport records,
+      forbids ``memory_provider`` credentials, and requires any recorded
+      ``observed_identity.endpoint_origin`` to match the validated HTTPS origin.
+    - Note (trust boundary): offline structural checks reject synthetic transport
+      and relabeled profiles, while external provider exchange authenticity also
+      depends on trusted host execution custody and owner acceptance/disclosure
+      authority.
+    """
+    if not isinstance(exchange, dict):
+        return
+    ek = profile.get("evidence_kind")
+    if ek != "HOSTED_API":
+        return
+    if (profile.get("credentials") or {}).get("source") == "memory_provider":
+        _fail(field, "HOSTED_API campaign cannot use test-only memory_provider credentials")
+    tmode = exchange.get("transport_mode")
+    if tmode is not None and tmode != "https_network":
+        _fail(
+            field,
+            f"HOSTED_API forbids non-HTTPS/synthetic transport_mode {tmode!r} in recorded exchange evidence",
+        )
+    if exchange.get("synthetic_transport") is True:
+        _fail(field, "HOSTED_API forbids synthetic_transport=true exchange evidence")
+    expected_origin = (profile.get("provider") or {}).get("endpoint_origin", "").rstrip("/")
+    obs_origin = ((exchange.get("observed_identity") or {}).get("endpoint_origin") or "").rstrip("/")
+    if obs_origin and expected_origin and obs_origin != expected_origin:
+        _fail(
+            field,
+            f"exchange observed endpoint_origin {obs_origin!r} disagrees with profile origin {expected_origin!r}",
+        )
 
 
 def detect_identity_drift(profile: dict, observed: dict, baseline_observed: dict | None = None) -> dict:

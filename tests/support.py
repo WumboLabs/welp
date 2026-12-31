@@ -403,20 +403,21 @@ def _cli_env():
     env = dict(os.environ)
     existing = env.get('PYTHONPATH')
     env['PYTHONPATH'] = str(PROJECT_ROOT) + (os.pathsep + existing if existing else '')
+    env['PYTHONDONTWRITEBYTECODE'] = '1'
     return env
 
 
 def cli(args, timeout=300):
     """Run the real CLI as a subprocess from the project root."""
     return subprocess.run(
-        [sys.executable, '-m', 'welp_next', *[str(a) for a in args]],
+        [sys.executable, '-B', '-m', 'welp_next', *[str(a) for a in args]],
         cwd=str(PROJECT_ROOT), env=_cli_env(), capture_output=True, text=True,
         timeout=timeout)
 
 
 def popen_cli(args):
     return subprocess.Popen(
-        [sys.executable, '-m', 'welp_next', *[str(a) for a in args]],
+        [sys.executable, '-B', '-m', 'welp_next', *[str(a) for a in args]],
         cwd=str(PROJECT_ROOT), env=_cli_env(), stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, text=True)
 

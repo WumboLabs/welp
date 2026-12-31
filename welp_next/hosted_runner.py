@@ -106,7 +106,8 @@ def _task_applicability(profile: dict, task: dict, capabilities: dict | None = N
 
     for req in task.get("requires") or ():
         if req == "sandbox":
-            ok, reason = sandbox.bwrap_usable()
+            prot = (Path(profile["campaign_root"]),) if profile.get("campaign_root") else ()
+            ok, reason, _ = sandbox.coding_sandbox_readiness(protected_roots=prot)
             if not ok:
                 return False, f"INTEGRATION_BLOCKED: isolated coding sandbox unavailable ({reason})"
         elif req == "practical_context":
@@ -904,6 +905,8 @@ def reconcile_hosted(
     if not ppath.is_file():
         ppath = croot / "qualification" / "profile.json"
     if not ppath.is_file():
+        ppath = croot / "frozen-profile.json"
+    if not ppath.is_file():
         _fail("hosted.reconcile", "no hosted profile.json found in campaign")
     profile = store.read_json(ppath)
     ledger = hosted_budget.ExpenditureLedger(croot / "budget", profile)
@@ -931,6 +934,8 @@ def observe_hosted_balance(
     ppath = sdir / "profile.json"
     if not ppath.is_file():
         ppath = croot / "qualification" / "profile.json"
+    if not ppath.is_file():
+        ppath = croot / "frozen-profile.json"
     if not ppath.is_file():
         _fail("hosted.observe_balance", "no hosted profile.json found in campaign")
     profile = store.read_json(ppath)
@@ -1636,6 +1641,30 @@ def validate_hosted_campaign(campaign_root: Path, *, canaries: tuple[str, ...] =
 
     profile = store.read_json(sdir / "profile.json")
     hosted_policy.validate_hosted_profile(profile, canaries=canaries)
+    # Cross-check frozen-profile.json and qualification profile consistency (Area A)
+    qprof_path = croot / "qualification" / "profile.json"
+    if qprof_path.is_file():
+        qprof = store.read_json(qprof_path)
+        for pfield, qval, sval in (
+            ("evidence_kind", qprof.get("evidence_kind"), profile.get("evidence_kind")),
+            ("campaign_id", qprof.get("campaign_id"), profile.get("campaign_id")),
+            ("endpoint_origin", (qprof.get("provider") or {}).get("endpoint_origin"), (profile.get("provider") or {}).get("endpoint_origin")),
+            ("profile_revision", policy.digest(qprof), policy.digest(profile)),
+        ):
+            if qval != sval:
+                _fail("replay.hosted.provenance", f"qualification vs section {pfield} mismatch ({qval!r} != {sval!r})")
+    fprof_path = croot / "frozen-profile.json"
+    if fprof_path.is_file():
+        fprof = store.read_json(fprof_path)
+        if policy.digest(fprof) != policy.digest(profile):
+            _fail("replay.hosted.provenance", "frozen-profile.json differs from section profile.json")
+    if profile.get("evidence_kind") == "HOSTED_API":
+        qev_root = croot / "qualification" / "evidence"
+        if qev_root.is_dir():
+            for qex in sorted(qev_root.rglob("*exchange.json")):
+                hosted_policy.verify_hosted_exchange_provenance(
+                    profile, store.read_json(qex), field=f"replay.hosted.qualification.{qex.name}"
+                )
     fixture = store.read_json(sdir / "fixture.json")
     expected_fixture = hosted_policy.load_hosted_fixture()
     if policy.digest(fixture) != policy.digest(expected_fixture):
@@ -1670,7 +1699,7 @@ def validate_hosted_campaign(campaign_root: Path, *, canaries: tuple[str, ...] =
         saved_score = store.read_json(edir / "score.json")
         task = tasks_by_id[uid]
 
-        # Canary/secret leak check across all JSON/text files in attempt dir
+        # Canary/secret leak check & transport provenance check across all attempt files
         for f in sorted(edir.iterdir()):
             if f.is_file() and f.suffix in (".json", ".jsonl", ".txt", ".raw"):
                 hosted_policy.scan_for_secrets(
@@ -1678,6 +1707,10 @@ def validate_hosted_campaign(campaign_root: Path, *, canaries: tuple[str, ...] =
                     field=f"evidence.{uid}.{f.name}",
                     canaries=canaries,
                 )
+                if f.name.endswith("exchange.json"):
+                    hosted_policy.verify_hosted_exchange_provenance(
+                        profile, store.read_json(f), field=f"replay.hosted.{uid}.{f.name}"
+                    )
 
         # Hosted practical-context byte-exact reconstruction
         if task["category"] == "context":
@@ -1769,83 +1802,31 @@ def validate_hosted_campaign(campaign_root: Path, *, canaries: tuple[str, ...] =
     }
 
 
-def export_hosted_public(campaign_root: Path, *, canaries: tuple[str, ...] = ()) -> dict:
-    """Build a public-safe overlay for a verified hosted campaign without mutating registries."""
-    croot = Path(campaign_root)
-    val = validate_hosted_campaign(croot, canaries=canaries)
-    sdir = _section_dir(croot)
-    summary = store.read_json(sdir / "summary.json")
+def export_hosted_public(
+    campaign_root: Path,
+    *,
+    acceptance: dict | None = None,
+    review_source: Path | None = None,
+    disclosure: dict | None = None,
+    authorization_source: Path | None = None,
+    rights_record: Path | None = None,
+    disclosure_scope: dict | None = None,
+    supplemental_evidence: list[dict] | None = None,
+    destination: Path | None = None,
+    canaries: tuple[str, ...] = (),
+) -> dict:
+    """Build a verified Hosted public-safe derivative (held by default unless separately authorized)."""
+    from . import hosted_publication
 
-    disposition = summary["publication_disposition"]
-    if summary["evidence_kind"] == "SYNTHETIC_HOSTED_TEST":
-        disposition = "NOT_FOR_PUBLICATION"
-    elif disposition != "NOT_FOR_PUBLICATION":
-        # Hosted foundations are prospective Development; hold public promotion until authorized.
-        disposition = "NOT_FOR_PUBLICATION"
-
-    profile = store.read_json(sdir / "profile.json")
-    ctx_summary = summary.get("context_summary") or _summarize_context_observations(
-        summary.get("context_observations") or {}, profile
+    return hosted_publication.export_hosted_derivative(
+        campaign_root,
+        acceptance=acceptance,
+        review_source=review_source,
+        disclosure=disclosure,
+        authorization_source=authorization_source,
+        rights_record=rights_record,
+        disclosure_scope=disclosure_scope,
+        supplemental_evidence=supplemental_evidence,
+        destination=destination,
+        canaries=canaries,
     )
-    fin = summary["financial"]
-    prov_conf_avail = bool(fin.get("provider_confirmed_billing_available"))
-    overlay = {
-        "schema": "welp.hosted-public-export/1",
-        "evaluation_family": hosted_policy.EVALUATION_FAMILY,
-        "methodology": hosted_policy.METHODOLOGY_HOSTED_V1,
-        "evidence_kind": summary["evidence_kind"],
-        "disposition": disposition,
-        "synthetic": summary["evidence_kind"] == "SYNTHETIC_HOSTED_TEST",
-        "provider": summary["provider"],
-        "model": {
-            "model_key": summary["model"]["model_key"],
-            "requested_model_id": summary["model"]["requested_model_id"],
-            "exposed_revision": ((summary["model"].get("observed_identity") or {}).get("exposed_revision")),
-            "advertised_context_tokens": summary["model"]["advertised_context_tokens"],
-            "backend_properties": summary["model"]["backend_properties"],
-        },
-        "reasoning": summary["reasoning"],
-        "evaluation_window": summary["evaluation_window"],
-        "fixture_id": summary["fixture_id"],
-        "fixture_sha256": summary["fixture_sha256"],
-        "manifest_sha256": val["manifest_sha256"],
-        "capability_totals": summary["capability_totals"],
-        "performance_totals": summary["performance_totals"],
-        "categories": summary["categories"],
-        "context_summary": ctx_summary,
-        "context_observations": summary["context_observations"],
-        "api_performance": summary["api_performance"],
-        "dispatch_accounting": summary.get("dispatch_accounting"),
-        "token_usage": summary["token_usage"],
-        "financial": {
-            "currency": fin["currency"],
-            "pricing_schedule_version": fin["pricing_schedule_version"],
-            "pricing_effective_date": fin["pricing_effective_date"],
-            "pricing_provenance": fin["pricing_provenance"],
-            "reasoning_billing": fin["reasoning_billing"],
-            "calculated_expenditure_usd": fin.get("calculated_expenditure_usd", fin["estimated_settled_usd"]),
-            "calculated_expenditure_provenance": "DERIVED",
-            "estimated_settled_usd": fin["estimated_settled_usd"],
-            "provider_confirmed_usd": fin["provider_confirmed_usd"],
-            "provider_confirmed_billing_available": prov_conf_avail,
-            "provider_confirmed_billing_note": fin.get(
-                "provider_confirmed_billing_note",
-                "provider_confirmed_usd == 0 means no provider invoice confirmation was recorded, not zero consumption.",
-            ),
-            "unresolved_usd": fin["unresolved_usd"],
-            "enforcement_bound_class": (
-                (fin.get("protections") or {}).get("campaign_limit", {}).get("bound_class")
-            ),
-        },
-        "advancement_eligibility": summary["advancement_eligibility"],
-        "limitations_and_comparability": [
-            "Evaluation family is Hosted API (hosted-baseline/1), independent from local Model/Core and Text Core.",
-            "Hosted and local results must not be merged into a shared ranking or denominator.",
-            "Backend hardware, weights, quantization, inference engine, and exact tokenizer are UNKNOWN unless verified.",
-            "API timings are client-observed end-to-end metrics, not native GPU decode speed.",
-            "No possession or local verification of remote model weights is implied.",
-        ],
-    }
-    publication.public_safe(overlay)
-    hosted_policy.scan_for_secrets(overlay, field="hosted_export", canaries=canaries)
-    return overlay

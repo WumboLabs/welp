@@ -105,6 +105,7 @@ class AreaABExpenditureAndErrorSettlementTests(unittest.TestCase):
         p = self._profile()
         p["evidence_kind"] = "HOSTED_API"
         p["provider"]["endpoint_origin"] = "https://api.example.com"
+        p["credentials"] = {"source": "env", "ref": "TEST_HOSTED_KEY"}
         p["publication_disposition"] = "PRIVATE_PENDING_REVIEW"
         p["pricing"].pop("documented_max_input_tokens", None)
         p["pricing"].pop("documented_combined_context_tokens", None)
@@ -251,6 +252,7 @@ class AreaCDContextAndCompletionBudgetsTests(unittest.TestCase):
         p = build_mock_profile(str(self.work / "budget-check"), campaign_id="budget-check")
         p["evidence_kind"] = "HOSTED_API"
         p["provider"]["endpoint_origin"] = "https://api.example.com"
+        p["credentials"] = {"source": "env", "ref": "TEST_HOSTED_KEY"}
         p["publication_disposition"] = "PRIVATE_PENDING_REVIEW"
         # Valid at Core-equivalent 4096 / 12288
         hosted_policy.validate_hosted_profile(p)

@@ -102,6 +102,7 @@ class HostedPricingAndBudgetTests(unittest.TestCase):
         p = self._profile()
         p["evidence_kind"] = "HOSTED_API"
         p["provider"]["endpoint_origin"] = "https://api.example.com"
+        p["credentials"] = {"source": "env", "ref": "TEST_HOSTED_KEY"}
         p["publication_disposition"] = "PRIVATE_PENDING_REVIEW"
         p["authorization"]["credit_only_required"] = True
         p["authorization"]["provider_prepaid_enforcement"]["verified"] = False

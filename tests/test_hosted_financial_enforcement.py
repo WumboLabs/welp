@@ -148,7 +148,7 @@ def _strict_hosted_profile(
         "budgets": budgets,
         "pricing": pricing,
         "authorization": auth,
-        "credentials": {"source": "memory_provider", "ref": "strict-key"},
+        "credentials": {"source": "env", "ref": "TEST_STRICT_KEY"},
         "capabilities": {k: {"state": "NOT_TESTED", "provenance": "UNKNOWN"} for k in hosted_policy.CAPABILITY_NAMES},
         "sensitivity": "SYNTHETIC_AND_PUBLIC_ONLY",
         "publication_disposition": "NOT_FOR_PUBLICATION",
@@ -268,6 +268,8 @@ class HostedFinancialEnforcementTests(unittest.TestCase):
         eng = MockHostedEngine(persona="mock-nipux-diffusion")
         cp = hosted_transport.CredentialProvider(memory_secrets={"strict-key": CANARY_SECRET})
 
+        cp = hosted_transport.CredentialProvider(env={"TEST_STRICT_KEY": CANARY_SECRET})
+        eng = MockHostedEngine(persona="mock-nipux-diffusion")
         p_tight = _strict_hosted_profile(
             str(self.root / "c-tight"), campaign_id="c-tight",
             campaign_max_usd="0.050",
@@ -276,26 +278,36 @@ class HostedFinancialEnforcementTests(unittest.TestCase):
             protected_reserve_usd="4.50",
             minimum_starting_credit_usd="4.55",
         )
-        with self.assertRaises(policy.CheckError) as ctx_req:
-            hosted_qualify.qualify_hosted_provider(
-                p_tight, credential_provider=cp, inprocess_handler=eng.handle, run_tool_correlation=False,
+        orig_consume = hosted_transport.HostedTransport._consume_http
+
+        def _fake_http(self_t, url, req_headers, body_bytes, *, timeout_seconds, secret, stream, started_utc, t0):
+            resp = eng.handle(url, req_headers, body_bytes, timeout_seconds)
+            return self_t._consume_inprocess(resp, secret=secret, stream=stream, started_utc=started_utc, t0=t0, request_sha256=policy.digest(json.loads(body_bytes.decode("utf-8"))))
+
+        hosted_transport.HostedTransport._consume_http = _fake_http  # type: ignore[method-assign]
+        try:
+            with self.assertRaises(policy.CheckError) as ctx_req:
+                hosted_qualify.qualify_hosted_provider(
+                    p_tight, credential_provider=cp, run_tool_correlation=False,
+                )
+            # Direct pre-dispatch gate with per_request_max_usd=$0.01 -> ZERO requests reach HTTP layer!
+            eng2 = MockHostedEngine(persona="mock-nipux-diffusion")
+            eng = eng2
+            p_001 = _strict_hosted_profile(
+                str(self.root / "c-001"), campaign_id="c-001",
+                campaign_max_usd="0.01",
+                per_request_max_usd="0.01",
+                credit_allowance_usd="4.55",
+                protected_reserve_usd="4.50",
             )
-        # Note: text-arithmetic uses cap=64 ($0.02624 <= $0.026623999999), reasoning-control uses cap=1024 ($0.026624 > $0.026623999999)!
-        # Let's test a direct pre-dispatch gate with per_request_max_usd=$0.01 -> ZERO requests reach mock server!
-        eng2 = MockHostedEngine(persona="mock-nipux-diffusion")
-        p_001 = _strict_hosted_profile(
-            str(self.root / "c-001"), campaign_id="c-001",
-            campaign_max_usd="0.01",
-            per_request_max_usd="0.01",
-            credit_allowance_usd="4.55",
-            protected_reserve_usd="4.50",
-        )
-        with self.assertRaises(policy.CheckError) as ctx_001:
-            hosted_qualify.qualify_hosted_provider(
-                p_001, credential_provider=cp, inprocess_handler=eng2.handle, run_tool_correlation=False,
-            )
-        self.assertIn("per_request_max_usd", str(ctx_001.exception))
-        self.assertEqual(len(eng2.requests), 0, "Blocked request MUST NOT reach mock server!")
+            with self.assertRaises(policy.CheckError) as ctx_001:
+                hosted_qualify.qualify_hosted_provider(
+                    p_001, credential_provider=cp, run_tool_correlation=False,
+                )
+            self.assertIn("per_request_max_usd", str(ctx_001.exception))
+            self.assertEqual(len(eng2.requests), 0, "Blocked request MUST NOT reach HTTP layer!")
+        finally:
+            hosted_transport.HostedTransport._consume_http = orig_consume  # type: ignore[method-assign]
 
         # Exact $0.026624 per-request cap and $0.050 campaign cap -> sequential reserve+settle works,
         # and exact protected credit floor ($4.54 < $4.55 minimum_starting_credit_usd) fails closed!

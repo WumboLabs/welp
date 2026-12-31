@@ -129,7 +129,7 @@ class HostedTransportAndSecurityTests(unittest.TestCase):
             )
         # Private path / host / LAN IP blocked BEFORE transport
         for bad_text in (
-            "Read /home/cheez/secret.txt",
+            "Read /home/example-user/secret.txt",
             "Connect to WumboJetsII",
             "Ping 192.168.1.10",
             "Read ~/.ssh/id_rsa",
