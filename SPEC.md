@@ -2,13 +2,13 @@
 
 **Authority:** This document is the single normative design and scientific
 specification for WELP. Practical operator usage lives in [`README.md`](README.md);
-historical release records (`v1.0.0`–`v1.11.0`) live in
+historical release records (`v1.0.0`–`v1.12.0`) live in
 [`docs/release-history.md`](docs/release-history.md); operating authorization and
 safety live in [`AGENTS.md`](AGENTS.md).
 
 **Workspace & defaults:** Canonical Git metadata lives at
 `$HOME/Projects/ai/welp/.git` with linked worktrees `worktrees/stable`
-(pinned Operational Stable `v1.11.1`; previous Stable rollback `v1.11.0` at `974b3ca13451dc62114ae30475fc1eefe05bc792`)
+(pinned Operational Stable checkout; rollback `v1.11.1` at `ce7023942c2455751e07a302fead63dca6471490`)
 and `worktrees/development`. Campaign storage defaults to sibling `local-llm/`
 (selectable via `WELP_WORKSPACE_ROOT`). Ordinary Core campaigns default to
 `model-baseline/6` and Advanced Tool Use defaults to `tool-use-advanced/2`
@@ -16,10 +16,14 @@ and `worktrees/development`. Campaign storage defaults to sibling `local-llm/`
 `model-baseline-text/2`, and historical `model-baseline-text/1` pins and replay
 remain explicitly selectable and unchanged. **WELP Hosted API**
 (`hosted-baseline/1`, `hosted-practical-context/1`,
-`hosted-tool-correlation/1`, adopted in `v1.11.0` and hardened in `v1.11.1`; see
-[`docs/hosted-api.md`](docs/hosted-api.md) and §11.6) is an explicitly
-selectable independent evaluation family for remotely hosted commercial and
-open-weight inference APIs (no automatic fallback from local admission).
+`hosted-tool-correlation/1`, adopted in `v1.11.0`, hardened in `v1.11.1`, and
+extended in `v1.12.0` with `hosted-coding-advanced/1`,
+`hosted-reasoning-advanced/1`, `hosted-long-context-advanced/1`, shared-credit
+suite pools, deployment continuity, and combined Hosted acceptance/disclosure
+publication; see [`docs/hosted-api.md`](docs/hosted-api.md) and §11.6) is an
+explicitly selectable independent evaluation family for remotely hosted
+commercial and open-weight inference APIs (no automatic fallback from local
+admission).
 
 **Design authority:** the operator's established redesign decisions (relayed
 in the founding assignment, 2026-10-21) + evidence from
@@ -3217,12 +3221,98 @@ family alongside Ordinary Model/Core (`model-baseline/6`) and Text Core
   hosted context bytes, sandbox records, deterministic scores, blinded 15-case
   v2 review bindings, and ledger arithmetic without claiming backend
   reproducibility.
-- **Scope boundary:** `hosted-advancement-witness/1` computes advancement
-  eligibility (`coding`, `reasoning`, `long-context`, `tool-use`, `agentic`),
-  while Hosted Advanced section execution runners and Hosted Agentic remain
-  unimplemented future work beyond `hosted-baseline/1`. Public-safe exports
-  enforce `publication.public_safe` and `NOT_FOR_PUBLICATION` holds unless
-  separately accepted and authorized.
+- **Scope boundary, Hosted acceptance/publication & Hosted Advanced sections (`WELP v1.12.0`):**
+  `hosted-advancement-witness/1` computes advancement eligibility (`coding`,
+  `reasoning`, `long-context`, `tool-use`, `agentic`). `welp_next/hosted_advanced_fixtures.py`
+  and `welp_next/hosted_advanced.py` implement the shared Hosted Advanced
+  lifecycle and all three earned non-tool Hosted Advanced methodologies:
+  1. **`hosted-coding-advanced/1`** (`hosted-advanced-coding`, pinned fixture
+     SHA-256 `5cde6f52b7d584e861fd56ad4215f3963b57440c324ec3e7b841c509efbf91d8`,
+     exact 3 tasks & isolated `bwrap` `welp-sandbox-isolated-oracle/1` oracles
+     of `coding-advanced/2`, `12,288` completion tokens / `300.0s` timeout,
+     required replay assurance `INDEPENDENT_SANDBOX_ORACLE_EXECUTED`).
+  2. **`hosted-reasoning-advanced/1`** (`hosted-advanced-reasoning`, pinned
+     fixture SHA-256 `1c63e9e55c9600b94fc678118f9faffbc559a4baa717eb904d06c717a9c84606`,
+     exact 3 tasks / 4 nominal dispatches including 1 conditional multi-turn
+     follow-up of `reasoning-advanced/1`, `4,096` completion tokens / `180.0s`
+     timeout, deterministic exact-token oracles scoring visible answers only —
+     never chain-of-thought — with blinded 15-case v2 review support, zero
+     `bwrap` dependency, and required replay assurance
+     `INDEPENDENT_DETERMINISTIC_SCORER_EXECUTED`).
+  3. **`hosted-long-context-advanced/1`** (`hosted-advanced-long-context`,
+     pinned fixture SHA-256 `6a17c6fc7a08ada74ef42778a925ab4f5ba1db7a71b7c0733fdbffa715e91d29`,
+     3 exact parent bands of `long-context-advanced/1` [`48/48/72 KiB`] plus 1
+     deterministic `128 KiB` extended cross-document & explicit-absent-information
+     band [`advanced-lc-extended-integration-01`, seed `11401`, `98.37%` occupancy,
+     `max_placement_error_pp=0.485 <= 0.50`], `4,096` completion tokens / `180.0s`
+     timeout, honest `TECHNICAL_INFEASIBLE_NOT_RUN` partial coverage when larger
+     bands exceed declared provider context geometry, zero `bwrap` dependency,
+     and required replay assurance `INDEPENDENT_CORPUS_AND_ORACLE_RECONSTRUCTED`).
+  Production `HOSTED_API` profiles structurally forbid `inprocess_handler`,
+  `memory_provider`, and RFC 2606/6761 reserved test origins, require
+  `transport_mode: "https_network"`, and cross-check qualification/section/frozen
+  profiles (credential storage and transport authenticity are distinct
+  defense-in-depth layers; offline structural checks reject synthetic/relabeled
+  evidence while external provider authenticity still relies on host custody and
+  owner authority). Offline replay (`validate_hosted_advanced`, default
+  `execute_oracle=True`) emits explicit `acceptance_grade_replay` and
+  section-specific `replay_assurance`; diagnostic `MANIFEST_AND_STORED_SCORER_ONLY`
+  (`execute_oracle=False`) is unconditionally refused by
+  `require_acceptance_grade_replay()` across acceptance, disclosure, export, and
+  derivative verification. Historical authentic baseline advancement
+  (`welp.hosted-advancement-gate/1`) replays the source baseline, verifies private
+  or public `welp-hosted-scientific-acceptance/1`, independently recomputes
+  `hosted-advancement-witness/1`, enforces fresh prospective financial authorization
+  in a separate continuation campaign, supports consolidated multi-section suite
+  planning (`plan_hosted_advanced_suite` with single non-multiplied optional
+  continuity probe), applies reusable context admission
+  (`hosted_context.assess_hosted_context_admission` with explicit non-exact byte
+  estimate disclaimers), distinguishes spending ceilings from guaranteed nominal
+  completion coverage, and classifies deployment continuity into
+  `VERIFIED_REVISION_CONTINUITY`, `OBSERVED_INTERFACE_CONTINUITY`,
+  `MATERIAL_CONFIGURATION_DIFFERENCE`, `CONFIRMED_REVISION_DRIFT`, or
+  `UNRESOLVED_IDENTITY` (recording opaque `system_fingerprint` shifts as warnings
+  and halting mid-section on model drift or disappearing `exposed_revision`).
+  Hosted Advanced Tool Use and Hosted Agentic remain unimplemented future work.
+  `welp_next/hosted_publication.py` separates technical verification, independent
+  review, owner scientific acceptance (`welp-hosted-scientific-acceptance/1`,
+  `grants_disclosure_authority: false`), disclosure eligibility, separate disclosure
+  authorization (`welp-hosted-disclosure-authorization/1` with profile-declared
+  hold enforcement, structured/anchored `rights_record` & `authorization_source`
+  consistency, non-circular `hosted disclosure-prepare`, scope conflict checks,
+  and deterministic `derivative_content_sha256` binding), and publication state
+  (`HELD_PRIVATE`, `ACCEPTED_PRIVATE`, `PUBLICATION_READY`), supporting
+  `hosted-baseline`, independent Hosted Advanced sections, and combined
+  multi-section derivatives (`export_hosted_combined_derivative` /
+  `verify_hosted_combined_derivative` in canonical order
+  `hosted-baseline`, `hosted-advanced-coding`, `hosted-advanced-reasoning`,
+  `hosted-advanced-long-context`). Multi-section `PUBLICATION_READY` combined
+  derivatives (`>1` section) require an explicit `combined_disclosure`
+  (`authorization_mode: "COMBINED_MULTI_SECTION"`, prepared via
+  `prepare_hosted_combined_disclosure_preview` / `hosted disclosure-prepare --combined-spec`)
+  binding exact `included_sections`, exact per-section manifests & acceptances,
+  and the exact combined `derivative_content_sha256`; separate per-section
+  disclosures alone cannot assemble a `PUBLICATION_READY` multi-section
+  derivative, and cherry-picked subsets, unauthorized additions, or substituted
+  sections fail closed. Every `welp.hosted-public-export/2` derivative binds
+  original `derivative_prepared_by` inside `derivative_envelope_sha256`. Plain
+  `hosted export` always stays `NOT_FOR_PUBLICATION`; `SYNTHETIC_HOSTED_TEST`
+  and non-resolvable holds fail closed unconditionally.
+  `welp_next/hosted_tools.py` classifies parallel tool diagnostics across 9 distinct
+  stages (`classify_parallel_tool_diagnostic_stages`) without asserting unproven
+  provider-internal causation while keeping Hosted Advanced Tool Use `NOT_ELIGIBLE`
+  (or `NOT_APPLICABLE` when `UNSUPPORTED`) and Hosted Agentic `DEFERRED`, preserving
+  any earlier `INCONCLUSIVE` baseline qualification unchanged.
+  `welp_next/hosted_budget.py` (`initialize_shared_suite_pool`) enforces a single
+  suite-wide `suite_max_usd`, `per_request_max_usd`, `max_requests`, `protected_reserve_usd`,
+  and `suite_authorization_ref` immutably bound via a `pool_init` genesis event across
+  all participating sections and any shared continuity probe.
+  `welp_next/hosted_context.py` (`assess_hosted_context_admission`) strictly
+  separates demonstrable technical infeasibility (`TECHNICAL_INFEASIBLE_NOT_RUN`,
+  requiring impossible declared geometry or an authoritative provider token count)
+  from operational byte-heuristic uncertainty (`ESTIMATED_HEADROOM_NOT_RUN`,
+  `proves_provider_incapability: false`, ineligible for scientific acceptance) and
+  near-boundary estimates (`ADMITTED_NEAR_BOUNDARY_ESTIMATE`).
 
 ## 12. Open calibration items (bounded future work — no values invented here)
 

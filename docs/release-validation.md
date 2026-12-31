@@ -509,7 +509,37 @@ before each generation intent. Planning does not guarantee that future tool
 histories will fit. The section remains `NOT_RUN`; website synchronization,
 testing handback and any live execution require separate approval.
 
-## v1.11.1 operational release (Current Operational Stable)
+## v1.12.0 public source release
+
+Consolidates the complete four-section **WELP Hosted API** lifecycle alongside
+all local evaluation families (`model-baseline/6`, `model-baseline-text/2`,
+`tool-use-advanced/2`, and historical `/2`–`/5` and `/1` replay):
+
+- Adds Hosted scientific acceptance (`welp-hosted-scientific-acceptance/1`),
+  separate single-section and combined multi-section disclosure authorization
+  (`welp-hosted-disclosure-authorization/1`), and `welp.hosted-public-export/2`
+  derivatives with immutable original-exporter attribution and mandatory
+  acceptance-grade replay (`require_acceptance_grade_replay()`).
+- Adds historical Hosted Baseline advancement (`welp.hosted-advancement-gate/1`),
+  five-class deployment continuity (`assess_deployment_continuity()`), and all
+  three earned non-tool Hosted Advanced sections: `hosted-coding-advanced/1`
+  (`5cde6f52...`, isolated `bwrap` oracle), `hosted-reasoning-advanced/1`
+  (`1c63e9e5...`, visible-answer deterministic scoring + multi-turn threading),
+  and `hosted-long-context-advanced/1` (`6a17c6fc...`, 48/48/72/128 KiB
+  deterministic corpora, extended corpus `5bf58696...`).
+- Adds shared-credit suite pool enforcement (`welp.hosted-suite-pool-policy/1`,
+  first-event `pool_init` genesis binding, filesystem directory validation,
+  bidirectional campaign-vs-pool consistency), pre-dispatch coding sandbox &
+  scratch readiness (`sandbox.coding_sandbox_readiness()` + `WELP_SCRATCH_ROOT`),
+  strict separation of demonstrable `TECHNICAL_INFEASIBLE_NOT_RUN` vs
+  operational `ESTIMATED_HEADROOM_NOT_RUN`, and portable bytecode-cache- and
+  write-bit-invariant canonical implementation identity
+  (`runner.canonical_implementation_inventory()`).
+- Preserves all local methodologies, ATT86 native qualification, ATT93 formal
+  release qualification, and historical local/Hosted replay unchanged. Immediate
+  rollback is `v1.11.1` (`ce7023942c2455751e07a302fead63dca6471490`).
+
+## v1.11.1 operational release (Previous Stable / Rollback)
 
 Maintenance release hardening strict credit-only `HOSTED_API` financial
 authorization (rejecting `use_contractual_reservation: false`,

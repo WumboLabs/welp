@@ -14,17 +14,39 @@ as published on the website without event-specific live verification.
 Section-specific privacy, licensing, evidence integrity and acceptance gates
 still apply. Unaccepted results remain `NOT_FOR_PUBLICATION`.
 
-> **Hosted API evaluation family (`WELP v1.11.0`, `hosted-baseline/1`):** `hosted-baseline/1`
-> (`evaluation_family: "Hosted API"`) is an explicitly selectable, independent
-> evaluation family whose denominators (`58` capability identities + `2` separate
-> client-observed API performance workloads), client-observed API timings,
-> pricing schedules, derived expenditure estimates, and `UNKNOWN` backend
-> properties must never be merged into shared rankings or aggregates with local
-> `model-baseline/*` or `model-baseline-text/*` records. Synthetic tests
-> (`SYNTHETIC_HOSTED_TEST`) always remain `NOT_FOR_PUBLICATION`, and authentic
-> Hosted exports remain held (`NOT_FOR_PUBLICATION`) unless separately reviewed,
-> scientifically accepted, and authorized for public Hosted API registry/website
-> presentation; see [`docs/hosted-api.md`](hosted-api.md).
+> **Hosted API evaluation family (`WELP v1.12.0`):** `hosted-baseline/1`,
+> `hosted-coding-advanced/1`, `hosted-reasoning-advanced/1`, and
+> `hosted-long-context-advanced/1` (`evaluation_family: "Hosted API"`)
+> are explicitly selectable, independent evaluation methodologies whose
+> denominators (`58` capability identities + `2` separate API performance
+> workloads for baseline; `3` coding tasks; `3` reasoning tasks; `4` long-context
+> tasks), client-observed API timings, pricing schedules, derived expenditure
+> estimates, and `UNKNOWN` backend properties must never be merged into shared
+> rankings or aggregates with local `model-baseline/*`, `model-baseline-text/*`,
+> or local Advanced records (nor across Hosted baseline and Hosted Advanced).
+> Synthetic tests (`SYNTHETIC_HOSTED_TEST`) are permanently ineligible for
+> scientific acceptance or disclosure (`NOT_FOR_PUBLICATION`), and production
+> `HOSTED_API` profiles forbid `inprocess_handler`, `memory_provider`, and RFC
+> 2606/6761 reserved test origins. Authentic Hosted campaigns use the dedicated
+> append-only Hosted acceptance and disclosure workflow in
+> `welp_next/hosted_publication.py` (`welp-hosted-scientific-acceptance/1`,
+> `welp-hosted-disclosure-authorization/1`, and `welp.hosted-public-export/2`),
+> requiring section-specific acceptance-grade replay assurance (never diagnostic
+> `MANIFEST_AND_STORED_SCORER_ONLY`) and supporting single-section and combined
+> multi-section derivatives (`--combined-spec`): scientific acceptance binds exact
+> sealed evidence and review digests while remaining privately held
+> (`ACCEPTED_PRIVATE`, eligible as a historical baseline for Hosted Advanced
+> execution without public disclosure); a single-section `PUBLICATION_READY`
+> derivative requires separate explicit disclosure authorization, and a
+> multi-section `PUBLICATION_READY` combined derivative (`>1` section) requires
+> an explicit `combined_disclosure` (`authorization_mode: "COMBINED_MULTI_SECTION"`,
+> prepared via `hosted disclosure-prepare --combined-spec`) binding exact
+> `included_sections`, exact per-section manifests & acceptances, and the exact
+> combined `derivative_content_sha256` (separate per-section disclosures alone
+> cannot assemble a `PUBLICATION_READY` multi-section derivative), plus immutable
+> exporter attribution bound by `derivative_envelope_sha256`, independent
+> cross-version verification, and strict `hosted_public_safe` isolation; see
+> [`docs/hosted-api.md`](hosted-api.md#9-hosted-scientific-acceptance-disclosure-authorization--public-safe-derivatives-development-prospective-att112).
 
 ## Four layers
 
